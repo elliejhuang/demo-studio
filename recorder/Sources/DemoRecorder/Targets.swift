@@ -31,7 +31,7 @@ struct CaptureTarget {
 enum Targets {
     private static let ignoredApps: Set<String> = [
         "Window Server", "Dock", "Control Center", "Notification Center", "SystemUIServer",
-        "Wallpaper", "Spotlight", "TextInputMenuAgent", "Screenshot",
+        "Wallpaper", "Spotlight", "TextInputMenuAgent", "Screenshot", "universalAccessAuthWarn",
     ]
 
     static func shareableContent() async throws -> SCShareableContent {

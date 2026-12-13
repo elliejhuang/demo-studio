@@ -51,7 +51,7 @@ final class EventLogger: @unchecked Sendable {
     var currentFrame: CGRect { queue.sync { frame } }
 
     func start() {
-        usingEventTap = installTap()
+        usingEventTap = Permissions.canListenForClicks && installTap()
         cursorTimer = makeTimer(hz: 120) { [weak self] in self?.pollCursor() }
         if windowID != nil {
             windowTimer = makeTimer(hz: 10) { [weak self] in self?.pollWindow() }

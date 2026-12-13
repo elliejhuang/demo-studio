@@ -8,7 +8,7 @@ enum Doctor {
         let screen = Permissions.screenRecording
         let accessibility = Permissions.accessibility
         let inputMonitoring = Permissions.inputMonitoring
-        let tap = EventLogger.canCreateTap()
+        let tap = Permissions.canListenForClicks && EventLogger.canCreateTap()
 
         print("demo-recorder \(CLI.version) · macOS \(ProcessInfo.processInfo.operatingSystemVersionString)\n")
         print("macOS gives these permissions to the app you run the recorder from: \(host).\n")
@@ -16,7 +16,9 @@ enum Doctor {
         row(accessibility, "Accessibility", accessibility ? "granted" : "missing — recommended for reliable click logging")
         row(inputMonitoring, "Input Monitoring", inputMonitoring ? "granted" : "not granted — only needed if click logging fails",
             optional: true)
-        row(tap, "Click logging", tap ? "event tap works" : "BLOCKED — falls back to polling, which can miss quick trackpad taps")
+        row(tap, "Click logging", tap
+            ? "click listener active"
+            : "using polling fallback (can miss quick trackpad taps) — grant Accessibility to fix")
         row(true, "Cursor tracking", "works (needs no permission)")
 
         let missing = !screen || !accessibility || !tap

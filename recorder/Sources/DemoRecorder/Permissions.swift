@@ -8,6 +8,10 @@ enum Permissions {
     static var accessibility: Bool { AXIsProcessTrusted() }
     static var inputMonitoring: Bool { CGPreflightListenEventAccess() }
 
+    /// Without one of these, macOS lets a click listener start but silently delivers it nothing
+    /// (seen on macOS 27), so the listener is only trusted when one is granted.
+    static var canListenForClicks: Bool { accessibility || inputMonitoring }
+
     static func requestScreenRecording() { _ = CGRequestScreenCaptureAccess() }
     static func requestInputMonitoring() { _ = CGRequestListenEventAccess() }
     static func requestAccessibility() {

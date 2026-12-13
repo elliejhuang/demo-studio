@@ -38,8 +38,8 @@ macOS grants permissions to **the app you run the recorder from**, not to the re
 | Permission | Needed? | Why |
 |---|---|---|
 | **Screen & System Audio Recording** | **Required** | Records the video |
-| **Accessibility** | Recommended | Makes the click listener reliable. Without it, macOS may block the listener, and the recorder falls back to polling the mouse buttons, which can miss quick trackpad taps |
-| Input Monitoring | Only if asked | Needed only if `doctor` still says click logging is blocked after Accessibility is on |
+| **Accessibility** | **Needed for clicks** | Without it, macOS starts the click listener but silently sends it nothing. The recorder then falls back to polling the mouse buttons, which can miss quick trackpad taps |
+| Input Monitoring | Alternative | Granting this instead of Accessibility also works for clicks |
 | Cursor position | No permission | Reading where the cursor is needs no permission |
 
 The quick way:
