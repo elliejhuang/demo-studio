@@ -120,3 +120,71 @@ header {
   min-width: 110px;
   text-align: right;
 }
+.zoom {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.seg {
+  position: absolute;
+  top: 50%;
+  height: 10px;
+  margin-top: -5px;
+  border-radius: 5px;
+  background: rgba(91, 91, 240, 0.22);
+  pointer-events: none;
+}
+.panel {
+  border: 1px solid #e3e3e8;
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.panel-head h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px 20px;
+}
+.fields[data-disabled='true'] {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.field em {
+  font-style: normal;
+  color: #666;
+  float: right;
+}
+.field select {
+  font: inherit;
+  padding: 5px 6px;
+}
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.check.inline {
+  display: flex;
+  margin-top: 6px;
+}
+.small {
+  font-size: 12px;
+  margin: 12px 0 0;
+}
