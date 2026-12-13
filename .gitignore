@@ -1,0 +1,5 @@
+recorder/.build/
+bin/
+recordings/
+node_modules/
+.DS_Store
