@@ -19,6 +19,21 @@ export default function App() {
       .catch((e) => setError(String(e)))
   }, [])
 
+  const remove = async (name: string) => {
+    if (!window.confirm(`Move "${name}" to the Trash?\n\nThe video and its click log go with it.`)) return
+    const res = await fetch(`/api/recordings/${encodeURIComponent(name)}`, { method: 'DELETE' })
+    if (!res.ok) {
+      setError(`Couldn't delete ${name}`)
+      return
+    }
+    const rest = names.filter((n) => n !== name)
+    setNames(rest)
+    if (selected === name) {
+      setSelected(rest[0] ?? null)
+      if (!rest.length) setData(null)
+    }
+  }
+
   useEffect(() => {
     if (!selected) return
     setData(null)
@@ -36,9 +51,12 @@ export default function App() {
         {names.length === 0 && <p className="muted">No recordings yet. Make one with the recorder.</p>}
         <ul>
           {names.map((n) => (
-            <li key={n}>
-              <button className={n === selected ? 'active' : ''} onClick={() => setSelected(n)}>
+            <li key={n} className={n === selected ? 'active' : ''}>
+              <button className="pick" onClick={() => setSelected(n)}>
                 {n}
+              </button>
+              <button className="del" title="Move to Trash" aria-label={`Delete ${n}`} onClick={() => remove(n)}>
+                ×
               </button>
             </li>
           ))}

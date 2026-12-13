@@ -1,10 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { emptyEdit, fmt, inSection, outputTime, rateAt, type EditState, type SpeedSection } from './edit'
+import {
+  DEFAULT_LOOK,
+  GRADIENT_PRESETS,
+  backgroundCss,
+  frameAspect,
+  screenStyle,
+  type BackgroundKind,
+  type LookSettings,
+} from './look'
+import { Inspector, Timeline, type Sel } from './Timeline'
 import type { EventsFile, StudioEvent } from './types'
+import { Slider } from './ui'
 import {
   DEFAULT_ZOOM,
-  buildSegments,
   cameraAt,
   cameraTransform,
+  newId,
+  zoomsFromClicks,
   type ClickPoint,
   type EasingName,
   type ZoomSettings,
@@ -13,6 +26,13 @@ import {
 const RIPPLE_SECONDS = 0.6
 
 type PointerEvent_ = Extract<StudioEvent, { type: 'move' | 'down' | 'up' }>
+
+interface Cover {
+  enabled: boolean
+  height: number
+  theme: 'light' | 'dark'
+  label: string
+}
 
 function cursorAt(moves: PointerEvent_[], t: number) {
   let lo = 0
@@ -31,32 +51,6 @@ function cursorAt(moves: PointerEvent_[], t: number) {
   return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }
 }
 
-function Slider(props: {
-  label: string
-  value: number
-  min: number
-  max: number
-  step: number
-  unit: string
-  onChange: (v: number) => void
-}) {
-  return (
-    <label className="field">
-      <span>
-        {props.label} <em>{props.value.toFixed(1)}{props.unit}</em>
-      </span>
-      <input
-        type="range"
-        min={props.min}
-        max={props.max}
-        step={props.step}
-        value={props.value}
-        onChange={(e) => props.onChange(Number(e.target.value))}
-      />
-    </label>
-  )
-}
-
 export function Preview({ name, data }: { name: string; data: EventsFile }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -64,7 +58,16 @@ export function Preview({ name, data }: { name: string; data: EventsFile }) {
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [zoom, setZoom] = useState<ZoomSettings>(DEFAULT_ZOOM)
+  const [look, setLook] = useState<LookSettings>(DEFAULT_LOOK)
+  const [selected, setSelected] = useState<Sel | null>(null)
   const { width, height, duration } = data.video
+
+  const [cover, setCover] = useState<Cover>({
+    enabled: /chrome|safari|firefox|arc|edge|brave|browser/i.test(data.source.app ?? ''),
+    height: 13,
+    theme: 'light',
+    label: data.source.title ?? '',
+  })
 
   const pointer = useMemo(
     () =>
@@ -75,8 +78,7 @@ export function Preview({ name, data }: { name: string; data: EventsFile }) {
   )
 
   const realClicks = useMemo<ClickPoint[]>(
-    () =>
-      pointer.filter((e) => e.type === 'down').map((e) => ({ t: e.t, x: e.x, y: e.y })),
+    () => pointer.filter((e) => e.type === 'down').map((e) => ({ t: e.t, x: e.x, y: e.y })),
     [pointer],
   )
 
@@ -96,10 +98,18 @@ export function Preview({ name, data }: { name: string; data: EventsFile }) {
   const [useTest, setUseTest] = useState(realClicks.length === 0)
   const clicks = useTest ? testClicks : realClicks
 
-  const segments = useMemo(() => buildSegments(clicks, zoom), [clicks, zoom])
+  const [edit, setEditState] = useState<EditState>(() =>
+    emptyEdit(duration, zoomsFromClicks(realClicks.length === 0 ? testClicks : realClicks)),
+  )
+  const setEdit = (f: (e: EditState) => EditState) => setEditState(f)
 
-  const live = useRef({ clicks, segments, zoom })
-  live.current = { clicks, segments, zoom }
+  const regenerate = (fromTest = useTest) => {
+    setEditState((e) => ({ ...e, zooms: zoomsFromClicks(fromTest ? testClicks : realClicks) }))
+    setSelected(null)
+  }
+
+  const live = useRef({ clicks, edit, zoom })
+  live.current = { clicks, edit, zoom }
 
   useEffect(() => {
     let raf = 0
@@ -108,11 +118,27 @@ export function Preview({ name, data }: { name: string; data: EventsFile }) {
       const canvas = canvasRef.current
       const stage = zoomRef.current
       if (video && canvas && stage) {
-        const { clicks, segments, zoom } = live.current
+        const { clicks, edit, zoom } = live.current
         const t = video.currentTime
         setTime(t)
-        const cam = cameraAt(segments, t, zoom)
-        stage.style.transform = cameraTransform(cam)
+
+        if (!video.paused) {
+          if (t >= edit.trim.end - 0.03) {
+            video.pause()
+          } else if (t < edit.trim.start) {
+            video.currentTime = edit.trim.start
+          } else {
+            const cut = inSection(edit.cuts, t)
+            if (cut) {
+              if (cut.end >= edit.trim.end) video.pause()
+              else if (Math.abs(video.currentTime - cut.end) > 0.01) video.currentTime = cut.end
+            }
+            const rate = rateAt(edit, t)
+            if (video.playbackRate !== rate) video.playbackRate = rate
+          }
+        }
+
+        stage.style.transform = cameraTransform(cameraAt(edit.zooms, t, zoom))
 
         const ctx = canvas.getContext('2d')!
         ctx.clearRect(0, 0, canvas.width, canvas.height)
@@ -157,76 +183,222 @@ export function Preview({ name, data }: { name: string; data: EventsFile }) {
     return () => cancelAnimationFrame(raf)
   }, [pointer])
 
+  const seek = (t: number) => {
+    const v = videoRef.current
+    if (!v) return
+    v.currentTime = Math.min(Math.max(t, 0), duration)
+    setTime(v.currentTime)
+  }
+
   const toggle = () => {
     const v = videoRef.current
     if (!v) return
-    if (v.paused) void v.play()
-    else v.pause()
+    if (v.paused) {
+      const { trim } = live.current.edit
+      if (v.currentTime >= trim.end - 0.05 || v.currentTime < trim.start) v.currentTime = trim.start
+      void v.play()
+    } else {
+      v.pause()
+    }
+  }
+
+  const addZoom = () => {
+    const p = cursorAt(pointer, time)
+    const inside = p && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1
+    const z = { id: newId(), t: time, x: inside ? p.x : 0.5, y: inside ? p.y : 0.5 }
+    setEdit((e) => ({ ...e, zooms: [...e.zooms, z] }))
+    setSelected({ kind: 'zoom', id: z.id })
+  }
+
+  const addSection = (kind: 'speed' | 'cut') => {
+    const { trim } = edit
+    let start = Math.min(Math.max(time, trim.start), trim.end - 0.5)
+    const end = Math.min(start + 2, trim.end)
+    start = Math.max(trim.start, Math.min(start, end - 0.5))
+    const s: SpeedSection = { id: newId(), start, end, rate: 2 }
+    if (kind === 'speed') setEdit((e) => ({ ...e, speeds: [...e.speeds, s] }))
+    else setEdit((e) => ({ ...e, cuts: [...e.cuts, { id: s.id, start, end }] }))
+    setSelected({ kind, id: s.id })
+  }
+
+  const setL = <K extends keyof LookSettings>(key: K, value: LookSettings[K]) =>
+    setLook((l) => ({ ...l, [key]: value }))
+
+  const setC = <K extends keyof Cover>(key: K, value: Cover[K]) => setCover((c) => ({ ...c, [key]: value }))
+
+  const pickImage = (file: File | undefined) => {
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => setLook((l) => ({ ...l, kind: 'image', image: String(reader.result) }))
+    reader.readAsDataURL(file)
   }
 
   const set = <K extends keyof ZoomSettings>(key: K, value: ZoomSettings[K]) =>
     setZoom((z) => ({ ...z, [key]: value }))
 
+  const finalLength = outputTime(edit)
+  const finalNow = outputTime(edit, time)
+
   return (
     <div className="preview">
-      <div className="stage" style={{ aspectRatio: `${width} / ${height}` }}>
-        <div className="zoom" ref={zoomRef}>
-          <video
-            ref={videoRef}
-            src={`/recordings/${name}/${data.video.file}`}
-            onPlay={() => setPlaying(true)}
-            onPause={() => setPlaying(false)}
-            onClick={toggle}
-            preload="auto"
-            playsInline
-          />
-          <canvas ref={canvasRef} width={1600} height={Math.round((1600 * height) / width)} />
+      <div
+        className="stage"
+        style={{ aspectRatio: frameAspect(width, height, look.padding), ...backgroundCss(look) }}
+      >
+        <div className="screen" style={screenStyle(look)}>
+          <div className="zoom" ref={zoomRef}>
+            <video
+              ref={videoRef}
+              src={`/recordings/${name}/${data.video.file}`}
+              onPlay={() => setPlaying(true)}
+              onPause={() => {
+                setPlaying(false)
+                if (videoRef.current) videoRef.current.playbackRate = 1
+              }}
+              onClick={toggle}
+              preload="auto"
+              playsInline
+            />
+            {cover.enabled && (
+              <div className={`cover ${cover.theme}`} style={{ height: `${cover.height}%` }}>
+                <span className="dots">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                {cover.label && <span className="pill">{cover.label}</span>}
+              </div>
+            )}
+            <canvas ref={canvasRef} width={1600} height={Math.round((1600 * height) / width)} />
+          </div>
         </div>
       </div>
+
       <div className="controls">
         <button onClick={toggle}>{playing ? 'Pause' : 'Play'}</button>
-        <div className="scrub">
-          {zoom.enabled &&
-            segments.map((g, i) => (
-              <span
-                key={i}
-                className="seg"
-                style={{
-                  left: `${(g.start / duration) * 100}%`,
-                  width: `${((Math.min(g.end, duration) - g.start) / duration) * 100}%`,
-                }}
-              />
-            ))}
-          <input
-            type="range"
-            min={0}
-            max={duration}
-            step={0.01}
-            value={time}
-            onChange={(e) => {
-              if (videoRef.current) videoRef.current.currentTime = Number(e.target.value)
-            }}
-          />
-          {clicks.map((c, i) => (
-            <span key={i} className="tick" style={{ left: `${(c.t / duration) * 100}%` }} />
-          ))}
-        </div>
-        <span className="clock">
-          {time.toFixed(2)} / {duration.toFixed(2)}s
+        <span className="clock wide">
+          Final {fmt(finalNow)} / {fmt(finalLength)}
+          <span className="muted"> · recording {fmt(time)}</span>
         </span>
       </div>
 
+      <Timeline
+        duration={duration}
+        time={time}
+        edit={edit}
+        setEdit={setEdit}
+        defaults={zoom}
+        clicks={clicks.map((c) => c.t)}
+        selected={selected}
+        setSelected={setSelected}
+        onSeek={seek}
+        onAddZoom={addZoom}
+        onAddSection={addSection}
+      />
+
+      <Inspector
+        duration={duration}
+        edit={edit}
+        setEdit={setEdit}
+        defaults={zoom}
+        selected={selected}
+        setSelected={setSelected}
+      />
+
       <section className="panel">
         <div className="panel-head">
-          <h3>Auto zoom</h3>
+          <h3>Background and frame</h3>
+        </div>
+        <div className="tabs">
+          {(['gradient', 'solid', 'image'] as BackgroundKind[]).map((k) => (
+            <button key={k} className={look.kind === k ? 'on' : ''} onClick={() => setL('kind', k)}>
+              {k[0].toUpperCase() + k.slice(1)}
+            </button>
+          ))}
+        </div>
+        {look.kind === 'gradient' && (
+          <div className="bg-row">
+            <div className="swatches">
+              {GRADIENT_PRESETS.map((g) => (
+                <button
+                  key={g.name}
+                  title={g.name}
+                  className="swatch"
+                  style={{ background: `linear-gradient(${g.angle}deg, ${g.a}, ${g.b})` }}
+                  onClick={() => setLook((l) => ({ ...l, colorA: g.a, colorB: g.b, angle: g.angle }))}
+                />
+              ))}
+            </div>
+            <label className="color">
+              <input type="color" value={look.colorA} onChange={(e) => setL('colorA', e.target.value)} />
+              From
+            </label>
+            <label className="color">
+              <input type="color" value={look.colorB} onChange={(e) => setL('colorB', e.target.value)} />
+              To
+            </label>
+            <div className="angle">
+              <Slider label="Angle" value={look.angle} min={0} max={360} step={5} unit="°" onChange={(v) => setL('angle', v)} />
+            </div>
+          </div>
+        )}
+        {look.kind === 'solid' && (
+          <div className="bg-row">
+            <label className="color">
+              <input type="color" value={look.solid} onChange={(e) => setL('solid', e.target.value)} />
+              Color
+            </label>
+          </div>
+        )}
+        {look.kind === 'image' && (
+          <div className="bg-row">
+            <label className="file">
+              <input type="file" accept="image/*" onChange={(e) => pickImage(e.target.files?.[0])} />
+            </label>
+            {!look.image && <span className="muted small">Choose an image to use as the background.</span>}
+          </div>
+        )}
+        <div className="fields">
+          <Slider label="Padding" value={look.padding} min={0} max={15} step={0.5} unit="%" onChange={(v) => setL('padding', v)} />
+          <Slider label="Rounded corners" value={look.radius} min={0} max={4} step={0.1} unit="" onChange={(v) => setL('radius', v)} />
+          <Slider label="Shadow" value={look.shadow} min={0} max={1} step={0.1} unit="" onChange={(v) => setL('shadow', v)} />
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-head">
+          <h3>Cover browser header</h3>
           <label className="check">
-            <input
-              type="checkbox"
-              checked={zoom.enabled}
-              onChange={(e) => set('enabled', e.target.checked)}
-            />
+            <input type="checkbox" checked={cover.enabled} onChange={(e) => setC('enabled', e.target.checked)} />
             On
           </label>
+        </div>
+        <div className="fields" data-disabled={!cover.enabled}>
+          <Slider label="Height" value={cover.height} min={4} max={30} step={0.5} unit="%" onChange={(v) => setC('height', v)} note="Raise until your tabs and bookmarks are fully covered." />
+          <label className="field">
+            <span>Label</span>
+            <input className="text" type="text" value={cover.label} placeholder="Site name" onChange={(e) => setC('label', e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Style</span>
+            <select value={cover.theme} onChange={(e) => setC('theme', e.target.value as Cover['theme'])}>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-head">
+          <h3>Auto zoom defaults</h3>
+          <div className="row-actions">
+            <button onClick={() => regenerate()}>Regenerate from clicks</button>
+            <label className="check">
+              <input type="checkbox" checked={zoom.enabled} onChange={(e) => set('enabled', e.target.checked)} />
+              On
+            </label>
+          </div>
         </div>
         <div className="fields" data-disabled={!zoom.enabled}>
           <Slider label="Zoom level" value={zoom.level} min={1.2} max={3} step={0.1} unit="×" onChange={(v) => set('level', v)} />
@@ -243,10 +415,18 @@ export function Preview({ name, data }: { name: string; data: EventsFile }) {
           </label>
         </div>
         <p className="muted small">
-          {realClicks.length} logged click{realClicks.length === 1 ? '' : 's'} in this take.
+          These apply to every zoom you haven't edited individually. {realClicks.length} logged click
+          {realClicks.length === 1 ? '' : 's'} in this take.
           {testClicks.length > 0 && (
             <label className="check inline">
-              <input type="checkbox" checked={useTest} onChange={(e) => setUseTest(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={useTest}
+                onChange={(e) => {
+                  setUseTest(e.target.checked)
+                  regenerate(e.target.checked)
+                }}
+              />
               Use test clicks (4 made-up clicks on the cursor path, for trying the zoom)
             </label>
           )}

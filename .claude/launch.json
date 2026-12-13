@@ -6,6 +6,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "editor", "run", "dev", "--", "--port", "5173"],
       "port": 5173
+    },
+    {
+      "name": "editor-test",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "editor", "run", "dev", "--", "--port", "5190", "--bypass-lock"],
+      "port": 5190
     }
   ]
 }

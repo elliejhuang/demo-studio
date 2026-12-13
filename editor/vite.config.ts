@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
@@ -21,6 +22,22 @@ function recordingsPlugin(): Plugin {
             : []
           res.setHeader('Content-Type', 'application/json')
           res.end(JSON.stringify(names))
+          return
+        }
+        const del = url.pathname.match(/^\/api\/recordings\/([^/]+)$/)
+        if (del && req.method === 'DELETE') {
+          const dir = path.join(RECORDINGS, decodeURIComponent(del[1]))
+          if (!dir.startsWith(RECORDINGS + path.sep) || !fs.existsSync(dir)) {
+            res.statusCode = 404
+            res.end('Not found')
+            return
+          }
+          const trash = path.join(os.homedir(), '.Trash')
+          let dest = path.join(trash, path.basename(dir))
+          if (fs.existsSync(dest)) dest += `-${Date.now()}`
+          fs.renameSync(dir, dest)
+          res.statusCode = 204
+          res.end()
           return
         }
         const m = url.pathname.match(/^\/recordings\/([^/]+)\/([^/]+)$/)
