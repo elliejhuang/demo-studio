@@ -1,0 +1,122 @@
+.app {
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  height: 100vh;
+  text-align: left;
+}
+aside {
+  border-right: 1px solid #ddd;
+  padding: 20px 16px;
+  overflow: auto;
+}
+aside h1 {
+  font-size: 18px;
+  margin: 0 0 20px;
+}
+aside h2 {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #888;
+  margin: 0 0 8px;
+}
+aside ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+aside li button {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  word-break: break-all;
+}
+aside li button:hover {
+  background: #f2f2f2;
+}
+aside li button.active {
+  background: #e8e8ff;
+}
+main {
+  padding: 20px 28px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+header {
+  font-size: 14px;
+}
+.muted {
+  color: #888;
+}
+.error {
+  color: #c00;
+}
+.preview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 1100px;
+}
+.stage {
+  position: relative;
+  width: 100%;
+  background: #000;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.stage video,
+.stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.stage canvas {
+  pointer-events: none;
+}
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.controls button {
+  width: 72px;
+  padding: 8px 0;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+.scrub {
+  position: relative;
+  flex: 1;
+}
+.scrub input {
+  width: 100%;
+  margin: 0;
+}
+.tick {
+  position: absolute;
+  top: -6px;
+  width: 3px;
+  height: 8px;
+  border-radius: 2px;
+  background: #5b5bf0;
+  pointer-events: none;
+}
+.clock {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: #666;
+  min-width: 110px;
+  text-align: right;
+}

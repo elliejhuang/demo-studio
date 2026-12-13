@@ -9,7 +9,7 @@ _Last updated 2026-12-13. The README has the full reference for the recorder; th
 | Phase | What | State |
 |---|---|---|
 | 1 | Recorder: records a screen or one window, logs clicks and cursor | Working. One real take made (video + cursor OK). Click logging still needs a clean test |
-| 2 | Editor in the browser: auto zoom, tap indicators, smooth cursor, backgrounds, aspect ratios, timeline, MP4 export | Not started |
+| 2 | Editor in the browser: auto zoom, tap indicators, smooth cursor, backgrounds, aspect ratios, timeline, MP4 export | Started. Chunk 1 done: `editor/` (Vite + React) lists recordings, plays the video, draws the cursor and click ripples from events.json, and has a scrubber with click ticks. Run with `npm --prefix editor run dev`. Next: auto zoom |
 | 3 | Agent review loop: versions, statuses, pinned comments, JSON edit spec, watcher | Not started |
 
 Code is on GitHub (private): https://github.com/elliejhuang/demo-studio
