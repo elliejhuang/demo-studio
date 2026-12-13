@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { EditState, Section } from './edit'
 import { fmt } from './edit'
 import { NumField, Slider } from './ui'
@@ -9,8 +9,51 @@ type SetEdit = (f: (e: EditState) => EditState) => void
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 const MIN_LEN = 0.3
+const THUMBS = 14
+
+function useThumbs(src: string, duration: number) {
+  const [thumbs, setThumbs] = useState<string[]>([])
+  useEffect(() => {
+    let dead = false
+    const v = document.createElement('video')
+    v.muted = true
+    v.preload = 'auto'
+    const urls: string[] = []
+    const run = async () => {
+      await new Promise<void>((resolve) => {
+        v.onloadeddata = () => resolve()
+        v.onerror = () => resolve()
+        v.src = src
+      })
+      if (!v.videoWidth) return
+      const w = 160
+      const h = Math.round((w * v.videoHeight) / v.videoWidth)
+      const c = document.createElement('canvas')
+      c.width = w
+      c.height = h
+      const ctx = c.getContext('2d')!
+      for (let i = 0; i < THUMBS && !dead; i++) {
+        await new Promise<void>((resolve) => {
+          v.onseeked = () => resolve()
+          v.currentTime = ((i + 0.5) / THUMBS) * duration
+        })
+        ctx.drawImage(v, 0, 0, w, h)
+        urls.push(c.toDataURL('image/jpeg', 0.6))
+        setThumbs([...urls])
+      }
+    }
+    void run()
+    return () => {
+      dead = true
+      v.removeAttribute('src')
+      v.load()
+    }
+  }, [src, duration])
+  return thumbs
+}
 
 interface TimelineProps {
+  src: string
   duration: number
   time: number
   edit: EditState
@@ -27,20 +70,32 @@ interface TimelineProps {
 export function Timeline(p: TimelineProps) {
   const { duration, edit, setEdit, selected, setSelected } = p
   const trackRef = useRef<HTMLDivElement>(null)
+  const thumbs = useThumbs(p.src, duration)
   const pct = (t: number) => `${(clamp(t, 0, duration) / duration) * 100}%`
 
-  const startDrag = (e: React.PointerEvent, onMove: (dt: number) => void) => {
+  // Window-level listeners so a drag keeps working when the pointer leaves the
+  // element, and always ends on pointer-up, cancel, or a released button.
+  const track = (e: React.PointerEvent, onMove: (clientX: number) => void) => {
     e.preventDefault()
     e.stopPropagation()
-    const rect = trackRef.current!.getBoundingClientRect()
-    const x0 = e.clientX
-    const move = (ev: PointerEvent) => onMove(((ev.clientX - x0) / rect.width) * duration)
-    const up = () => {
+    const end = () => {
       window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+    }
+    const move = (ev: PointerEvent) => {
+      if (ev.buttons === 0) return end()
+      onMove(ev.clientX)
     }
     window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+  }
+
+  const startDrag = (e: React.PointerEvent, onMove: (dt: number) => void) => {
+    const rect = trackRef.current!.getBoundingClientRect()
+    const x0 = e.clientX
+    track(e, (x) => onMove(((x - x0) / rect.width) * duration))
   }
 
   const timeAt = (clientX: number) => {
@@ -49,15 +104,8 @@ export function Timeline(p: TimelineProps) {
   }
 
   const scrub = (e: React.PointerEvent) => {
-    e.preventDefault()
     p.onSeek(timeAt(e.clientX))
-    const move = (ev: PointerEvent) => p.onSeek(timeAt(ev.clientX))
-    const up = () => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
-    }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
+    track(e, (x) => p.onSeek(timeAt(x)))
   }
 
   useEffect(() => {
@@ -96,14 +144,35 @@ export function Timeline(p: TimelineProps) {
     })
   }
 
+  const dragTrim = (which: 'start' | 'end') => (e: React.PointerEvent) => {
+    const t0 = edit.trim[which]
+    startDrag(e, (dt) =>
+      setEdit((s) => ({
+        ...s,
+        trim:
+          which === 'start'
+            ? { ...s.trim, start: clamp(t0 + dt, 0, s.trim.end - 0.5) }
+            : { ...s.trim, end: clamp(t0 + dt, s.trim.start + 0.5, duration) },
+      })),
+    )
+  }
+
+  const sections = [
+    ...edit.cuts.map((s) => ({ kind: 'cut' as const, s, text: 'Cut' })),
+    ...edit.speeds.map((s) => ({ kind: 'speed' as const, s, text: `${s.rate}×` })),
+  ]
+
   return (
     <div className="timeline">
       <div className="tl-toolbar">
         <button onClick={p.onAddZoom}>+ Zoom at playhead</button>
         <button onClick={() => p.onAddSection('speed')}>+ Speed up</button>
         <button onClick={() => p.onAddSection('cut')}>+ Cut</button>
-        <span className="muted small">Drag the purple edges to trim. Click a block to edit it.</span>
+        <span className="muted small">
+          Drag the purple handles to trim. Click anywhere on the strip to jump there.
+        </span>
       </div>
+
       <div className="tl" ref={trackRef}>
         <div className="tl-ruler" onPointerDown={scrub}>
           {labels.map((t) => (
@@ -111,13 +180,19 @@ export function Timeline(p: TimelineProps) {
               {fmt(t)}
             </span>
           ))}
+        </div>
+
+        <div className="tl-strip" onPointerDown={scrub}>
+          {thumbs.map((u, i) => (
+            <img key={i} src={u} alt="" draggable={false} />
+          ))}
           {p.clicks.map((t, i) => (
             <span key={i} className="tl-click" style={{ left: pct(t) }} />
           ))}
         </div>
 
-        <div className="tl-row" onPointerDown={() => setSelected(null)}>
-          <span className="tl-rowname">Zoom</span>
+        <div className="tl-lane" onPointerDown={() => setSelected(null)}>
+          <span className="tl-lanename">Zoom</span>
           {edit.zooms.map((z) => {
             const span = zoomSpan(z, p.defaults)
             const left = Math.max(span.start, 0)
@@ -142,12 +217,9 @@ export function Timeline(p: TimelineProps) {
           })}
         </div>
 
-        <div className="tl-row" onPointerDown={() => setSelected(null)}>
-          <span className="tl-rowname">Speed / cut</span>
-          {[
-            ...edit.cuts.map((s) => ({ kind: 'cut' as const, s, text: 'Cut' })),
-            ...edit.speeds.map((s) => ({ kind: 'speed' as const, s, text: `${s.rate}×` })),
-          ].map(({ kind, s, text }) => {
+        <div className="tl-lane" onPointerDown={() => setSelected(null)}>
+          <span className="tl-lanename">Speed / cut</span>
+          {sections.map(({ kind, s, text }) => {
             const on = selected?.kind === kind && selected.id === s.id
             return (
               <div
@@ -164,30 +236,14 @@ export function Timeline(p: TimelineProps) {
           })}
         </div>
 
-        <div className="tl-dim" style={{ left: 0, width: pct(edit.trim.start) }} />
-        <div className="tl-dim" style={{ left: pct(edit.trim.end), right: 0 }} />
+        <div className="tl-wash" style={{ left: 0, width: pct(edit.trim.start) }} />
+        <div className="tl-wash" style={{ left: pct(edit.trim.end), right: 0 }} />
         <div
-          className="tl-trim"
-          style={{ left: pct(edit.trim.start) }}
-          title="Trim start"
-          onPointerDown={(e) => {
-            const t0 = edit.trim.start
-            startDrag(e, (dt) =>
-              setEdit((s) => ({ ...s, trim: { ...s.trim, start: clamp(t0 + dt, 0, s.trim.end - 0.5) } })),
-            )
-          }}
+          className="tl-range"
+          style={{ left: pct(edit.trim.start), width: `${((edit.trim.end - edit.trim.start) / duration) * 100}%` }}
         />
-        <div
-          className="tl-trim end"
-          style={{ left: pct(edit.trim.end) }}
-          title="Trim end"
-          onPointerDown={(e) => {
-            const t0 = edit.trim.end
-            startDrag(e, (dt) =>
-              setEdit((s) => ({ ...s, trim: { ...s.trim, end: clamp(t0 + dt, s.trim.start + 0.5, duration) } })),
-            )
-          }}
-        />
+        <div className="tl-trim" style={{ left: pct(edit.trim.start) }} title="Trim start" onPointerDown={dragTrim('start')} />
+        <div className="tl-trim end" style={{ left: pct(edit.trim.end) }} title="Trim end" onPointerDown={dragTrim('end')} />
         <div className="tl-playhead" style={{ left: pct(p.time) }} />
       </div>
     </div>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { BrowserHeader, type Cover } from './Chrome'
 import { emptyEdit, fmt, inSection, outputTime, rateAt, type EditState, type SpeedSection } from './edit'
 import {
   DEFAULT_LOOK,
@@ -27,12 +28,7 @@ const RIPPLE_SECONDS = 0.6
 
 type PointerEvent_ = Extract<StudioEvent, { type: 'move' | 'down' | 'up' }>
 
-interface Cover {
-  enabled: boolean
-  height: number
-  theme: 'light' | 'dark'
-  label: string
-}
+type Mode = 'edit' | 'style'
 
 function cursorAt(moves: PointerEvent_[], t: number) {
   let lo = 0
@@ -60,13 +56,18 @@ export function Preview({ name, data }: { name: string; data: EventsFile }) {
   const [zoom, setZoom] = useState<ZoomSettings>(DEFAULT_ZOOM)
   const [look, setLook] = useState<LookSettings>(DEFAULT_LOOK)
   const [selected, setSelected] = useState<Sel | null>(null)
+  const [mode, setMode] = useState<Mode>('edit')
   const { width, height, duration } = data.video
 
-  const [cover, setCover] = useState<Cover>({
-    enabled: /chrome|safari|firefox|arc|edge|brave|browser/i.test(data.source.app ?? ''),
-    height: 13,
-    theme: 'light',
-    label: data.source.title ?? '',
+  const [cover, setCover] = useState<Cover>(() => {
+    const title = data.source.title ?? ''
+    return {
+      enabled: /chrome|safari|firefox|arc|edge|brave|browser/i.test(data.source.app ?? ''),
+      height: 13,
+      theme: 'light',
+      label: title,
+      url: title ? `${title.toLowerCase().replace(/[^a-z0-9]+/g, '')}.com` : '',
+    }
   })
 
   const pointer = useMemo(
@@ -194,13 +195,31 @@ export function Preview({ name, data }: { name: string; data: EventsFile }) {
     const v = videoRef.current
     if (!v) return
     if (v.paused) {
-      const { trim } = live.current.edit
-      if (v.currentTime >= trim.end - 0.05 || v.currentTime < trim.start) v.currentTime = trim.start
-      void v.play()
+      const { trim, cuts } = live.current.edit
+      let t = v.currentTime
+      if (t >= trim.end - 0.05 || t < trim.start) t = trim.start
+      const cut = inSection(cuts, t)
+      if (cut) t = cut.end >= trim.end ? trim.start : cut.end
+      v.currentTime = t
+      v.play().catch(() => setPlaying(false))
     } else {
       v.pause()
     }
   }
+
+  const toggleRef = useRef(toggle)
+  toggleRef.current = toggle
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return
+      const tag = (e.target as HTMLElement).tagName
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'BUTTON') return
+      e.preventDefault()
+      toggleRef.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   const addZoom = () => {
     const p = cursorAt(pointer, time)
@@ -241,6 +260,19 @@ export function Preview({ name, data }: { name: string; data: EventsFile }) {
 
   return (
     <div className="preview">
+      <div className="mode-bar">
+        <div className="tabs">
+          <button className={mode === 'edit' ? 'on' : ''} onClick={() => setMode('edit')}>
+            Edit
+          </button>
+          <button className={mode === 'style' ? 'on' : ''} onClick={() => setMode('style')}>
+            Style
+          </button>
+        </div>
+        <span className="muted small">
+          {mode === 'edit' ? 'Timeline, zooms, trim and speed' : 'Background, frame and browser header'}
+        </span>
+      </div>
       <div
         className="stage"
         style={{ aspectRatio: frameAspect(width, height, look.padding), ...backgroundCss(look) }}
@@ -259,52 +291,105 @@ export function Preview({ name, data }: { name: string; data: EventsFile }) {
               preload="auto"
               playsInline
             />
-            {cover.enabled && (
-              <div className={`cover ${cover.theme}`} style={{ height: `${cover.height}%` }}>
-                <span className="dots">
-                  <i />
-                  <i />
-                  <i />
-                </span>
-                {cover.label && <span className="pill">{cover.label}</span>}
-              </div>
-            )}
+            {cover.enabled && <BrowserHeader cover={cover} />}
             <canvas ref={canvasRef} width={1600} height={Math.round((1600 * height) / width)} />
           </div>
         </div>
       </div>
 
       <div className="controls">
-        <button onClick={toggle}>{playing ? 'Pause' : 'Play'}</button>
+        <button className="icon-btn" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause (Space)' : 'Play (Space)'}>
+          {playing ? (
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <rect x="6" y="5" width="4.2" height="14" rx="1.2" />
+              <rect x="13.8" y="5" width="4.2" height="14" rx="1.2" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path d="M8 5.6v12.8a1 1 0 0 0 1.5.86l10.4-6.4a1 1 0 0 0 0-1.72L9.5 4.74A1 1 0 0 0 8 5.6z" />
+            </svg>
+          )}
+        </button>
         <span className="clock wide">
           Final {fmt(finalNow)} / {fmt(finalLength)}
           <span className="muted"> · recording {fmt(time)}</span>
         </span>
       </div>
 
-      <Timeline
-        duration={duration}
-        time={time}
-        edit={edit}
-        setEdit={setEdit}
-        defaults={zoom}
-        clicks={clicks.map((c) => c.t)}
-        selected={selected}
-        setSelected={setSelected}
-        onSeek={seek}
-        onAddZoom={addZoom}
-        onAddSection={addSection}
-      />
+      {mode === 'edit' && (
+        <>
+          <Timeline
+            src={`/recordings/${name}/${data.video.file}`}
+            duration={duration}
+            time={time}
+            edit={edit}
+            setEdit={setEdit}
+            defaults={zoom}
+            clicks={clicks.map((c) => c.t)}
+            selected={selected}
+            setSelected={setSelected}
+            onSeek={seek}
+            onAddZoom={addZoom}
+            onAddSection={addSection}
+          />
 
-      <Inspector
-        duration={duration}
-        edit={edit}
-        setEdit={setEdit}
-        defaults={zoom}
-        selected={selected}
-        setSelected={setSelected}
-      />
+          <Inspector
+            duration={duration}
+            edit={edit}
+            setEdit={setEdit}
+            defaults={zoom}
+            selected={selected}
+            setSelected={setSelected}
+          />
 
+      <section className="panel">
+        <div className="panel-head">
+          <h3>Auto zoom defaults</h3>
+          <div className="row-actions">
+            <button onClick={() => regenerate()}>Regenerate from clicks</button>
+            <label className="check">
+              <input type="checkbox" checked={zoom.enabled} onChange={(e) => set('enabled', e.target.checked)} />
+              On
+            </label>
+          </div>
+        </div>
+        <div className="fields" data-disabled={!zoom.enabled}>
+          <Slider label="Zoom level" value={zoom.level} min={1.2} max={3} step={0.1} unit="×" onChange={(v) => set('level', v)} />
+          <Slider label="Zoom in" value={zoom.easeIn} min={0.2} max={1.5} step={0.1} unit="s" onChange={(v) => set('easeIn', v)} />
+          <Slider label="Hold after click" value={zoom.hold} min={0} max={3} step={0.1} unit="s" onChange={(v) => set('hold', v)} />
+          <Slider label="Zoom out" value={zoom.easeOut} min={0.2} max={1.5} step={0.1} unit="s" onChange={(v) => set('easeOut', v)} />
+          <label className="field">
+            <span>Easing</span>
+            <select value={zoom.easing} onChange={(e) => set('easing', e.target.value as EasingName)}>
+              <option value="smooth">Smooth</option>
+              <option value="snappy">Snappy</option>
+              <option value="linear">Linear</option>
+            </select>
+          </label>
+        </div>
+        <p className="muted small">
+          These apply to every zoom you haven't edited individually. {realClicks.length} logged click
+          {realClicks.length === 1 ? '' : 's'} in this take.
+          {testClicks.length > 0 && (
+            <label className="check inline">
+              <input
+                type="checkbox"
+                checked={useTest}
+                onChange={(e) => {
+                  setUseTest(e.target.checked)
+                  regenerate(e.target.checked)
+                }}
+              />
+              Use test clicks (4 made-up clicks on the cursor path, for trying the zoom)
+            </label>
+          )}
+        </p>
+      </section>
+        </>
+      )}
+
+      {mode === 'style' && (
+        <>
       <section className="panel">
         <div className="panel-head">
           <h3>Background and frame</h3>
@@ -367,17 +452,21 @@ export function Preview({ name, data }: { name: string; data: EventsFile }) {
 
       <section className="panel">
         <div className="panel-head">
-          <h3>Cover browser header</h3>
+          <h3>Browser header</h3>
           <label className="check">
             <input type="checkbox" checked={cover.enabled} onChange={(e) => setC('enabled', e.target.checked)} />
             On
           </label>
         </div>
         <div className="fields" data-disabled={!cover.enabled}>
-          <Slider label="Height" value={cover.height} min={4} max={30} step={0.5} unit="%" onChange={(v) => setC('height', v)} note="Raise until your tabs and bookmarks are fully covered." />
+          <Slider label="Height" value={cover.height} min={4} max={30} step={0.5} unit="%" onChange={(v) => setC('height', v)} note="Raise until your real tabs and bookmarks are fully covered." />
           <label className="field">
-            <span>Label</span>
+            <span>Tab title</span>
             <input className="text" type="text" value={cover.label} placeholder="Site name" onChange={(e) => setC('label', e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Address</span>
+            <input className="text" type="text" value={cover.url} placeholder="example.com" onChange={(e) => setC('url', e.target.value)} />
           </label>
           <label className="field">
             <span>Style</span>
@@ -388,50 +477,8 @@ export function Preview({ name, data }: { name: string; data: EventsFile }) {
           </label>
         </div>
       </section>
-
-      <section className="panel">
-        <div className="panel-head">
-          <h3>Auto zoom defaults</h3>
-          <div className="row-actions">
-            <button onClick={() => regenerate()}>Regenerate from clicks</button>
-            <label className="check">
-              <input type="checkbox" checked={zoom.enabled} onChange={(e) => set('enabled', e.target.checked)} />
-              On
-            </label>
-          </div>
-        </div>
-        <div className="fields" data-disabled={!zoom.enabled}>
-          <Slider label="Zoom level" value={zoom.level} min={1.2} max={3} step={0.1} unit="×" onChange={(v) => set('level', v)} />
-          <Slider label="Zoom in" value={zoom.easeIn} min={0.2} max={1.5} step={0.1} unit="s" onChange={(v) => set('easeIn', v)} />
-          <Slider label="Hold after click" value={zoom.hold} min={0} max={3} step={0.1} unit="s" onChange={(v) => set('hold', v)} />
-          <Slider label="Zoom out" value={zoom.easeOut} min={0.2} max={1.5} step={0.1} unit="s" onChange={(v) => set('easeOut', v)} />
-          <label className="field">
-            <span>Easing</span>
-            <select value={zoom.easing} onChange={(e) => set('easing', e.target.value as EasingName)}>
-              <option value="smooth">Smooth</option>
-              <option value="snappy">Snappy</option>
-              <option value="linear">Linear</option>
-            </select>
-          </label>
-        </div>
-        <p className="muted small">
-          These apply to every zoom you haven't edited individually. {realClicks.length} logged click
-          {realClicks.length === 1 ? '' : 's'} in this take.
-          {testClicks.length > 0 && (
-            <label className="check inline">
-              <input
-                type="checkbox"
-                checked={useTest}
-                onChange={(e) => {
-                  setUseTest(e.target.checked)
-                  regenerate(e.target.checked)
-                }}
-              />
-              Use test clicks (4 made-up clicks on the cursor path, for trying the zoom)
-            </label>
-          )}
-        </p>
-      </section>
+        </>
+      )}
     </div>
   )
 }
