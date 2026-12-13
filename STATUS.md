@@ -1,0 +1,104 @@
+# Demo Studio: status, usage and next steps
+
+_Last updated 2026-12-13. The README has the full reference for the recorder; this file is the short version of where things stand._
+
+## Where things are
+
+**Phase 1 (Recorder): built, mostly tested.** Phases 2 and 3 are not started.
+
+| Phase | What | State |
+|---|---|---|
+| 1 | Recorder: records a screen or one window, logs clicks and cursor | Working. One real take made (video + cursor OK). Click logging still needs a clean test |
+| 2 | Editor in the browser: auto zoom, tap indicators, smooth cursor, backgrounds, aspect ratios, timeline, MP4 export | Not started |
+| 3 | Agent review loop: versions, statuses, pinned comments, JSON edit spec, watcher | Not started |
+
+Code is on GitHub (private): https://github.com/elliejhuang/demo-studio
+
+### What's been verified
+
+- Compiles cleanly. Records a window or display to H.264 MP4 (60 fps, full Retina resolution).
+- A real 12-second Figma take saved a correct video and 362 cursor positions, with no dropped frames.
+- Video length and events.json agree to within one frame, so event times line up with the video.
+- Window moves and resizes are logged.
+- The click listener and polling fallback both work. The live test caught 4 clicks via polling.
+
+### Known issues and open questions
+
+- **Accessibility is not granted yet.** Without it macOS silently drops click events from the listener, so the recorder uses a polling fallback. That catches normal clicks but can miss very quick trackpad taps. Fix: turn on Accessibility for the app you record from, then quit and reopen that app.
+- **Clicks in a real take are untested.** The one real take had 0 clicks, because of the Accessibility problem above. Next take should include clicks, so we can check each click time against the video.
+- **Window resize mid-take.** If the recorded window is resized during a take, cursor positions after that point may not match the video pixels. The Phase 2 editor will need to handle this. For now, don't resize the window while recording.
+- **Command Line Tools are old (macOS 13 era).** `swift build` doesn't work, so the build script calls `swiftc` directly. It works fine. Updating the tools in Software Update is worth doing eventually.
+- **Mac-only, local-only.** Nothing leaves your Mac. `bin/` and `recordings/` are not in git.
+
+## How to use it
+
+### One-time setup
+
+1. Build: `./scripts/build-recorder.sh`
+2. In System Settings → Privacy & Security, turn on these for **the app you run the recorder from** (Terminal, iTerm, VS Code or Claude):
+   - **Screen & System Audio Recording** (required)
+   - **Accessibility** (needed for reliable clicks)
+3. Quit that app with ⌘Q and reopen it.
+4. Check: `./bin/demo-recorder doctor --live`, clicking a few times during the 5 seconds. Aim for "click listener active".
+
+Permissions belong to the terminal app, so each terminal app you use needs its own.
+
+### Recording
+
+```bash
+./bin/demo-recorder                        # pick a display or window from a list
+./bin/demo-recorder record --app Figma     # skip the menu
+./bin/demo-recorder record --duration 20   # stops by itself after 20 seconds
+./bin/demo-recorder list                   # windows and their IDs
+./bin/demo-recorder --help                 # every option
+```
+
+1. Get your prototype ready. Don't resize the window.
+2. Run the recorder, pick the window, and switch to your prototype during the 3-second countdown.
+3. Click through the prototype the way you'd demo it.
+4. Press **Enter in the terminal** (or Ctrl-C) to stop.
+
+Each take saves to `recordings/<date>_<app>/` as `recording.mp4` (no cursor drawn in it, on purpose) and `events.json` (clicks, cursor, scrolls, window moves).
+
+### Running it from any terminal
+
+From outside the project folder, use the full path, or add an alias:
+
+```bash
+echo 'alias demo-record="\"/Users/elliehuang/Claude Code/Demo studio for design/bin/demo-recorder\""' >> ~/.zshrc
+```
+
+Recordings always land in this project's `recordings/` folder.
+
+## Where this is going
+
+### Immediate: finish testing Phase 1
+
+1. Turn on Accessibility, restart the app, and confirm `doctor` says "click listener active".
+2. Record a take with 5-10 clicks in your prototype.
+3. Check that each click time in events.json matches the moment in the video. This is the foundation everything in Phase 2 builds on.
+
+### Phase 2: the editor (React + Vite + Remotion + FFmpeg, on localhost)
+
+- Import a recording folder (video + events.json) into a project.
+- **Auto zoom** toward each click, then ease back out, with settings for zoom level, speed and easing.
+- **Tap indicators** at each click: circle or ripple, with style and color settings.
+- **Smoothed cursor**, drawn from the event log.
+- **Background**: gradient, solid color or image, with padding, rounded corners and a shadow.
+- **Aspect ratios**: 16:9, 1:1, 4:5 and 9:16, with live preview.
+- **Timeline**: trim the start and end, cut sections, drag, edit or delete any auto zoom.
+- **Export** MP4 at 1080p or higher.
+
+I'll build it in chunks and stop for testing along the way: import and preview first, then zoom and cursor, then background and aspect ratios, then the timeline, then export.
+
+### Phase 3: agent review loop
+
+- Each video gets versions and a status: draft, in review, requesting changes, approved.
+- Pause the preview, click a spot and leave a comment pinned to that time and place.
+- Every edit is stored as a readable JSON edit spec (zooms, cuts, overlays, settings) so an AI agent can change it.
+- Setting a video to "requesting changes" makes a watcher pick up your comments, apply them by editing the spec, save a new version and set the status back to "in review".
+
+### Decisions to make before Phase 2
+
+- **Window resizing mid-take:** is it something you'll do while recording? If yes, the editor has to follow the window's movement, which is more work. If no, I'll warn about it and keep it simple.
+- **Where projects live:** a `projects/` folder next to `recordings/` is the plan (plain files, easy to read). Say so if you'd rather keep them elsewhere.
