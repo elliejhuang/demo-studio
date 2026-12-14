@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Preview } from './Preview'
-import type { EventsFile, ProjectFile } from './types'
+import { migrateProject, type EventsFile, type ProjectFile } from './types'
 import './App.css'
 
 // "?export=<recording>" is what headless Chrome loads to render frames for the MP4.
@@ -10,7 +10,7 @@ function ExportView({ name }: { name: string }) {
     const n = encodeURIComponent(name)
     Promise.all([
       fetch(`/recordings/${n}/events.json`).then((r) => r.json()),
-      fetch(`/api/projects/${n}`).then((r) => (r.ok ? (r.json() as Promise<ProjectFile>) : null)),
+      fetch(`/api/projects/${n}`).then((r) => (r.ok ? r.json().then(migrateProject) : null)),
     ]).then(([data, saved]) => setState({ data, saved }))
   }, [name])
   return state ? <Preview name={name} data={state.data} saved={state.saved} onReset={() => {}} exportMode /> : null
@@ -33,6 +33,9 @@ function Studio() {
   const [renaming, setRenaming] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [renameError, setRenameError] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState<string | null>(null)
+  const [titleEditing, setTitleEditing] = useState(false)
+  const [titleDraft, setTitleDraft] = useState('')
 
   useEffect(() => {
     fetch('/api/recordings')
@@ -45,12 +48,13 @@ function Studio() {
   }, [])
 
   const remove = async (name: string) => {
-    if (!window.confirm(`Move "${name}" to the Trash?\n\nThe video and its click log go with it.`)) return
-    const res = await fetch(`/api/recordings/${encodeURIComponent(name)}`, { method: 'DELETE' })
-    if (!res.ok) {
-      setError(`Couldn't delete ${name}`)
+    setConfirming(null)
+    const res = await fetch(`/api/recordings/${encodeURIComponent(name)}`, { method: 'DELETE' }).catch(() => null)
+    if (!res || !res.ok) {
+      setRenameError(`Couldn't delete "${name}". Try again.`)
       return
     }
+    setRenameError(null)
     void fetch(`/api/projects/${encodeURIComponent(name)}`, { method: 'DELETE' })
     const rest = names.filter((n) => n !== name)
     setNames(rest)
@@ -97,7 +101,7 @@ function Studio() {
     const name = encodeURIComponent(selected)
     Promise.all([
       fetch(`/recordings/${name}/events.json`).then((r) => r.json()),
-      fetch(`/api/projects/${name}`).then((r) => (r.ok ? (r.json() as Promise<ProjectFile>) : null)),
+      fetch(`/api/projects/${name}`).then((r) => (r.ok ? r.json().then(migrateProject) : null)),
     ])
       .then(([events, project]) => {
         setData(events)
@@ -136,32 +140,31 @@ function Studio() {
                   aria-label={`Rename ${n}`}
                 />
               ) : (
-                <>
-                  <button
-                    className="pick"
-                    onClick={() => setSelected(n)}
-                    onDoubleClick={() => {
-                      setDraft(n)
-                      setRenaming(n)
-                    }}
-                  >
-                    {n}
-                  </button>
-                  <button
-                    className="rename"
-                    title="Rename"
-                    aria-label={`Rename ${n}`}
-                    onClick={() => {
-                      setDraft(n)
-                      setRenaming(n)
-                    }}
-                  >
-                    ✎
-                  </button>
-                  <button className="del" title="Move to Trash" aria-label={`Delete ${n}`} onClick={() => remove(n)}>
-                    ×
-                  </button>
-                </>
+                confirming === n ? (
+                  <div className="confirm-row" onKeyDown={(e) => e.key === 'Escape' && setConfirming(null)}>
+                    <span>Move to Trash?</span>
+                    <button className="danger" autoFocus onClick={() => void remove(n)}>
+                      Delete
+                    </button>
+                    <button onClick={() => setConfirming(null)}>Cancel</button>
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      className="pick"
+                      onClick={() => setSelected(n)}
+                      onDoubleClick={() => {
+                        setDraft(n)
+                        setRenaming(n)
+                      }}
+                    >
+                      {n}
+                    </button>
+                    <button className="del" title="Move to Trash" aria-label={`Delete ${n}`} onClick={() => setConfirming(n)}>
+                      ×
+                    </button>
+                  </>
+                )
               )}
             </li>
           ))}
@@ -178,6 +181,34 @@ function Studio() {
               data={data}
               saved={saved}
               onReset={() => resetEdits(selected)}
+              title={
+                titleEditing ? (
+                  <input
+                    className="title-input"
+                    autoFocus
+                    value={titleDraft}
+                    onChange={(e) => setTitleDraft(e.target.value)}
+                    onFocus={(e) => e.target.select()}
+                    onBlur={() => setTitleEditing(false)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void rename(selected, titleDraft).then(() => setTitleEditing(false))
+                      if (e.key === 'Escape') setTitleEditing(false)
+                    }}
+                    aria-label="Recording name"
+                  />
+                ) : (
+                  <button
+                    className="title-btn"
+                    title="Click to rename"
+                    onClick={() => {
+                      setTitleDraft(selected)
+                      setTitleEditing(true)
+                    }}
+                  >
+                    {selected}
+                  </button>
+                )
+              }
             />
           </>
         )}

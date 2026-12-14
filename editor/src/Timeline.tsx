@@ -475,6 +475,7 @@ export function Timeline(p: TimelineProps) {
           end = clamp(snapTo(shift(orig.end, dt)), orig.start + MIN_LEN, duration)
         }
         patchSpeed(setEdit, s.id, { start, end })
+        p.onSeek(mode === 'r' ? end : start, true)
       },
       () => setSnap(null),
     )
@@ -509,7 +510,9 @@ export function Timeline(p: TimelineProps) {
         if (Math.abs(x - x0) > 3) moved = true
         if (moved) {
           setSelected({ kind: 'zoom', id: z.id })
-          patchZoom(setEdit, z.id, { t: clamp(shift(t0, ((x - x0) / rect.width) * viewLen), 0, duration) })
+          const nt = clamp(shift(t0, ((x - x0) / rect.width) * viewLen), 0, duration)
+          patchZoom(setEdit, z.id, { t: nt })
+          p.onSeek(nt, true)
         }
       },
       () => {
@@ -539,6 +542,7 @@ export function Timeline(p: TimelineProps) {
       // Footage on either side of the edge is contiguous, so seconds on screen are seconds of footage.
       const { edit: next, at } = moveEdge(base, piece, which, t0 + dt, duration)
       setEdit(() => next)
+      p.onSeek(clamp(t0 + dt, 0, duration), true)
       if (which === 'l') setSelected({ kind: 'piece', id: `piece-${Math.round(at * 1000)}` })
     })
   }
@@ -555,9 +559,11 @@ export function Timeline(p: TimelineProps) {
         const start = clamp(shift(t0 - r.easeIn, dt), 0, Math.max(0, holdEnd0 - MIN_HOLD - r.easeIn))
         const t = start + r.easeIn
         patchZoom(setEdit, z.id, { t: round(t), hold: round(holdEnd0 - t) })
+        p.onSeek(start, true)
       } else {
         const end = clamp(shift(holdEnd0 + r.easeOut, dt), t0 + MIN_HOLD + r.easeOut, duration)
         patchZoom(setEdit, z.id, { hold: round(end - r.easeOut - t0) })
+        p.onSeek(end, true)
       }
     })
   }
@@ -592,6 +598,8 @@ export function Timeline(p: TimelineProps) {
           easeOut = clamp(end0 + dt, holdEnd0 + Math.max(0, MIN_TOTAL - r.easeIn - r.hold), view.ve) - holdEnd0
         }
         patchZoom(setEdit, z.id, { t: round(t), easeIn: round(easeIn), hold: round(hold), easeOut: round(easeOut) })
+        // The playhead sits on the divider being dragged.
+        p.onSeek([t - easeIn, t, t + hold, t + hold + easeOut][which], true)
       },
       () =>
         setFocus((f) => {

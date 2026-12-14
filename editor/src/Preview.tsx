@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BrowserHeader, type Cover } from './Chrome'
 import { addSplit, emptyEdit, frameTimes, inSection, rateAt, type EditState, type SpeedSection } from './edit'
 import {
@@ -11,7 +11,8 @@ import {
   type LookSettings,
 } from './look'
 import { Timeline, type Sel } from './Timeline'
-import type { EventsFile, ProjectFile, StudioEvent } from './types'
+import type { EventsFile, ProjectFile, ReviewStatus, StudioEvent } from './types'
+import { Versions } from './Versions'
 import { Slider } from './ui'
 import {
   DEFAULT_ZOOM,
@@ -80,12 +81,14 @@ export function Preview({
   data,
   saved,
   onReset,
+  title,
   exportMode = false,
 }: {
   name: string
   data: EventsFile
   saved: ProjectFile | null
   onReset: () => void
+  title?: ReactNode
   exportMode?: boolean
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -138,6 +141,7 @@ export function Preview({
   }, [pointer])
 
   const [useTest, setUseTest] = useState(saved ? saved.useTest : realClicks.length === 0)
+  const [status, setStatus] = useState<ReviewStatus>(saved?.status ?? 'draft')
   const clicks = useTest ? testClicks : realClicks
 
   // Every click that could carry a zoom. Zooms you delete stay here as dotted
@@ -188,7 +192,7 @@ export function Preview({
 
   // Edits wait for the Save button (or ⌘S); a quiet few seconds saves them too, as a safety net.
   useEffect(() => {
-    const body = JSON.stringify({ version: 1, edit, zoom, look, cover, useTest } satisfies ProjectFile)
+    const body = JSON.stringify({ version: 2, status, edit, zoom, look, cover, useTest } satisfies ProjectFile)
     if (lastSaved.current === null) {
       lastSaved.current = body
       return
@@ -203,7 +207,7 @@ export function Preview({
     setSaveState('dirty')
     saveTimer.current = window.setTimeout(() => void saveNowRef.current(), 4000)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [edit, zoom, look, cover, useTest])
+  }, [edit, zoom, look, cover, useTest, status])
 
   // Don't lose the last change if the page is closed or you switch recordings.
   useEffect(() => {
@@ -230,7 +234,7 @@ export function Preview({
     const stage = zoomRef.current
     if (!canvas || !stage) return
     const { clicks, edit, zoom } = live.current
-    stage.style.transform = cameraTransform(cameraAt(edit.zooms, t, zoom))
+    stage.style.transform = cameraTransform(cameraAt(edit.zooms, t, zoom, edit.trim.end))
 
     const ctx = canvas.getContext('2d')!
     ctx.clearRect(0, 0, canvas.width, canvas.height)
@@ -512,6 +516,7 @@ export function Preview({
   return (
     <div className="preview">
       <div className="mode-bar">
+        {title}
         <div className="top-actions">
           <div className="export-bar">
             {exp.state === 'running' ? (
@@ -522,7 +527,7 @@ export function Preview({
                 <span className="progress">
                   <span style={{ width: `${exp.total ? ((exp.done ?? 0) / exp.total) * 100 : 0}%` }} />
                 </span>
-                <button onClick={() => fetch('/api/export', { method: 'DELETE' })}>Cancel</button>
+                <button className="btn" onClick={() => fetch('/api/export', { method: 'DELETE' })}>Cancel</button>
               </>
             ) : (
               <>
@@ -540,41 +545,18 @@ export function Preview({
                 )}
                 {exp.state === 'error' && <span className="small bad">{exp.error}</span>}
                 {exp.state === 'cancelled' && <span className="muted small">Export cancelled</span>}
-                <select value={exportWidth} onChange={(e) => setExportWidth(Number(e.target.value))} aria-label="Export size (longest side)" title="Longest side">
+                <select className="btn" value={exportWidth} onChange={(e) => setExportWidth(Number(e.target.value))} aria-label="Export size (longest side)" title="Longest side">
                   <option value={1920}>Standard · 1920 px</option>
                   <option value={2560}>Large · 2560 px</option>
                   <option value={3840}>4K · 3840 px</option>
                 </select>
-                <button className="primary" onClick={() => void startExport()}>
+                <button className="btn primary" onClick={() => void startExport()}>
                   Export MP4
                 </button>
               </>
             )}
           </div>
 
-        <span className="save-status">
-          <button
-            onClick={() => {
-              if (window.confirm('Reset every edit on this video back to the start?')) onReset()
-            }}
-          >
-            Reset edits
-          </button>
-          <button
-            className={`save-btn ${saveState}`}
-            disabled={saveState === 'saved' || saveState === 'saving'}
-            onClick={() => void saveNow()}
-            title="Save (⌘S)"
-          >
-            {saveState === 'saved'
-              ? 'All changes saved'
-              : saveState === 'saving'
-                ? 'Saving…'
-                : saveState === 'error'
-                  ? "Couldn't save · Retry"
-                  : 'Save'}
-          </button>
-        </span>
         </div>
       </div>
       {stageEl}
@@ -609,6 +591,37 @@ export function Preview({
             </button>
           </div>
         )}
+        <div className="controls-right">
+          <Versions
+            name={name}
+            status={status}
+            onStatus={setStatus}
+            beforeSnapshot={saveNow}
+            onRestore={async (n) => {
+              const snap = await fetch(`/api/projects/${encodeURIComponent(name)}/versions/${n}`).then((r) => r.json())
+              await write(JSON.stringify(snap.spec))
+              pending.current = null
+              window.clearTimeout(saveTimer.current)
+              window.location.reload()
+            }}
+          />
+          <button
+            className="btn"
+            onClick={() => {
+              if (window.confirm('Reset every edit on this video back to the start?')) onReset()
+            }}
+          >
+            Reset edits
+          </button>
+          <button
+            className={`btn primary${saveState === 'error' ? ' save-error' : ''}`}
+            disabled={saveState === 'saved' || saveState === 'saving'}
+            onClick={() => void saveNow()}
+            title={saveState === 'error' ? "Couldn't save. Click to retry (⌘S)" : 'Save (⌘S)'}
+          >
+            Save
+          </button>
+        </div>
       </div>
 
       {mode === 'edit' && (

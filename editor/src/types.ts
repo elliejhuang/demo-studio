@@ -17,12 +17,45 @@ import type { Cover } from './Chrome'
 import type { LookSettings } from './look'
 import type { ZoomSettings } from './zoom'
 
-// Everything about a video's edit that is saved to projects/<recording>.json.
+// Where a video is in review. The Phase 3 agent loop moves it between these.
+export type ReviewStatus = 'draft' | 'in_review' | 'changes_requested' | 'approved'
+
+export const STATUS_LABEL: Record<ReviewStatus, string> = {
+  draft: 'Draft',
+  in_review: 'In review',
+  changes_requested: 'Changes requested',
+  approved: 'Approved',
+}
+
+// The edit spec: everything about a video's edit, saved to projects/<recording>.json.
+// Format is documented in docs/edit-spec.md. `revision` and `updatedAt` are stamped by the
+// server on every save that changes something; the editor never sets them.
 export interface ProjectFile {
-  version: 1
+  version: 2
+  status: ReviewStatus
+  revision?: number
+  updatedAt?: string
   edit: EditState
   zoom: ZoomSettings
   look: LookSettings
   cover: Cover
   useTest: boolean
+}
+
+// Older files on disk (version 1 had no status) are upgraded on load.
+export function migrateProject(raw: unknown): ProjectFile | null {
+  if (!raw || typeof raw !== 'object') return null
+  const f = raw as Partial<Omit<ProjectFile, 'version'>> & { version?: number }
+  if (f.version !== 1 && f.version !== 2) return null
+  const status: ReviewStatus = f.status && f.status in STATUS_LABEL ? f.status : 'draft'
+  return { ...(f as Omit<ProjectFile, 'version'>), version: 2, status }
+}
+
+// One saved snapshot in a recording's version history.
+export interface VersionInfo {
+  n: number
+  label: string
+  createdAt: string
+  status?: ReviewStatus
+  revision?: number
 }
