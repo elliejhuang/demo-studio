@@ -15,12 +15,22 @@ You record a prototype with a small command-line recorder that also logs every c
 ## Quick start
 
 ```bash
-# 1. Build the recorder, grant it permissions, and record (details in "Phase 1" below)
-./scripts/build-recorder.sh
+./scripts/setup.sh
+```
+
+That checks the requirements above, builds the recorder, installs the editor, shows which recorder permissions you still need to grant, and starts the editor. Open the URL it prints (usually http://localhost:5173). If something is missing it tells you what to install and stops, and it's safe to run again. Use `./scripts/setup.sh --no-start` to skip starting the editor.
+
+Then grant the recorder its permissions and record (details in "Phase 1" below):
+
+```bash
 ./bin/demo-recorder doctor --fix
 ./bin/demo-recorder
+```
 
-# 2. Start the editor and open the URL it prints (usually http://localhost:5173)
+Prefer to do it by hand? The setup script just runs these:
+
+```bash
+./scripts/build-recorder.sh
 npm --prefix editor install
 npm --prefix editor run dev
 ```
@@ -39,7 +49,7 @@ Pick a recording in the sidebar, edit it, then press **Export MP4**. Exports lan
 demo-studio/
   recorder/            Swift source for the recorder
   editor/              the browser editor (Vite + React + TypeScript)
-  scripts/             build-recorder.sh
+  scripts/             setup.sh (one-command setup), build-recorder.sh
   docs/edit-spec.md    the format of a saved edit
   bin/demo-recorder    the built recorder (created by the build script)
   recordings/          one folder per recording: recording.mp4 + events.json (not in git)

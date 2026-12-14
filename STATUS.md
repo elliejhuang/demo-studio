@@ -34,6 +34,8 @@ Code is on GitHub (private): https://github.com/elliejhuang/demo-studio
 
 ### One-time setup
 
+Shortcut: `./scripts/setup.sh` checks requirements, builds the recorder, installs the editor and starts it. The steps below are what it does, plus the permissions you grant yourself.
+
 1. Build: `./scripts/build-recorder.sh`
 2. In System Settings → Privacy & Security, turn on these for **the app you run the recorder from** (Terminal, iTerm, VS Code or Claude):
    - **Screen & System Audio Recording** (required)
