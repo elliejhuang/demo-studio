@@ -21,6 +21,7 @@ export interface LookSettings {
   angle: number
   solid: string
   image: string | null
+  blur: number
   ratio: FrameRatio
   padding: number
   radius: number
@@ -34,6 +35,7 @@ export const DEFAULT_LOOK: LookSettings = {
   angle: 135,
   solid: '#1f1f28',
   image: null,
+  blur: 0,
   ratio: 'auto',
   padding: 6,
   radius: 1.2,
@@ -49,9 +51,24 @@ export const GRADIENT_PRESETS: { name: string; a: string; b: string; angle: numb
   { name: 'Slate', a: '#2c3e50', b: '#4b6584', angle: 150 },
 ]
 
+// The blurred background image. Blur is in % of the frame width so it looks the same in
+// the preview and the export. The layer is oversized so blurred edges never show.
+export function imageLayer(l: LookSettings): CSSProperties | null {
+  if (l.kind !== 'image' || !l.image || !(l.blur > 0)) return null
+  return {
+    position: 'absolute',
+    inset: `${-l.blur * 3}cqw`,
+    background: `center / cover no-repeat url(${l.image})`,
+    filter: `blur(${l.blur}cqw)`,
+    pointerEvents: 'none',
+  }
+}
+
 export function backgroundCss(l: LookSettings): CSSProperties {
   if (l.kind === 'solid') return { background: l.solid }
+  // A blurred image is drawn by its own layer (see imageLayer), so the screen stays sharp.
   if (l.kind === 'image' && l.image) {
+    if (l.blur > 0) return { background: '#1f1f28' }
     return { background: `center / cover no-repeat url(${l.image})` }
   }
   return { background: `linear-gradient(${l.angle}deg, ${l.colorA}, ${l.colorB})` }
