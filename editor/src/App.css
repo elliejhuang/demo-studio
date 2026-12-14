@@ -1893,3 +1893,334 @@ details.fold > summary .small {
 .fold-body .small {
   margin: 0;
 }
+
+/* ---- Review comments ---- */
+.pins {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+.pins.placing {
+  pointer-events: auto;
+  cursor: crosshair;
+  background: rgba(91, 91, 240, 0.06);
+}
+.pin {
+  position: absolute;
+  z-index: 1;
+  width: 26px;
+  height: 26px;
+  margin: -26px 0 0 -2px;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 13px 13px 13px 2px;
+  background: #5b5bf0;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 22px;
+  text-align: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  pointer-events: auto;
+  cursor: pointer;
+}
+.pin.done {
+  background: #2f9e6a;
+}
+.pin.on {
+  z-index: 2;
+}
+.pin.draft {
+  background: #1a1a1f;
+  cursor: default;
+}
+.pin-note,
+.pin-form {
+  position: absolute;
+  top: 30px;
+  left: 0;
+  width: 240px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff;
+  color: #1a1a1f;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: left;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+  white-space: normal;
+  cursor: auto;
+}
+.pin-note em {
+  display: block;
+  margin-top: 6px;
+  font-style: normal;
+  color: #2f7a55;
+}
+.pin-form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid #dcdce0;
+  border-radius: 8px;
+  padding: 8px;
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+.pin-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.pin-actions .muted {
+  margin: 0 auto 0 0;
+}
+.reset-btn.primary,
+.row-actions button.primary {
+  background: #5b5bf0;
+  color: #fff;
+  font-weight: 600;
+}
+.reset-btn.primary:hover:not(:disabled),
+.row-actions button.primary:hover:not(:disabled) {
+  background: #4a4adf;
+}
+.controls .comment-btn.on {
+  background: #1a1a1f;
+  color: #fff;
+}
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #ecebfd;
+  color: #2a2a8a;
+  font-size: 13px;
+}
+.notice span {
+  margin-right: auto;
+}
+.notice.warn {
+  background: #fff3dc;
+  color: #6b4500;
+}
+.comments .waiting code,
+.comments .muted code {
+  font-size: 12px;
+}
+.comment-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.comment-list li {
+  display: grid;
+  grid-template-columns: 24px auto 1fr auto;
+  align-items: start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #fff;
+}
+.comment-list li.on {
+  box-shadow: 0 0 0 2px #5b5bf0;
+}
+.comment-list li.done .comment-body p:first-child {
+  color: #8a8a94;
+  text-decoration: line-through;
+}
+.comment-n {
+  width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  background: #5b5bf0;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 22px;
+  text-align: center;
+}
+.comment-list li.done .comment-n {
+  background: #2f9e6a;
+}
+.comment-time {
+  border: 0;
+  background: none;
+  padding: 3px 0;
+  color: #5b5bf0;
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.comment-body p {
+  margin: 3px 0 0;
+  font-size: 13px;
+}
+.comment-reply {
+  color: #2f7a55;
+}
+.comment-actions {
+  display: flex;
+  gap: 6px;
+}
+.tl-comment {
+  position: absolute;
+  bottom: 2px;
+  width: 9px;
+  height: 9px;
+  margin-left: -4.5px;
+  border-radius: 5px 5px 5px 1px;
+  background: #5b5bf0;
+  pointer-events: none;
+}
+
+/* ---- Comment cards float above the video so its frame can't clip them ---- */
+.floating-card {
+  position: fixed;
+  z-index: 100;
+  width: 260px;
+}
+.floating-card .pin-note,
+.floating-card .pin-form {
+  position: static;
+  width: auto;
+}
+.pin {
+  touch-action: none;
+  cursor: grab;
+}
+.pin:active {
+  cursor: grabbing;
+}
+.pin.draft {
+  cursor: grab;
+}
+.controls .tl-toolbar button.on {
+  background: #1a1a1f;
+  color: #fff;
+}
+
+/* ---- Play / pause: a plain icon, no circle ---- */
+.controls .icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: transparent;
+  color: #1a1a1f;
+}
+.controls .icon-btn:hover {
+  background: #e8e8ea;
+}
+.controls .icon-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* ---- Panels: flat white cards that match the toolbar ---- */
+.panel {
+  border: 0;
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+.panel-head h3,
+details.fold > summary h3 {
+  font-size: 13px;
+  font-weight: 600;
+}
+.panel-head .row-actions button,
+.panel-head .reset-btn {
+  height: 28px;
+}
+.comments .panel-head {
+  margin-bottom: 6px;
+}
+.comments h3 .count {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: #ecebfd;
+  color: #3a3ab8;
+  font-size: 12px;
+  font-weight: 600;
+}
+.comment-list {
+  gap: 0;
+}
+.comment-list li {
+  grid-template-columns: 22px 52px 1fr auto;
+  align-items: center;
+  padding: 8px 6px;
+  border-radius: 8px;
+  background: transparent;
+  border-top: 1px solid #f0f0f2;
+}
+.comment-list li:first-child {
+  border-top: 0;
+}
+.comment-list li:hover {
+  background: #f7f7f9;
+}
+.comment-list li.on {
+  box-shadow: none;
+  background: #f1f1fd;
+}
+.comment-body p {
+  margin: 0;
+}
+.comment-reply {
+  margin-top: 2px !important;
+  font-size: 12px !important;
+}
+.comment-actions {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.comment-list li:hover .comment-actions,
+.comment-list li.on .comment-actions {
+  opacity: 1;
+}
+.comment-actions .reset-btn {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+details.fold {
+  padding: 0;
+}
+details.fold > summary {
+  align-items: center;
+  padding: 14px 16px;
+}
+details.fold > summary::before {
+  order: 3;
+  margin-left: auto;
+  width: auto;
+  font-size: 16px;
+  line-height: 1;
+}
+details.fold > summary .small {
+  font-size: 12px;
+}
+.fold-body {
+  margin: 0;
+  padding: 0 16px 16px;
+  border-top: 1px solid #f0f0f2;
+  padding-top: 14px;
+}
+.fold-body .fields {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+.pin-actions .muted {
+  white-space: nowrap;
+}
