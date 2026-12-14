@@ -3,7 +3,26 @@ import { Preview } from './Preview'
 import type { EventsFile, ProjectFile } from './types'
 import './App.css'
 
+// "?export=<recording>" is what headless Chrome loads to render frames for the MP4.
+function ExportView({ name }: { name: string }) {
+  const [state, setState] = useState<{ data: EventsFile; saved: ProjectFile | null } | null>(null)
+  useEffect(() => {
+    const n = encodeURIComponent(name)
+    Promise.all([
+      fetch(`/recordings/${n}/events.json`).then((r) => r.json()),
+      fetch(`/api/projects/${n}`).then((r) => (r.ok ? (r.json() as Promise<ProjectFile>) : null)),
+    ]).then(([data, saved]) => setState({ data, saved }))
+  }, [name])
+  return state ? <Preview name={name} data={state.data} saved={state.saved} onReset={() => {}} exportMode /> : null
+}
+
 export default function App() {
+  const exportName = new URLSearchParams(window.location.search).get('export')
+  if (exportName) return <ExportView name={exportName} />
+  return <Studio />
+}
+
+function Studio() {
   const [names, setNames] = useState<string[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [data, setData] = useState<EventsFile | null>(null)
