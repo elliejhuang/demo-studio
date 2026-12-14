@@ -9,6 +9,14 @@ import { defineConfig, type Plugin } from 'vite'
 const RECORDINGS = path.resolve(__dirname, '../recordings')
 const PROJECTS = path.resolve(__dirname, '../projects')
 const OUTPUTS = path.resolve(__dirname, '../outputs')
+const AUDIO = path.resolve(__dirname, '../audio')
+const BUILTIN_SOUNDS = path.resolve(__dirname, 'public/sounds')
+const MAX_AUDIO_BYTES = 60 * 1024 * 1024
+const AUDIO_EXT = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.oga', '.flac', '.aif', '.aiff', '.webm']
+const AUDIO_TYPES: Record<string, string> = {
+  '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.ogg': 'audio/ogg',
+  '.oga': 'audio/ogg', '.flac': 'audio/flac', '.aif': 'audio/aiff', '.aiff': 'audio/aiff', '.webm': 'audio/webm',
+}
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const MAX_PROJECT_BYTES = 25 * 1024 * 1024
 
@@ -269,6 +277,239 @@ function recordingsPlugin(): Plugin {
   }
 }
 
+// ---- Sound library -------------------------------------------------------------
+// Music and sound effects you import or find online live in audio/ (kept out of git),
+// listed in audio/library.json with their title, length and license.
+interface LibraryItem {
+  file: string
+  title: string
+  kind: 'music' | 'sound'
+  duration: number
+  license?: string
+  creator?: string
+  credit?: string
+  sourceUrl?: string
+}
+const LIBRARY = path.join(AUDIO, 'library.json')
+
+function readLibrary(): LibraryItem[] {
+  try {
+    const list = JSON.parse(fs.readFileSync(LIBRARY, 'utf8'))
+    return Array.isArray(list) ? list.filter((i: LibraryItem) => fs.existsSync(path.join(AUDIO, i.file))) : []
+  } catch {
+    return []
+  }
+}
+function writeLibrary(list: LibraryItem[]) {
+  fs.mkdirSync(AUDIO, { recursive: true })
+  fs.writeFileSync(LIBRARY, JSON.stringify(list, null, 2))
+}
+
+// The file on disk for a sound id ("builtin/click" or "library/<file>"), or null.
+function soundFile(id: string): string | null {
+  const m = id.match(/^(builtin|library)\/(.+)$/)
+  if (!m) return null
+  const dir = m[1] === 'builtin' ? BUILTIN_SOUNDS : AUDIO
+  const file = path.join(dir, m[1] === 'builtin' ? `${m[2]}.wav` : m[2])
+  return file.startsWith(dir + path.sep) && fs.existsSync(file) ? file : null
+}
+
+function probeDuration(file: string): Promise<number | null> {
+  return new Promise((resolve) => {
+    const p = spawn('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'format=duration', '-of', 'csv=p=0', file])
+    let out = ''
+    p.stdout.on('data', (d) => (out += d))
+    p.on('error', () => resolve(null))
+    p.on('close', (code) => {
+      const d = parseFloat(out)
+      resolve(code === 0 && Number.isFinite(d) && d > 0 ? d : null)
+    })
+  })
+}
+
+function safeBase(name: string) {
+  return (
+    name
+      .replace(/\.[^.]+$/, '')
+      .replace(/[^\w\- ]+/g, '')
+      .trim()
+      .slice(0, 60) || 'sound'
+  )
+}
+
+// Saves audio bytes into the library under a name that isn't taken, checks that it really is audio.
+async function addToLibrary(bytes: Buffer, ext: string, meta: Omit<LibraryItem, 'file' | 'duration'>): Promise<LibraryItem> {
+  fs.mkdirSync(AUDIO, { recursive: true })
+  const base = safeBase(meta.title)
+  let file = `${base}${ext}`
+  for (let i = 2; fs.existsSync(path.join(AUDIO, file)); i++) file = `${base}-${i}${ext}`
+  const full = path.join(AUDIO, file)
+  fs.writeFileSync(full, bytes)
+  const duration = await probeDuration(full)
+  if (!duration) {
+    fs.rmSync(full, { force: true })
+    throw new Error("That file doesn't look like audio.")
+  }
+  const item: LibraryItem = { ...meta, file, duration: Math.round(duration * 100) / 100 }
+  writeLibrary([...readLibrary(), item])
+  return item
+}
+
+const LICENSE_NAMES: Record<string, string> = { cc0: 'CC0', by: 'CC BY', 'by-sa': 'CC BY-SA', pdm: 'Public domain' }
+
+function audioPlugin(): Plugin {
+  return {
+    name: 'demo-studio-audio',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const url = new URL(req.url ?? '/', 'http://localhost')
+        if (!url.pathname.startsWith('/api/audio')) return next()
+        const json = (code: number, body: unknown) => {
+          res.statusCode = code
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify(body))
+        }
+        const readBody = (limit: number) =>
+          new Promise<Buffer>((resolve, reject) => {
+            const chunks: Buffer[] = []
+            let size = 0
+            req.on('data', (c: Buffer) => {
+              size += c.length
+              if (size > limit) {
+                reject(new Error('That file is too big (the limit is 60 MB).'))
+                req.destroy()
+              } else chunks.push(c)
+            })
+            req.on('end', () => resolve(Buffer.concat(chunks)))
+            req.on('error', reject)
+          })
+        const fail = (e: unknown) => json(400, { error: e instanceof Error ? e.message : String(e) })
+
+        if (url.pathname === '/api/audio' && req.method === 'GET') return json(200, readLibrary())
+
+        const fileRoute = url.pathname.match(/^\/api\/audio\/file\/(.+)$/)
+        if (fileRoute) {
+          const name = path.basename(decodeURIComponent(fileRoute[1]))
+          const full = path.join(AUDIO, name)
+          if (!fs.existsSync(full)) return json(404, { error: 'Not found' })
+          if (req.method === 'DELETE') {
+            fs.rmSync(full, { force: true })
+            writeLibrary(readLibrary().filter((i) => i.file !== name))
+            res.statusCode = 204
+            return res.end()
+          }
+          res.setHeader('Content-Type', AUDIO_TYPES[path.extname(name).toLowerCase()] ?? 'application/octet-stream')
+          res.setHeader('Content-Length', String(fs.statSync(full).size))
+          fs.createReadStream(full).pipe(res)
+          return
+        }
+
+        // A file you picked or dropped: raw bytes in the body.
+        if (url.pathname === '/api/audio/upload' && req.method === 'POST') {
+          const name = url.searchParams.get('name') ?? 'sound'
+          const ext = path.extname(name).toLowerCase()
+          const kind = url.searchParams.get('kind') === 'sound' ? 'sound' : 'music'
+          if (!AUDIO_EXT.includes(ext)) return json(400, { error: `Use an audio file (${AUDIO_EXT.join(', ')}).` })
+          readBody(MAX_AUDIO_BYTES)
+            .then((b) => addToLibrary(b, ext, { title: name.replace(/\.[^.]+$/, ''), kind }))
+            .then((item) => json(200, item), fail)
+          return
+        }
+
+        // A link to an audio file, usually a search result. Only https.
+        if (url.pathname === '/api/audio/fetch' && req.method === 'POST') {
+          readBody(64 * 1024)
+            .then(async (b) => {
+              const body = JSON.parse(b.toString() || '{}') as Partial<LibraryItem> & { url?: string }
+              const src = new URL(String(body.url ?? ''))
+              if (src.protocol !== 'https:') throw new Error('Use an https link.')
+              const r = await fetch(src, { redirect: 'follow' })
+              if (!r.ok) throw new Error(`The link answered ${r.status}.`)
+              const type = (r.headers.get('content-type') ?? '').split(';')[0].trim()
+              const len = Number(r.headers.get('content-length') ?? 0)
+              if (len > MAX_AUDIO_BYTES) throw new Error('That file is too big (the limit is 60 MB).')
+              const bytes = Buffer.from(await r.arrayBuffer())
+              if (bytes.length > MAX_AUDIO_BYTES) throw new Error('That file is too big (the limit is 60 MB).')
+              const byType = Object.entries(AUDIO_TYPES).find(([, t]) => t === type)?.[0]
+              const byPath = path.extname(src.pathname).toLowerCase()
+              const ext = byType ?? (AUDIO_EXT.includes(byPath) ? byPath : '.mp3')
+              return addToLibrary(bytes, ext, {
+                title: String(body.title || path.basename(src.pathname) || 'sound').slice(0, 80),
+                kind: body.kind === 'sound' ? 'sound' : 'music',
+                license: body.license,
+                creator: body.creator,
+                credit: body.credit,
+                sourceUrl: body.sourceUrl,
+              })
+            })
+            .then((item) => json(200, item), fail)
+          return
+        }
+
+        // Free music and sound effects from Openverse (openverse.org): Creative Commons
+        // audio from Freesound, Jamendo and others. Only licenses that allow use in a
+        // video without asking: CC0 and CC BY (which needs a credit line).
+        if (url.pathname === '/api/audio/search' && req.method === 'GET') {
+          const q = (url.searchParams.get('q') ?? '').trim().slice(0, 100)
+          const kind = url.searchParams.get('kind') === 'sound' ? 'sound' : 'music'
+          if (!q) return json(200, [])
+          const query = async (words: string, opts: Record<string, string>) => {
+            const api = new URL('https://api.openverse.org/v1/audio/')
+            api.searchParams.set('q', words)
+            api.searchParams.set('license', 'cc0,by')
+            api.searchParams.set('page_size', '20')
+            for (const [k, v] of Object.entries(opts)) api.searchParams.set(k, v)
+            const r = await fetch(api, { headers: { Accept: 'application/json' } })
+            if (!r.ok) throw new Error(`The search service answered ${r.status}.`)
+            return ((await r.json()) as { results?: Record<string, unknown>[] }).results ?? []
+          }
+          // Free music is scarce, so a thin music search also looks through Freesound's loops.
+          const run = async () => {
+            if (kind === 'sound') return { results: await query(q, { source: 'freesound' }) }
+            const first = await query(q, { category: 'music' })
+            if (first.length >= 8) return { results: first }
+            const more = await query(`${q} music`, { source: 'freesound' })
+            const seen = new Set(first.map((r) => r.url))
+            return { results: [...first, ...more.filter((r) => !seen.has(r.url))].slice(0, 20) }
+          }
+          run()
+            .then((d: { results?: Record<string, unknown>[] }) =>
+              json(
+                200,
+                (d.results ?? [])
+                  .filter((r) => typeof r.url === 'string' && String(r.url).startsWith('https://'))
+                  .map((r) => {
+                    const license = String(r.license ?? '')
+                    const title = String(r.title ?? 'Untitled')
+                    const creator = r.creator ? String(r.creator) : undefined
+                    const landing = r.foreign_landing_url ? String(r.foreign_landing_url) : undefined
+                    const lname = `${LICENSE_NAMES[license] ?? license.toUpperCase()}${r.license_version ? ` ${r.license_version}` : ''}`
+                    return {
+                      title,
+                      creator,
+                      license,
+                      licenseName: lname,
+                      duration: typeof r.duration === 'number' ? r.duration / 1000 : null,
+                      url: String(r.url),
+                      sourceUrl: landing,
+                      source: r.source,
+                      credit:
+                        license === 'cc0'
+                          ? undefined
+                          : `"${title}"${creator ? ` by ${creator}` : ''}, ${lname}${r.license_url ? ` (${r.license_url})` : ''}${landing ? `, ${landing}` : ''}`,
+                    }
+                  }),
+              ),
+            )
+            .catch((e) => json(502, { error: e instanceof Error ? e.message : String(e) }))
+          return
+        }
+        next()
+      })
+    },
+  }
+}
+
 // ---- MP4 export --------------------------------------------------------------
 // Renders the real editor page (the "?export=" view) in headless Chrome one frame
 // at a time, so the file matches the preview exactly, and pipes the frames into
@@ -281,6 +522,8 @@ interface ExportJob {
   file?: string
   error?: string
   cancelled: boolean
+  phase?: 'audio'
+  credits?: string[]
 }
 let job: ExportJob | null = null
 
@@ -289,6 +532,60 @@ function uniqueOutput(name: string) {
   let file = path.join(OUTPUTS, `${name}.mp4`)
   for (let i = 2; fs.existsSync(file); i++) file = path.join(OUTPUTS, `${name}-${i}.mp4`)
   return file
+}
+
+// What the editor says plays in the finished video (see editor/src/audio.ts).
+interface AudioPlan {
+  total: number
+  tracks: { sound: string; at: number; volume: number; offset?: number; loop?: boolean; fadeIn?: number; fadeOut?: number }[]
+}
+
+// Mixes the plan's music and sounds under the rendered video, without re-encoding the video.
+function mixAudio(video: string, out: string, plan: AudioPlan, total: number) {
+  const inputs: string[] = ['-i', video]
+  const chains: string[] = []
+  const labels: string[] = []
+  plan.tracks.forEach((t) => {
+    const file = soundFile(t.sound)
+    if (!file || t.at >= total) return
+    const n = labels.length + 1
+    if (t.loop) inputs.push('-stream_loop', '-1')
+    inputs.push('-i', file)
+    const f = [`aresample=48000`, `aformat=channel_layouts=stereo`]
+    if (t.offset) f.push(`atrim=start=${t.offset.toFixed(3)}`, 'asetpts=PTS-STARTPTS')
+    if (t.loop) f.push(`atrim=end=${(total - t.at).toFixed(3)}`)
+    f.push(`volume=${t.volume.toFixed(3)}`)
+    if (t.fadeIn) f.push(`afade=t=in:st=0:d=${t.fadeIn.toFixed(3)}`)
+    if (t.fadeOut) f.push(`afade=t=out:st=${Math.max(0, total - t.at - t.fadeOut).toFixed(3)}:d=${t.fadeOut.toFixed(3)}`)
+    if (t.at > 0) f.push(`adelay=${Math.round(t.at * 1000)}:all=1`)
+    chains.push(`[${n}:a]${f.join(',')}[a${n}]`)
+    labels.push(`[a${n}]`)
+  })
+  if (!labels.length) {
+    fs.copyFileSync(video, out)
+    return Promise.resolve()
+  }
+  const mixf = `${labels.join('')}amix=inputs=${labels.length}:normalize=0:dropout_transition=0,alimiter=limit=0.95,atrim=end=${total.toFixed(3)}[mix]`
+  const args = ['-y', '-loglevel', 'error', ...inputs, '-filter_complex', [...chains, mixf].join(';'),
+    '-map', '0:v', '-map', '[mix]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', total.toFixed(3), '-movflags', '+faststart', out]
+  return new Promise<void>((resolve, reject) => {
+    const p = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] })
+    let err = ''
+    p.stderr.on('data', (d) => (err += d))
+    p.on('error', reject)
+    p.on('close', (c) => (c === 0 ? resolve() : reject(new Error(`Adding the audio failed: ${err.trim().split('\n').pop()}`))))
+  })
+}
+
+// Credit lines for library sounds whose license asks for one.
+function creditsFor(plan: AudioPlan) {
+  const lib = readLibrary()
+  const lines = new Set<string>()
+  for (const t of plan.tracks) {
+    const item = t.sound.startsWith('library/') && lib.find((i) => i.file === t.sound.slice(8))
+    if (item && item.credit) lines.add(item.credit)
+  }
+  return [...lines]
 }
 
 async function runExport(j: ExportJob, origin: string, width: number, fps: number) {
@@ -303,8 +600,8 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     await page.goto(`${origin}/?export=${encodeURIComponent(j.name)}`)
     await page.waitForFunction('window.__studio', null, { timeout: 30000 })
     const info = (await page.evaluate(
-      `(async () => { const s = window.__studio; await s.ready; return { times: s.frameTimes(${fps}), aspect: s.aspect } })()`,
-    )) as { times: number[]; aspect: number }
+      `(async () => { const s = window.__studio; await s.ready; return { times: s.frameTimes(${fps}), aspect: s.aspect, audio: s.audioPlan() } })()`,
+    )) as { times: number[]; aspect: number; audio: AudioPlan }
     const height = Math.round(width / info.aspect / 2) * 2
     await page.setViewportSize({ width, height })
     j.total = info.times.length
@@ -331,7 +628,17 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     ffmpeg.stdin!.end()
     const code = await closed
     if (code !== 0) throw new Error(`ffmpeg failed: ${ffErr.trim().split('\n').pop()}`)
-    fs.renameSync(tmp, out)
+    if (info.audio.tracks.length) {
+      j.phase = 'audio'
+      await mixAudio(tmp, out, info.audio, info.times.length / fps)
+      fs.rmSync(tmp, { force: true })
+      const credits = creditsFor(info.audio)
+      if (credits.length) {
+        const cf = out.replace(/\.mp4$/, '-credits.txt')
+        fs.writeFileSync(cf, `Music and sounds in ${path.basename(out)}\n\n${credits.join('\n')}\n`)
+        j.credits = credits
+      }
+    } else fs.renameSync(tmp, out)
     j.file = path.basename(out)
     j.state = 'done'
   } catch (e) {
@@ -408,5 +715,5 @@ function exportPlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), recordingsPlugin(), exportPlugin()],
+  plugins: [react(), recordingsPlugin(), audioPlugin(), exportPlugin()],
 })

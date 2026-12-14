@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
+import { BUILTIN_SOUNDS, soundTitle, type LibraryItem, type MusicTrack, type SoundCue } from './audio'
+import { PlayButton } from './AudioPanel'
 import { addSplit, deletePiece, fmt, normalizeTrim, piecesOf, type EditState, type Piece, type Section, type SpeedSection } from './edit'
 import { Slider } from './ui'
 import { newId, resolveZoom, zoomSpan, type Zoom, type ZoomSettings } from './zoom'
 
-export type Sel = { kind: 'zoom' | 'speed' | 'piece'; id: string }
+export type Sel = { kind: 'zoom' | 'speed' | 'piece' | 'sound' | 'music'; id: string }
 type SetEdit = (f: (e: EditState) => EditState) => void
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
@@ -111,6 +113,8 @@ interface TimelineProps {
   onRestoreZoom: (z: Zoom) => void
   playing: boolean
   markers?: number[] // open comments, shown on the ruler
+  library: LibraryItem[]
+  onListen: (sound: string, volume: number) => void
 }
 
 export function Timeline(p: TimelineProps) {
@@ -523,6 +527,23 @@ export function Timeline(p: TimelineProps) {
     )
   }
 
+  // A sound effect sits at one moment: drag it along, and the playhead follows.
+  const dragSound = (c: SoundCue) => (e: React.PointerEvent) => {
+    e.stopPropagation()
+    setSelected({ kind: 'sound', id: c.id })
+    const orig = c.t
+    const snapTo = snapper()
+    startDrag(
+      e,
+      (dt) => {
+        const t = clamp(snapTo(shift(orig, dt)), editRef.current.trim.start, editRef.current.trim.end - 0.05)
+        setEdit((x) => ({ ...x, sounds: x.sounds.map((s) => (s.id === c.id ? { ...s, t } : s)) }))
+        p.onSeek(t, true)
+      },
+      () => setSnap(null),
+    )
+  }
+
   // The outer edges of the first and last clip trim the video. Pulling one back out
   // brings back everything on the way, including clips you deleted.
   const dragTrim = (which: 'start' | 'end') => (e: React.PointerEvent) => {
@@ -662,11 +683,14 @@ export function Timeline(p: TimelineProps) {
   }
 
   const selSpeed = selected?.kind === 'speed' ? edit.speeds.find((s) => s.id === selected.id) : undefined
+  const selSound = selected?.kind === 'sound' ? edit.sounds.find((s) => s.id === selected.id) : undefined
+  const selMusic = selected?.kind === 'music' ? edit.music : null
 
   const ghosts = p.candidates.filter((c) => !edit.zooms.some((z) => z.id === c.id) && c.t >= edit.trim.start && c.t <= edit.trim.end && !inGap(c.t))
   const ghostRow = ghosts.length > 0 ? GHOST_ROW : 0
   const zoomLaneBottom = STRIP_TOP + STRIP_H + LANE_GAP + (inFocus ? FOCUS_H : LANE_H)
   const speedLaneBottom = STRIP_TOP + STRIP_H + LANE_GAP + LANE_H + ghostRow + LANE_GAP + LANE_H
+  const soundLaneBottom = speedLaneBottom + LANE_GAP + LANE_H
   const popW = Math.min(POP_W, trackW || POP_W)
   const popPlace = (centerFrac: number, laneBottom: number) => {
     const center = centerFrac * trackW
@@ -869,6 +893,42 @@ export function Timeline(p: TimelineProps) {
           })}
         </div>
 
+        <div className={`tl-lane sound ${inFocus ? 'dim' : ''}`} onPointerDown={() => setSelected(null)}>
+          <span className="tl-lanename">Sound</span>
+          {edit.music &&
+            (() => {
+              const box = seg(edit.trim.start, edit.trim.end)
+              if (!box) return null
+              const on = selected?.kind === 'music'
+              return (
+                <div
+                  className={`tl-block music ${on ? 'on' : ''}`}
+                  style={box}
+                  title="Music. Click to change the volume and fades."
+                  onPointerDown={(e) => {
+                    e.stopPropagation()
+                    setSelected({ kind: 'music', id: 'music' })
+                  }}
+                >
+                  <span className="tl-text">♪ {soundTitle(edit.music.sound, p.library)}</span>
+                </div>
+              )
+            })()}
+          {edit.clickSound.on &&
+            p.clicks
+              .filter((t) => inV(t) && t >= edit.trim.start && t < edit.trim.end && !inGap(t))
+              .map((t, i) => <span key={i} className="tl-clicksound" style={{ left: lp(t) }} title="Click sound" />)}
+          {edit.sounds.map((c) => {
+            if (!inV(c.t) || inGap(c.t) || c.t < edit.trim.start || c.t > edit.trim.end) return null
+            const on = selected?.kind === 'sound' && selected.id === c.id
+            return (
+              <div key={c.id} className={`tl-block cue ${on ? 'on' : ''}`} style={{ left: lp(c.t) }} onPointerDown={dragSound(c)} title="Drag to move it">
+                <span className="tl-text">{soundTitle(c.sound, p.library)}</span>
+              </div>
+            )
+          })}
+        </div>
+
         {hoverT !== null && !dragging && inV(hoverT) && <div className="tl-hover" style={{ left: lp(hoverT) }} />}
         {snap && inV(snap.t) && <div className={`tl-snap ${snap.hit ? 'hit' : ''}`} style={{ left: lp(snap.t) }} />}
         {inV(p.time) && (
@@ -897,6 +957,25 @@ export function Timeline(p: TimelineProps) {
             rate={selSpeed.rate}
             style={popPlace(((selSpeed.start + selSpeed.end) / 2 - view.vs) / viewLen, speedLaneBottom)}
             onChange={(rate) => patchSpeed(setEdit, selSpeed.id, { rate })}
+          />
+        )}
+        {selSound && trackW > 0 && (
+          <SoundPopover
+            key={selSound.id}
+            cue={selSound}
+            library={p.library}
+            style={popPlace((toDisp(selSound.t) - dvs) / viewLen, soundLaneBottom)}
+            onChange={(patch) => setEdit((x) => ({ ...x, sounds: x.sounds.map((s) => (s.id === selSound.id ? { ...s, ...patch } : s)) }))}
+            onListen={p.onListen}
+          />
+        )}
+        {selMusic && trackW > 0 && (
+          <MusicPopover
+            music={selMusic}
+            library={p.library}
+            style={popPlace(0.5, soundLaneBottom)}
+            onChange={(patch) => setEdit((x) => ({ ...x, music: x.music ? { ...x.music, ...patch } : x.music }))}
+            onListen={p.onListen}
           />
         )}
       </div>
@@ -997,6 +1076,81 @@ function SpeedPopover(props: { rate: number; style: React.CSSProperties; onChang
   )
 }
 
+function SoundPopover(props: {
+  cue: SoundCue
+  library: LibraryItem[]
+  style: React.CSSProperties
+  onChange: (patch: Partial<SoundCue>) => void
+  onListen: (sound: string, volume: number) => void
+}) {
+  const { cue, library } = props
+  const ref = useReveal()
+  const mine = library.filter((i) => i.kind === 'sound')
+  return (
+    <div className="tl-pop" style={props.style} ref={ref}>
+      <div className="pop-head">
+        <strong>Sound at {fmt(cue.t)}</strong>
+        <PlayButton on={false} onClick={() => props.onListen(cue.sound, cue.volume)} />
+      </div>
+      <div className="chips sound-chips">
+        {BUILTIN_SOUNDS.map((b) => (
+          <button key={b.id} className={cue.sound === b.id ? 'on' : ''} onClick={() => (props.onChange({ sound: b.id }), props.onListen(b.id, cue.volume))}>
+            {b.title}
+          </button>
+        ))}
+        {mine.map((m) => {
+          const id = `library/${m.file}`
+          return (
+            <button key={id} className={cue.sound === id ? 'on' : ''} onClick={() => (props.onChange({ sound: id }), props.onListen(id, cue.volume))}>
+              {m.title}
+            </button>
+          )
+        })}
+      </div>
+      <div className="pop-fields">
+        <Slider label="Volume" value={cue.volume} min={0} max={2} step={0.1} unit="" onChange={(volume) => props.onChange({ volume })} />
+      </div>
+      <p className="muted small pop-hint">Drag it along the Sound lane to move it. Find more sounds in the Audio panel below.</p>
+    </div>
+  )
+}
+
+function MusicPopover(props: {
+  music: MusicTrack
+  library: LibraryItem[]
+  style: React.CSSProperties
+  onChange: (patch: Partial<MusicTrack>) => void
+  onListen: (sound: string, volume: number) => void
+}) {
+  const { music, library } = props
+  const ref = useReveal()
+  const item = library.find((i) => `library/${i.file}` === music.sound)
+  return (
+    <div className="tl-pop" style={props.style} ref={ref}>
+      <div className="pop-head">
+        <strong>♪ {soundTitle(music.sound, library)}</strong>
+        <PlayButton on={false} onClick={() => props.onListen(music.sound, music.volume)} />
+      </div>
+      <div className="pop-fields">
+        <Slider label="Volume" value={music.volume} min={0} max={1.5} step={0.05} unit="" onChange={(volume) => props.onChange({ volume })} />
+        <Slider label="Fade in" value={music.fadeIn} min={0} max={10} step={0.5} unit="s" onChange={(fadeIn) => props.onChange({ fadeIn })} />
+        <Slider label="Fade out" value={music.fadeOut} min={0} max={10} step={0.5} unit="s" onChange={(fadeOut) => props.onChange({ fadeOut })} />
+        <Slider
+          label="Start the track at"
+          value={music.offset}
+          min={0}
+          max={Math.max(0, Math.floor((item?.duration ?? 600) - 1))}
+          step={0.5}
+          unit="s"
+          onChange={(offset) => props.onChange({ offset })}
+        />
+      </div>
+      {item?.credit && <p className="muted small pop-hint">This track needs a credit. It's saved next to your export as a -credits.txt file.</p>}
+      <p className="muted small pop-hint">The music plays under the whole video and loops if it's shorter. Press Delete to remove it.</p>
+    </div>
+  )
+}
+
 const EPS = 0.001
 const MIN_CLIP = 0.3
 
@@ -1073,5 +1227,7 @@ function removeSelected(setEdit: SetEdit, sel: Sel) {
     ...e,
     zooms: sel.kind === 'zoom' ? e.zooms.filter((z) => z.id !== sel.id) : e.zooms,
     speeds: sel.kind === 'speed' ? e.speeds.filter((s) => s.id !== sel.id) : e.speeds,
+    sounds: sel.kind === 'sound' ? e.sounds.filter((s) => s.id !== sel.id) : e.sounds,
+    music: sel.kind === 'music' ? null : e.music,
   }))
 }

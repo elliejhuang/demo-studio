@@ -57,9 +57,21 @@ demo-studio/
   recordings/          one folder per recording: recording.mp4 + events.json (not in git)
   projects/            your saved edits, one JSON file per recording (not in git)
   outputs/             exported MP4s (not in git)
+  audio/               your music and sound effects library (not in git)
 ```
 
-Your recordings, edits and exports stay in the three folders marked "not in git", which are ignored by version control.
+Your recordings, edits, exports and audio stay in the folders marked "not in git", which are ignored by version control.
+
+## Audio
+
+In the **Edit** tab:
+
+- **+ Sound** puts a sound effect at the playhead: click, pop, whoosh or ding, or one of your own. Drag it along the **Sound** lane; click it to change the sound or volume.
+- **Audio panel → Clicks** plays a sound on every click of the recording.
+- **Audio panel → Music** puts one track under the whole video. Click its bar on the Sound lane for volume, fades and where the track starts.
+- **Find music / Find sound effects** searches free Creative Commons audio ([Openverse](https://openverse.org): Freesound, Jamendo and others), limited to CC0 and CC BY. You can also drop your own audio files on the panel.
+
+Music and sounds you add are kept in `audio/` (not in git) and are mixed into the MP4 on export. Tracks whose license needs a credit get a `-credits.txt` file next to the export.
 
 ## Review loop
 
@@ -72,7 +84,7 @@ Leave notes on the video and let Claude Code make the changes. It uses your norm
    - in a Claude Code session in this folder, run `/apply-comments`.
 4. The open editor loads the new edit by itself. Each comment shows what the agent did, or why it couldn't. The status goes back to **In review**, and the edit from before is saved in the **Versions** menu, so you can undo or restore it.
 
-The agent only changes the edit through `scripts/review.mjs`, which checks the change, refuses to overwrite edits it didn't see, and snapshots the old edit first. Things the editor can't do yet (music, text overlays, new footage) are left open with a note.
+The agent only changes the edit through `scripts/review.mjs`, which checks the change, refuses to overwrite edits it didn't see, and snapshots the old edit first. It can add music and sound effects too, including finding free ones online. Things the editor can't do yet (text overlays, new footage) are left open with a note.
 
 ## Contributing
 
