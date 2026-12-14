@@ -27,10 +27,19 @@ export interface EditState {
   clickSound: ClickSound
   // Text on the video, shown between two moments of the recording.
   overlays: TextOverlay[]
+  // The recording's own sound (imported videos can have one). Follows trims, cuts and speed.
+  videoSound: VideoSound
 }
 
+export interface VideoSound {
+  on: boolean
+  volume: number // 0 to 1
+}
+
+export const DEFAULT_VIDEO_SOUND: VideoSound = { on: true, volume: 1 }
+
 export function emptyEdit(duration: number, zooms: Zoom[]): EditState {
-  return { trim: { start: 0, end: duration }, splits: [], cuts: [], speeds: [], zooms, sounds: [], music: null, clickSound: { ...DEFAULT_CLICK_SOUND }, overlays: [] }
+  return { trim: { start: 0, end: duration }, splits: [], cuts: [], speeds: [], zooms, sounds: [], music: null, clickSound: { ...DEFAULT_CLICK_SOUND }, overlays: [], videoSound: { ...DEFAULT_VIDEO_SOUND } }
 }
 
 export const inSection = (list: Section[], t: number) => list.find((s) => t >= s.start && t < s.end)
@@ -103,7 +112,7 @@ export function normalizeTrim(e: EditState): EditState {
 }
 
 // The kept part of the recording as stretches that each play at one speed, in order.
-function keptRuns(edit: EditState): { a: number; b: number; rate: number }[] {
+export function keptRuns(edit: EditState): { a: number; b: number; rate: number }[] {
   const stops = new Set<number>([edit.trim.start, edit.trim.end])
   for (const s of [...edit.cuts, ...edit.speeds]) {
     stops.add(s.start)

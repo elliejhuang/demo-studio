@@ -85,6 +85,31 @@ interface ExportState {
   credits?: string[]
 }
 
+
+// Examples shown under Comments. Each one is something the review agent can really do.
+const COMMENT_IDEAS: { title: string; examples: string[] }[] = [
+  {
+    title: 'Zoom',
+    examples: ['Zoom in on this button when I click it', 'This zoom is too much, make it gentler', 'Hold the zoom a bit longer here', 'Remove the zoom on this click'],
+  },
+  {
+    title: 'Pacing',
+    examples: ['Speed this part up', 'Slow this down so people can follow', 'Cut the pause here', 'Trim the start, it begins too early'],
+  },
+  {
+    title: 'Text',
+    examples: ['Add a label here saying "Upload your photo"', 'Make this caption bigger', 'Fade the title out sooner'],
+  },
+  {
+    title: 'Sound',
+    examples: ['Add soft background music', 'The music is too loud', 'Add a whoosh here', 'Turn on click sounds'],
+  },
+  {
+    title: 'Look',
+    examples: ['Make the background darker', 'More padding around the screen', 'Hide my bookmarks bar', 'Make this 9:16 for a story'],
+  },
+]
+
 export function Preview({
   name,
   data,
@@ -108,6 +133,7 @@ export function Preview({
   const [selected, setSelected] = useState<Sel | null>(null)
   const [mode, setMode] = useState<Mode>('edit')
   const { width, height, duration } = data.video
+  const hasSound = !!data.video.hasAudio
 
   const defaultCover = (): Cover => {
     const title = data.source.title ?? ''
@@ -464,7 +490,15 @@ export function Preview({
     if (!exportMode) void refreshLibrary()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exportMode])
-  const plan = useMemo(() => audioPlan(edit, clicks.map((c) => c.t)), [edit, clicks])
+  const plan = useMemo(() => audioPlan(edit, clicks.map((c) => c.t), hasSound), [edit, clicks, hasSound])
+
+  // The video's own sound plays straight from the video element in the preview.
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v) return
+    v.muted = !hasSound || !edit.videoSound.on
+    v.volume = Math.max(0, Math.min(1, edit.videoSound.volume))
+  }, [hasSound, edit.videoSound])
   useEffect(() => {
     const eng = engine.current!
     const v = videoRef.current
@@ -598,7 +632,7 @@ export function Preview({
       ready,
       aspect: layout.aspect,
       frameTimes: (fps) => frameTimes(live.current.edit, fps),
-      audioPlan: () => audioPlan(live.current.edit, live.current.clicks.map((c) => c.t)),
+      audioPlan: () => audioPlan(live.current.edit, live.current.clicks.map((c) => c.t), hasSound),
       renderAt: async (t) => {
         if (Math.abs(video.currentTime - t) > 1e-4) {
           await new Promise<void>((resolve) => {
@@ -867,8 +901,10 @@ export function Preview({
       style={{
         aspectRatio: layout.aspect,
         ...backgroundCss(look),
-        // Tall frames would run off the screen, so cap them by height.
-        ...(look.ratio !== 'auto' ? { width: `min(100%, ${70 * layout.aspect}vh)`, alignSelf: 'center' } : {}),
+        // Tall frames (a 9:16 shape, or a portrait video imported from a phone) would run
+        // off the screen, so cap them by height.
+        width: `min(100%, ${70 * layout.aspect}vh)`,
+        alignSelf: 'center',
         ...(exportMode ? { width: '100vw', borderRadius: 0, boxShadow: 'none' } : {}),
       }}
     >
@@ -1238,6 +1274,22 @@ export function Preview({
                 ))}
               </ol>
             )}
+            <details className="ideas">
+              <summary>What can I ask for?</summary>
+              <div className="ideas-grid">
+                {COMMENT_IDEAS.map((g) => (
+                  <div key={g.title}>
+                    <h4>{g.title}</h4>
+                    <ul>
+                      {g.examples.map((e) => (
+                        <li key={e}>{e}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+              <p className="muted small">The agent works from where you pinned the comment, so say what you want and it picks the timing. It tells you when something is outside what the editor can do.</p>
+            </details>
           </section>
 
           <AudioPanel
@@ -1247,6 +1299,7 @@ export function Preview({
             refreshLibrary={refreshLibrary}
             engine={engine.current!}
             hasClicks={clicks.length > 0}
+            hasSound={hasSound}
             onSelectMusic={() => setSelected({ kind: 'music', id: 'music' })}
           />
 
@@ -1258,7 +1311,7 @@ export function Preview({
         <div className="fold-body">
           <div className="row-actions">
             <Toggle on={zoom.enabled} onChange={(on) => set('enabled', on)} label={zoom.enabled ? 'Zooms on' : 'Zooms off'} />
-            {confirmRegen ? (
+            {clicks.length === 0 ? null : confirmRegen ? (
               <span className="row-actions confirm-inline" onKeyDown={(e) => e.key === 'Escape' && setConfirmRegen(false)}>
                 <span className="muted small">Replace every zoom with one at each click?</span>
                 <button

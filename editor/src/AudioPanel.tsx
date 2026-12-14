@@ -25,6 +25,8 @@ export function AudioPanel(props: {
   refreshLibrary: () => Promise<LibraryItem[]>
   engine: AudioEngine
   hasClicks: boolean
+  // The video file has its own sound (imported videos can).
+  hasSound: boolean
   onSelectMusic: () => void
 }) {
   const { edit, setEdit, library, engine } = props
@@ -172,6 +174,18 @@ export function AudioPanel(props: {
         <h3>Audio</h3>
       </div>
 
+      {props.hasSound && (
+        <div className="audio-row">
+          <span className="audio-label">Video</span>
+          <Toggle
+            on={edit.videoSound.on}
+            label={edit.videoSound.on ? "The video's own sound" : 'Video muted'}
+            onChange={(on) => setEdit((e) => ({ ...e, videoSound: { ...e.videoSound, on } }))}
+          />
+          {edit.videoSound.on && <VolumeChips value={edit.videoSound.volume} onChange={(volume) => setEdit((x) => ({ ...x, videoSound: { ...x.videoSound, volume } }))} />}
+        </div>
+      )}
+
       <div className="audio-row">
         <span className="audio-label">Music</span>
         <select className="select" value={edit.music?.sound ?? ''} onChange={(e) => pickMusic(e.target.value || null)}>
@@ -200,6 +214,7 @@ export function AudioPanel(props: {
         )}
       </div>
 
+      {props.hasClicks && (
       <div className="audio-row">
         <span className="audio-label">Clicks</span>
         <Toggle
@@ -216,8 +231,8 @@ export function AudioPanel(props: {
             <PlayButton on={playingUrl === cs.sound} onClick={() => audition(cs.sound)} />
           </>
         )}
-        {cs.on && !props.hasClicks && <span className="muted small">This recording has no logged clicks.</span>}
       </div>
+      )}
 
       <div className="audio-row">
         <span className="audio-label">Sounds</span>

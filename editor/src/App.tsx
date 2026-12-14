@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Preview } from './Preview'
 import { migrateProject, type EventsFile, type ProjectFile } from './types'
 import './App.css'
@@ -37,6 +37,37 @@ function Studio() {
   const [confirming, setConfirming] = useState<string | null>(null)
   const [titleEditing, setTitleEditing] = useState(false)
   const [titleDraft, setTitleDraft] = useState('')
+  const [importing, setImporting] = useState<string | null>(null)
+  const [dropping, setDropping] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  // Brings video and image files in as new recordings (an image becomes a still clip). The server converts anything the browser
+  // can't play smoothly, so a long file can take a little while.
+  const importVideos = async (files: FileList | File[]) => {
+    const list = [...files].filter((f) => f.type.startsWith('video/') || f.type.startsWith('image/') || /\.(mp4|mov|m4v|webm|mkv|avi|png|jpe?g|heic|heif|webp|tiff?|bmp)$/i.test(f.name))
+    if (!list.length) {
+      setRenameError('Drop a video (mp4, mov, m4v, webm, mkv, avi) or an image (png, jpg, heic, webp, tiff, bmp).')
+      return
+    }
+    setRenameError(null)
+    let last: string | null = null
+    for (const f of list) {
+      setImporting(f.name)
+      const res = await fetch(`/api/recordings/import?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f }).catch(() => null)
+      const body = res ? ((await res.json().catch(() => null)) as { name?: string; error?: string } | null) : null
+      if (!res || !res.ok || !body?.name) {
+        setRenameError(`Couldn't import "${f.name}". ${body?.error ?? 'Is the editor still running?'}`)
+        continue
+      }
+      last = body.name
+      setNames((ns) => [...ns.filter((n) => n !== body.name), body.name!].sort().reverse())
+    }
+    setImporting(null)
+    if (last) {
+      if (selected && (await window.__studioSave?.()) === false) return
+      setSelected(last)
+    }
+  }
 
   useEffect(() => {
     fetch('/api/recordings')
@@ -118,10 +149,39 @@ function Studio() {
 
   return (
     <div className="app">
-      <aside>
+      <aside
+        className={dropping ? 'dropping' : ''}
+        onDragOver={(e) => {
+          if (![...e.dataTransfer.types].includes('Files')) return
+          e.preventDefault()
+          setDropping(true)
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
+        }}
+        onDrop={(e) => {
+          e.preventDefault()
+          setDropping(false)
+          if (e.dataTransfer.files.length && !importing) void importVideos(e.dataTransfer.files)
+        }}
+      >
         <h1>Demo Studio</h1>
         <h2>Recordings</h2>
-        {names.length === 0 && <p className="muted">No recordings yet. Make one with the recorder.</p>}
+        <button className="import-btn" disabled={!!importing} onClick={() => fileInput.current?.click()} title="Bring in a video, or an image as a 10-second still you can zoom and trim. You can also drop files here.">
+          {importing ? `Importing ${importing}…` : '+ Import video or image'}
+        </button>
+        <input
+          ref={fileInput}
+          type="file"
+          accept="video/*,image/*,.mp4,.mov,.m4v,.webm,.mkv,.avi,.heic,.heif"
+          multiple
+          hidden
+          onChange={(e) => {
+            if (e.target.files?.length) void importVideos(e.target.files)
+            e.target.value = ''
+          }}
+        />
+        {names.length === 0 && <p className="muted">No recordings yet. Make one with the recorder, or import a video or image.</p>}
         <ul>
           {names.map((n) => (
             <li key={n} className={n === selected ? 'active' : ''}>

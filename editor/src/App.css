@@ -2392,3 +2392,91 @@ details.fold > summary .small {
 .pop-trio .stepper label {
   padding: 0 6px;
 }
+
+/* "What can I ask for?" under Comments */
+.comments .ideas {
+  margin-top: 10px;
+}
+.comments .ideas summary {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 9px;
+  background: #e8e8ea;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  list-style: none;
+}
+.comments .ideas summary::-webkit-details-marker {
+  display: none;
+}
+.comments .ideas summary:hover {
+  background: #dedee2;
+}
+.ideas-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px 20px;
+  margin: 12px 0 4px;
+}
+.ideas-grid h4 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #6b6b73;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.ideas-grid ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ideas-grid li {
+  padding: 3px 0;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.ideas-grid li::before {
+  content: '“';
+  color: #9a9aa3;
+}
+.ideas-grid li::after {
+  content: '”';
+  color: #9a9aa3;
+}
+
+/* Importing a video file */
+.import-btn {
+  display: block;
+  width: 100%;
+  height: 32px;
+  margin: 0 0 10px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  background: #dcdce0;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.import-btn:hover:not(:disabled) {
+  background: #d2d2d7;
+}
+.import-btn:disabled {
+  cursor: progress;
+  color: #6b6b73;
+}
+aside.dropping {
+  outline: 2px dashed #5b5bf0;
+  outline-offset: -8px;
+  background: #e4e4f4;
+}

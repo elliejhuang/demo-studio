@@ -1,4 +1,4 @@
-import { inSection, outputTime, type EditState } from './edit'
+import { inSection, keptRuns, outputTime, type EditState } from './edit'
 
 // Sounds are named by where they come from:
 //   builtin/<name>  one of the four sounds that ship with the editor (editor/public/sounds)
@@ -78,9 +78,12 @@ export interface AudioTrack {
 export interface AudioPlan {
   total: number
   tracks: AudioTrack[]
+  // The recording's own sound, as the stretches of it that play, in order and at what speed.
+  // Only the export uses this; the preview hears it straight from the video element.
+  source?: { volume: number; runs: { a: number; b: number; rate: number }[] }
 }
 
-export function audioPlan(edit: EditState, clicks: number[]): AudioPlan {
+export function audioPlan(edit: EditState, clicks: number[], hasSound = false): AudioPlan {
   const total = outputTime(edit)
   const tracks: AudioTrack[] = []
   const m = edit.music
@@ -95,7 +98,9 @@ export function audioPlan(edit: EditState, clicks: number[]): AudioPlan {
     if (!kept(c.t) || c.volume <= 0) continue
     tracks.push({ sound: c.sound, at: outputTime(edit, c.t), volume: c.volume })
   }
-  return { total, tracks }
+  const vs = edit.videoSound
+  const source = hasSound && vs?.on && vs.volume > 0 ? { volume: vs.volume, runs: keptRuns(edit) } : undefined
+  return { total, tracks, source }
 }
 
 // Plays an AudioPlan in the browser in step with the preview.

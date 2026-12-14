@@ -73,6 +73,14 @@ In the **Edit** tab:
 
 Music and sounds you add are kept in `audio/` (not in git) and are mixed into the MP4 on export. Tracks whose license needs a credit get a `-credits.txt` file next to the export.
 
+## Imported videos and images
+
+You can edit any video file, not just recordings from the recorder. Press **+ Import video or image** in the sidebar, or drop files on it (mp4, mov, m4v, webm, mkv or avi). The editor copies the video into `recordings/`, converting it to H.264 first if it needs to (phone HEVC, rotated video, webm).
+
+Imported videos have no cursor or click data, so there are no auto zooms, click ripples or click sounds. Trim, cuts, speed, zooms you add with **+ Zoom**, text, music, sound effects, styling and export all work. If the video has sound, the Audio panel gets a **Video** row to mute it or turn it down, and the export keeps it in step with your cuts and speed changes.
+
+Images (png, jpg, heic, webp, tiff or bmp) become a 10-second still clip, up to 3840 px on the long side. Add zooms to pan around a screenshot, trim it shorter, or slow it down with a speed section to hold it longer.
+
 ## Text
 
 In the **Edit** tab, **+ Text** (or **T**) puts a label in the middle of the video at the playhead, ready to type into. Press Enter to keep it.

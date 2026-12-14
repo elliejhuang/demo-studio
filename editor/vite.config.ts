@@ -21,12 +21,148 @@ const AUDIO_TYPES: Record<string, string> = {
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const MAX_PROJECT_BYTES = 25 * 1024 * 1024
 
+const VIDEO_EXT = ['.mp4', '.mov', '.m4v', '.webm', '.mkv', '.avi']
+const IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.heic', '.heif', '.webp', '.tif', '.tiff', '.bmp']
+// An imported image becomes a still clip this long; trim it shorter, or slow it down for longer.
+const STILL_SECONDS = 10
+
+function run(cmd: string, args: string[]) {
+  return new Promise<string>((resolve, reject) => {
+    const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    let err = ''
+    p.stdout.on('data', (d) => (out += d))
+    p.stderr.on('data', (d) => (err += d))
+    p.on('error', reject)
+    p.on('close', (c) => (c === 0 ? resolve(out) : reject(new Error(err.trim().split('\n').pop() || `${cmd} failed`))))
+  })
+}
+
+interface Probe {
+  streams: { codec_type: string; codec_name: string; width?: number; height?: number; pix_fmt?: string; avg_frame_rate?: string; side_data_list?: { rotation?: number }[]; tags?: { rotate?: string } }[]
+  format: { duration?: string }
+}
+
+// events.json for a recording with no cursor or clicks: an imported video or image.
+function writeEvents(dir: string, source: { kind: string; title: string; file: string }, width: number, height: number, fps: number, duration: number, hasAudio: boolean) {
+  const events = {
+    version: 1,
+    createdAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
+    recorder: 'import',
+    source,
+    video: { file: 'recording.mp4', width, height, fps, duration, codec: 'h264', cursorInVideo: true, hasAudio },
+    stats: { clicks: 0, cursorSamples: 0, clickSource: 'none', droppedFrames: 0 },
+    events: [],
+  }
+  fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify(events, null, 2))
+}
+
+// Saves an uploaded video (or an image, as a still clip) as a new recording: recordings/<name>/recording.mp4 plus an
+// events.json with no cursor or clicks. Anything the browser and the export can't rely on
+// (not H.264, not 4:2:0, rotated phone video) is converted; the sound becomes AAC.
+async function importVideo(req: import('node:http').IncomingMessage, original: string) {
+  const ext = path.extname(original).toLowerCase()
+  const isImage = IMAGE_EXT.includes(ext)
+  if (!VIDEO_EXT.includes(ext) && !isImage) throw new Error(`Use a video (${VIDEO_EXT.join(', ')}) or an image (${IMAGE_EXT.join(', ')}).`)
+  const base = path.basename(original, path.extname(original)).replace(/[\/\\:*?"<>|]+/g, ' ').replace(/^\.+/, '').trim().slice(0, 80) || 'Imported video'
+  let name = base
+  for (let i = 2; fs.existsSync(path.join(RECORDINGS, name)); i++) name = `${base} ${i}`
+  fs.mkdirSync(RECORDINGS, { recursive: true })
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-import-'))
+  const src = path.join(tmpDir, `source${ext}`)
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const w = fs.createWriteStream(src)
+      req.pipe(w)
+      w.on('finish', resolve)
+      w.on('error', reject)
+      req.on('error', reject)
+    })
+    if (!fs.statSync(src).size) throw new Error('The file was empty.')
+    if (isImage) {
+      // HEIC from an iPhone: let macOS turn it into a PNG first (sips applies its rotation).
+      let still = src
+      if (ext === '.heic' || ext === '.heif') {
+        still = path.join(tmpDir, 'still.png')
+        await run('sips', ['-s', 'format', 'png', src, '--out', still]).catch(() => {
+          throw new Error("That image couldn't be read.")
+        })
+      }
+      const dir = path.join(RECORDINGS, name)
+      fs.mkdirSync(dir)
+      const out = path.join(dir, 'recording.mp4')
+      try {
+        await run('ffmpeg', ['-y', '-v', 'error', '-loop', '1', '-framerate', '30', '-t', String(STILL_SECONDS), '-i', still,
+          '-vf', 'scale=w=min(iw\\,3840):h=min(ih\\,3840):force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p',
+          '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'stillimage', '-crf', '16', '-movflags', '+faststart', out])
+      } catch {
+        fs.rmSync(dir, { recursive: true, force: true })
+        throw new Error("That image couldn't be read.")
+      }
+      const done = JSON.parse(await run('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', out])) as Probe
+      const dv = done.streams.find((st) => st.codec_type === 'video')!
+      writeEvents(dir, { kind: 'image', title: base, file: path.basename(original) }, dv.width!, dv.height!, 30, STILL_SECONDS, false)
+      return name
+    }
+    const probe = JSON.parse(await run('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', src]).catch(() => {
+      throw new Error("That file couldn't be read as a video.")
+    })) as Probe
+    const v = probe.streams.find((st) => st.codec_type === 'video')
+    if (!v || !v.width || !v.height) throw new Error('That file has no video in it.')
+    const a = probe.streams.find((st) => st.codec_type === 'audio')
+    const rotation = Math.abs(Number(v.side_data_list?.find((d) => d.rotation !== undefined)?.rotation ?? v.tags?.rotate ?? 0)) % 360
+    const copyVideo = v.codec_name === 'h264' && v.pix_fmt === 'yuv420p' && rotation === 0 && ['.mp4', '.mov', '.m4v'].includes(ext)
+    const dir = path.join(RECORDINGS, name)
+    fs.mkdirSync(dir)
+    const out = path.join(dir, 'recording.mp4')
+    const args = ['-y', '-v', 'error', '-i', src, '-map', '0:v:0']
+    if (a) args.push('-map', '0:a:0')
+    if (copyVideo) args.push('-c:v', 'copy')
+    else args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2')
+    if (a) args.push('-c:a', 'aac', '-b:a', '192k', '-ac', '2')
+    args.push('-movflags', '+faststart', out)
+    try {
+      await run('ffmpeg', args)
+    } catch (e) {
+      fs.rmSync(dir, { recursive: true, force: true })
+      throw new Error(`Converting the video failed: ${(e as Error).message}`)
+    }
+    // Read the result back: conversion applies any rotation, so this is what plays.
+    const done = JSON.parse(await run('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', out])) as Probe
+    const dv = done.streams.find((st) => st.codec_type === 'video')!
+    const [fn, fd] = (dv.avg_frame_rate ?? '30/1').split('/').map(Number)
+    let width = dv.width!
+    let height = dv.height!
+    const outRot = Math.abs(Number(dv.side_data_list?.find((d) => d.rotation !== undefined)?.rotation ?? 0)) % 180
+    if (outRot === 90) [width, height] = [height, width]
+    writeEvents(dir, { kind: 'import', title: base, file: path.basename(original) }, width, height, fd ? Math.round((fn / fd) * 100) / 100 : 30, Number(done.format.duration ?? 0), done.streams.some((st) => st.codec_type === 'audio'))
+    return name
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  }
+}
+
 function recordingsPlugin(): Plugin {
   return {
     name: 'demo-studio-recordings',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const url = new URL(req.url ?? '/', 'http://localhost')
+        // A video file brought in from outside the recorder. Body is the raw file.
+        if (url.pathname === '/api/recordings/import' && req.method === 'POST') {
+          importVideo(req, url.searchParams.get('name') ?? 'video.mp4').then(
+            (name) => {
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify({ name }))
+            },
+            (e: Error) => {
+              res.statusCode = 400
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify({ error: e.message }))
+            },
+          )
+          return
+        }
         if (url.pathname === '/api/recordings') {
           const names = fs.existsSync(RECORDINGS)
             ? fs
@@ -567,17 +703,40 @@ function uniqueOutput(name: string) {
 interface AudioPlan {
   total: number
   tracks: { sound: string; at: number; volume: number; offset?: number; loop?: boolean; fadeIn?: number; fadeOut?: number }[]
+  source?: { volume: number; runs: { a: number; b: number; rate: number }[] }
+}
+
+// ffmpeg's atempo takes 0.5 to 100 per step, so slower speeds are chained.
+function tempo(rate: number) {
+  const f: string[] = []
+  let r = rate
+  while (r < 0.5) {
+    f.push('atempo=0.5')
+    r /= 0.5
+  }
+  if (Math.abs(r - 1) > 1e-6) f.push(`atempo=${r.toFixed(6)}`)
+  return f
 }
 
 // Mixes the plan's music and sounds under the rendered video, without re-encoding the video.
-function mixAudio(video: string, out: string, plan: AudioPlan, total: number) {
+function mixAudio(video: string, out: string, plan: AudioPlan, total: number, sourceFile?: string) {
   const inputs: string[] = ['-i', video]
   const chains: string[] = []
   const labels: string[] = []
+  // The recording's own sound: the kept stretches, each at its speed, joined end to end.
+  const runs = plan.source?.runs.filter((r) => r.b > r.a) ?? []
+  if (sourceFile && plan.source && runs.length) {
+    inputs.push('-i', sourceFile)
+    const n = 1
+    const parts = runs.map((r, i) => `[s${i}]${['atrim=start=' + r.a.toFixed(3) + ':end=' + r.b.toFixed(3), 'asetpts=PTS-STARTPTS', ...tempo(r.rate)].join(',')}[r${i}]`)
+    const split = runs.length > 1 ? `[${n}:a]asplit=${runs.length}${runs.map((_, i) => `[s${i}]`).join('')}` : `[${n}:a]anull[s0]`
+    chains.push(split, ...parts, `${runs.map((_, i) => `[r${i}]`).join('')}concat=n=${runs.length}:v=0:a=1,aresample=48000,aformat=channel_layouts=stereo,volume=${plan.source.volume.toFixed(3)}[a${n}]`)
+    labels.push(`[a${n}]`)
+  }
   plan.tracks.forEach((t) => {
     const file = soundFile(t.sound)
     if (!file || t.at >= total) return
-    const n = labels.length + 1
+    const n = inputs.filter((x) => x === '-i').length
     if (t.loop) inputs.push('-stream_loop', '-1')
     inputs.push('-i', file)
     const f = [`aresample=48000`, `aformat=channel_layouts=stereo`]
@@ -657,9 +816,15 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     ffmpeg.stdin!.end()
     const code = await closed
     if (code !== 0) throw new Error(`ffmpeg failed: ${ffErr.trim().split('\n').pop()}`)
-    if (info.audio.tracks.length) {
+    let sourceFile: string | undefined
+    if (info.audio.source) {
+      const ev = JSON.parse(fs.readFileSync(path.join(RECORDINGS, j.name, 'events.json'), 'utf8')) as { video: { file: string } }
+      const f = path.join(RECORDINGS, j.name, ev.video.file)
+      if (f.startsWith(RECORDINGS + path.sep) && fs.existsSync(f)) sourceFile = f
+    }
+    if (info.audio.tracks.length || sourceFile) {
       j.phase = 'audio'
-      await mixAudio(tmp, out, info.audio, info.times.length / fps)
+      await mixAudio(tmp, out, info.audio, info.times.length / fps, sourceFile)
       fs.rmSync(tmp, { force: true })
       const credits = creditsFor(info.audio)
       if (credits.length) {
