@@ -1074,3 +1074,50 @@ kbd {
   height: 22px;
   margin-top: 4px;
 }
+
+.export-bar {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.export-bar select {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 8px;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  background: #fff;
+}
+.export-bar button {
+  width: auto;
+  padding: 7px 14px;
+}
+.export-bar button.primary {
+  border-color: #5b5bf0;
+  background: #5b5bf0;
+  color: #fff;
+  font-weight: 600;
+}
+.export-bar button.primary:hover {
+  background: #4a4adf;
+}
+.export-bar .link-btn {
+  padding: 0;
+}
+.progress {
+  width: 140px;
+  height: 6px;
+  border-radius: 3px;
+  background: #dcdce0;
+  overflow: hidden;
+}
+.progress span {
+  display: block;
+  height: 100%;
+  background: #5b5bf0;
+  transition: width 0.3s;
+}
+.export-bar .bad {
+  color: #c0292d;
+}

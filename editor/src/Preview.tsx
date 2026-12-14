@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BrowserHeader, type Cover } from './Chrome'
-import { emptyEdit, fmt, inSection, outputTime, rateAt, type EditState, type SpeedSection } from './edit'
+import { emptyEdit, fmt, frameTimes, inSection, outputTime, rateAt, type EditState, type SpeedSection } from './edit'
 import {
   DEFAULT_LOOK,
   GRADIENT_PRESETS,
@@ -49,16 +49,39 @@ function cursorAt(moves: PointerEvent_[], t: number) {
 
 type SaveState = 'saved' | 'saving' | 'error'
 
+// The export view drives the preview frame by frame through this hook.
+declare global {
+  interface Window {
+    __studio?: {
+      ready: Promise<void>
+      aspect: number
+      frameTimes: (fps: number) => number[]
+      renderAt: (t: number) => Promise<void>
+    }
+  }
+}
+
+interface ExportState {
+  state: 'idle' | 'running' | 'done' | 'error' | 'cancelled'
+  name?: string
+  done?: number
+  total?: number
+  file?: string
+  error?: string
+}
+
 export function Preview({
   name,
   data,
   saved,
   onReset,
+  exportMode = false,
 }: {
   name: string
   data: EventsFile
   saved: ProjectFile | null
   onReset: () => void
+  exportMode?: boolean
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -182,14 +205,63 @@ export function Preview({
   const live = useRef({ clicks, edit, zoom })
   live.current = { clicks, edit, zoom }
 
+  // Draws the camera and the cursor layer for recording time t.
+  const paint = (t: number) => {
+    const canvas = canvasRef.current
+    const stage = zoomRef.current
+    if (!canvas || !stage) return
+    const { clicks, edit, zoom } = live.current
+    stage.style.transform = cameraTransform(cameraAt(edit.zooms, t, zoom))
+
+    const ctx = canvas.getContext('2d')!
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    for (const c of clicks) {
+      const age = t - c.t
+      if (age >= 0 && age < RIPPLE_SECONDS) {
+        const k = age / RIPPLE_SECONDS
+        ctx.beginPath()
+        ctx.arc(c.x * canvas.width, c.y * canvas.height, 20 + k * 60, 0, Math.PI * 2)
+        ctx.strokeStyle = `rgba(255,255,255,${0.9 * (1 - k)})`
+        ctx.lineWidth = 6
+        ctx.stroke()
+      }
+    }
+    const p = cursorAt(pointer, t)
+    if (p && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1) {
+      ctx.save()
+      ctx.translate(p.x * canvas.width, p.y * canvas.height)
+      ctx.scale(canvas.width / 1600, canvas.width / 1600)
+      ctx.shadowColor = 'rgba(0,0,0,0.4)'
+      ctx.shadowBlur = 8
+      ctx.beginPath()
+      ctx.moveTo(0, 0)
+      ctx.lineTo(0, 30)
+      ctx.lineTo(7, 24)
+      ctx.lineTo(13, 37)
+      ctx.lineTo(19, 34)
+      ctx.lineTo(13, 22)
+      ctx.lineTo(22, 22)
+      ctx.closePath()
+      ctx.fillStyle = '#111'
+      ctx.fill()
+      ctx.lineWidth = 2.5
+      ctx.strokeStyle = '#fff'
+      ctx.stroke()
+      ctx.restore()
+    }
+  }
+  const paintRef = useRef(paint)
+  paintRef.current = paint
+
   useEffect(() => {
+    if (exportMode) return
     let raf = 0
     const draw = () => {
       const video = videoRef.current
       const canvas = canvasRef.current
       const stage = zoomRef.current
       if (video && canvas && stage) {
-        const { clicks, edit, zoom } = live.current
+        const { edit } = live.current
         const t = video.currentTime
         setTime(t)
 
@@ -209,50 +281,44 @@ export function Preview({
           }
         }
 
-        stage.style.transform = cameraTransform(cameraAt(edit.zooms, t, zoom))
-
-        const ctx = canvas.getContext('2d')!
-        ctx.clearRect(0, 0, canvas.width, canvas.height)
-        for (const c of clicks) {
-          const age = t - c.t
-          if (age >= 0 && age < RIPPLE_SECONDS) {
-            const k = age / RIPPLE_SECONDS
-            ctx.beginPath()
-            ctx.arc(c.x * canvas.width, c.y * canvas.height, 20 + k * 60, 0, Math.PI * 2)
-            ctx.strokeStyle = `rgba(255,255,255,${0.9 * (1 - k)})`
-            ctx.lineWidth = 6
-            ctx.stroke()
-          }
-        }
-        const p = cursorAt(pointer, t)
-        if (p && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1) {
-          ctx.save()
-          ctx.translate(p.x * canvas.width, p.y * canvas.height)
-          ctx.scale(canvas.width / 1600, canvas.width / 1600)
-          ctx.shadowColor = 'rgba(0,0,0,0.4)'
-          ctx.shadowBlur = 8
-          ctx.beginPath()
-          ctx.moveTo(0, 0)
-          ctx.lineTo(0, 30)
-          ctx.lineTo(7, 24)
-          ctx.lineTo(13, 37)
-          ctx.lineTo(19, 34)
-          ctx.lineTo(13, 22)
-          ctx.lineTo(22, 22)
-          ctx.closePath()
-          ctx.fillStyle = '#111'
-          ctx.fill()
-          ctx.lineWidth = 2.5
-          ctx.strokeStyle = '#fff'
-          ctx.stroke()
-          ctx.restore()
-        }
+        paintRef.current(t)
       }
       raf = requestAnimationFrame(draw)
     }
     raf = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(raf)
-  }, [pointer])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pointer, exportMode])
+
+  useEffect(() => {
+    if (!exportMode) return
+    const video = videoRef.current!
+    const ready = new Promise<void>((resolve) => {
+      const done = () => video.readyState >= 2 && resolve()
+      video.addEventListener('loadeddata', done)
+      video.addEventListener('canplay', done)
+      done()
+    })
+    window.__studio = {
+      ready,
+      aspect: frameAspect(width, height, look.padding),
+      frameTimes: (fps) => frameTimes(live.current.edit, fps),
+      renderAt: async (t) => {
+        if (Math.abs(video.currentTime - t) > 1e-4) {
+          await new Promise<void>((resolve) => {
+            video.addEventListener('seeked', () => resolve(), { once: true })
+            video.currentTime = t
+          })
+        }
+        paintRef.current(t)
+        await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      },
+    }
+    return () => {
+      delete window.__studio
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exportMode])
 
   const seek = (t: number) => {
     const v = videoRef.current
@@ -324,8 +390,80 @@ export function Preview({
   const set = <K extends keyof ZoomSettings>(key: K, value: ZoomSettings[K]) =>
     setZoom((z) => ({ ...z, [key]: value }))
 
+  // MP4 export runs on the dev server; this just starts it and follows progress.
+  const [exp, setExp] = useState<ExportState>({ state: 'idle' })
+  const [exportWidth, setExportWidth] = useState(1920)
+  useEffect(() => {
+    if (exportMode) return
+    let stop = false
+    const tick = async () => {
+      try {
+        const r = (await fetch('/api/export').then((x) => x.json())) as ExportState
+        if (!stop) setExp(r)
+      } catch {
+        /* server restarting */
+      }
+    }
+    void tick()
+    if (exp.state !== 'running') return
+    const id = window.setInterval(tick, 600)
+    return () => {
+      stop = true
+      window.clearInterval(id)
+    }
+  }, [exp.state, exportMode])
+
+  const startExport = async () => {
+    // Make sure the file on disk has every edit before the server reads it.
+    window.clearTimeout(saveTimer.current)
+    if (pending.current !== null) {
+      const body = pending.current
+      await write(body)
+      lastSaved.current = body
+      pending.current = null
+      setSaveState('saved')
+    } else if (lastSaved.current !== null) {
+      await write(lastSaved.current)
+    }
+    const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${exportWidth}&fps=30`, { method: 'POST' })
+    if (res.ok) setExp({ state: 'running', name, done: 0, total: 0 })
+    else setExp({ state: 'error', name, error: ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not start the export.' })
+  }
+
   const finalLength = outputTime(edit)
   const finalNow = outputTime(edit, time)
+
+  const stageEl = (
+    <div
+      className="stage"
+      style={{
+        aspectRatio: frameAspect(width, height, look.padding),
+        ...backgroundCss(look),
+        ...(exportMode ? { width: '100vw', borderRadius: 0, boxShadow: 'none' } : {}),
+      }}
+    >
+      <div className="screen" style={screenStyle(look)}>
+        <div className="zoom" ref={zoomRef}>
+          <video
+            ref={videoRef}
+            src={`/recordings/${name}/${data.video.file}`}
+            onPlay={() => setPlaying(true)}
+            onPause={() => {
+              setPlaying(false)
+              if (videoRef.current) videoRef.current.playbackRate = 1
+            }}
+            onClick={toggle}
+            preload="auto"
+            playsInline
+          />
+          {cover.enabled && <BrowserHeader cover={cover} />}
+          <canvas ref={canvasRef} width={1600} height={Math.round((1600 * height) / width)} />
+        </div>
+      </div>
+    </div>
+  )
+
+  if (exportMode) return stageEl
 
   return (
     <div className="preview">
@@ -355,29 +493,7 @@ export function Preview({
           </button>
         </span>
       </div>
-      <div
-        className="stage"
-        style={{ aspectRatio: frameAspect(width, height, look.padding), ...backgroundCss(look) }}
-      >
-        <div className="screen" style={screenStyle(look)}>
-          <div className="zoom" ref={zoomRef}>
-            <video
-              ref={videoRef}
-              src={`/recordings/${name}/${data.video.file}`}
-              onPlay={() => setPlaying(true)}
-              onPause={() => {
-                setPlaying(false)
-                if (videoRef.current) videoRef.current.playbackRate = 1
-              }}
-              onClick={toggle}
-              preload="auto"
-              playsInline
-            />
-            {cover.enabled && <BrowserHeader cover={cover} />}
-            <canvas ref={canvasRef} width={1600} height={Math.round((1600 * height) / width)} />
-          </div>
-        </div>
-      </div>
+      {stageEl}
 
       <div className="controls">
         <button className="icon-btn" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause (Space)' : 'Play (Space)'}>
@@ -396,6 +512,44 @@ export function Preview({
           Final {fmt(finalNow)} / {fmt(finalLength)}
           <span className="muted"> · recording {fmt(time)}</span>
         </span>
+        <div className="export-bar">
+          {exp.state === 'running' ? (
+            <>
+              <span className="muted small">
+                {exp.name === name ? 'Exporting' : `Exporting ${exp.name}`} {exp.total ? Math.round(((exp.done ?? 0) / exp.total) * 100) : 0}%
+              </span>
+              <span className="progress">
+                <span style={{ width: `${exp.total ? ((exp.done ?? 0) / exp.total) * 100 : 0}%` }} />
+              </span>
+              <button onClick={() => fetch('/api/export', { method: 'DELETE' })}>Cancel</button>
+            </>
+          ) : (
+            <>
+              {exp.state === 'done' && exp.file && (
+                <span className="muted small">
+                  Saved to outputs/{exp.file} ·{' '}
+                  <button className="link-btn" onClick={() => fetch(`/api/export/reveal?file=${encodeURIComponent(exp.file!)}`, { method: 'POST' })}>
+                    Show in Finder
+                  </button>{' '}
+                  ·{' '}
+                  <a href={`/outputs/${encodeURIComponent(exp.file)}`} target="_blank" rel="noreferrer">
+                    Open
+                  </a>
+                </span>
+              )}
+              {exp.state === 'error' && <span className="small bad">{exp.error}</span>}
+              {exp.state === 'cancelled' && <span className="muted small">Export cancelled</span>}
+              <select value={exportWidth} onChange={(e) => setExportWidth(Number(e.target.value))} aria-label="Export size">
+                <option value={1920}>1920 wide (1080p)</option>
+                <option value={2560}>2560 wide (1440p)</option>
+                <option value={3840}>3840 wide (4K)</option>
+              </select>
+              <button className="primary" onClick={() => void startExport()}>
+                Export MP4
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {mode === 'edit' && (

@@ -98,6 +98,25 @@ export function outputTime(edit: EditState, upTo = Infinity): number {
   return total
 }
 
+// The recording time shown in each frame of the exported video: walks the kept
+// part of the recording, jumping over cuts and stepping faster or slower in
+// speed sections.
+export function frameTimes(edit: EditState, fps: number): number[] {
+  const out: number[] = []
+  const dt = 1 / fps
+  let t = edit.trim.start
+  while (t < edit.trim.end - 1e-6) {
+    const cut = inSection(edit.cuts, t)
+    if (cut) {
+      t = cut.end
+      continue
+    }
+    out.push(t)
+    t += rateAt(edit, t) * dt
+  }
+  return out
+}
+
 export function fmt(t: number): string {
   const m = Math.floor(t / 60)
   const s = t - m * 60
