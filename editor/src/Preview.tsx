@@ -5,6 +5,7 @@ import {
   DEFAULT_LOOK,
   GRADIENT_PRESETS,
   backgroundCss,
+  imageLayer,
   frameLayout,
   RATIOS,
   type BackgroundKind,
@@ -490,6 +491,7 @@ export function Preview({
         ...(exportMode ? { width: '100vw', borderRadius: 0, boxShadow: 'none' } : {}),
       }}
     >
+      {imageLayer(look) && <div className="bg-image" style={imageLayer(look)!} />}
       <div className="screen" style={layout.screen}>
         <div className="zoom" ref={zoomRef}>
           <video
@@ -727,6 +729,11 @@ export function Preview({
               <input type="file" accept="image/*" onChange={(e) => pickImage(e.target.files?.[0])} />
             </label>
             {!look.image && <span className="muted small">Choose an image to use as the background.</span>}
+          </div>
+        )}
+        {look.kind === 'image' && look.image && (
+          <div className="fields">
+            <Slider label="Blur" value={look.blur} min={0} max={5} step={0.1} unit="" onChange={(v) => setL('blur', v)} />
           </div>
         )}
         <div className="fields">
