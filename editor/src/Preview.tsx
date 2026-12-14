@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BrowserHeader, type Cover } from './Chrome'
-import { emptyEdit, fmt, frameTimes, inSection, outputTime, rateAt, type EditState, type SpeedSection } from './edit'
+import { addSplit, emptyEdit, frameTimes, inSection, rateAt, type EditState, type SpeedSection } from './edit'
 import {
   DEFAULT_LOOK,
   GRADIENT_PRESETS,
   backgroundCss,
-  frameAspect,
-  screenStyle,
+  frameLayout,
+  RATIOS,
   type BackgroundKind,
   type LookSettings,
 } from './look'
@@ -47,11 +47,16 @@ function cursorAt(moves: PointerEvent_[], t: number) {
   return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }
 }
 
-type SaveState = 'saved' | 'saving' | 'error'
+type SaveState = 'saved' | 'dirty' | 'saving' | 'error'
+
+// Slack for range checks during playback (seconds); see the draw loop.
+const EDGE = 0.06
 
 // The export view drives the preview frame by frame through this hook.
 declare global {
   interface Window {
+    // Lets the sidebar save pending edits before it renames the recording.
+    __studioSave?: () => Promise<void>
     __studio?: {
       ready: Promise<void>
       aspect: number
@@ -162,27 +167,41 @@ export function Preview({
   const write = (body: string, keepalive = false) =>
     fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, keepalive })
 
+  const saveNow = async () => {
+    window.clearTimeout(saveTimer.current)
+    const body = pending.current
+    if (body === null) return
+    setSaveState('saving')
+    try {
+      const res = await write(body)
+      if (res.ok) {
+        lastSaved.current = body
+        if (pending.current === body) pending.current = null
+      }
+      setSaveState(res.ok ? (pending.current === null ? 'saved' : 'dirty') : 'error')
+    } catch {
+      setSaveState('error')
+    }
+  }
+  const saveNowRef = useRef(saveNow)
+  saveNowRef.current = saveNow
+
+  // Edits wait for the Save button (or ⌘S); a quiet few seconds saves them too, as a safety net.
   useEffect(() => {
     const body = JSON.stringify({ version: 1, edit, zoom, look, cover, useTest } satisfies ProjectFile)
     if (lastSaved.current === null) {
       lastSaved.current = body
       return
     }
-    if (body === lastSaved.current) return
-    pending.current = body
-    setSaveState('saving')
     window.clearTimeout(saveTimer.current)
-    saveTimer.current = window.setTimeout(() => {
-      write(body)
-        .then((res) => {
-          if (res.ok) {
-            lastSaved.current = body
-            if (pending.current === body) pending.current = null
-          }
-          setSaveState(res.ok ? 'saved' : 'error')
-        })
-        .catch(() => setSaveState('error'))
-    }, 500)
+    if (body === lastSaved.current) {
+      pending.current = null
+      setSaveState('saved')
+      return
+    }
+    pending.current = body
+    setSaveState('dirty')
+    saveTimer.current = window.setTimeout(() => void saveNowRef.current(), 4000)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [edit, zoom, look, cover, useTest])
 
@@ -266,15 +285,17 @@ export function Preview({
         setTime(t)
 
         if (!video.paused) {
+          // Seeks land on frame boundaries, so every range check needs a little slack:
+          // without it a seek to trim.start can land a hair before it and re-seek forever.
           if (t >= edit.trim.end - 0.03) {
             video.pause()
-          } else if (t < edit.trim.start) {
+          } else if (t < edit.trim.start - EDGE) {
             video.currentTime = edit.trim.start
           } else {
             const cut = inSection(edit.cuts, t)
-            if (cut) {
+            if (cut && cut.end - t > EDGE) {
               if (cut.end >= edit.trim.end) video.pause()
-              else if (Math.abs(video.currentTime - cut.end) > 0.01) video.currentTime = cut.end
+              else video.currentTime = cut.end
             }
             const rate = rateAt(edit, t)
             if (video.playbackRate !== rate) video.playbackRate = rate
@@ -301,7 +322,7 @@ export function Preview({
     })
     window.__studio = {
       ready,
-      aspect: frameAspect(width, height, look.padding),
+      aspect: layout.aspect,
       frameTimes: (fps) => frameTimes(live.current.edit, fps),
       renderAt: async (t) => {
         if (Math.abs(video.currentTime - t) > 1e-4) {
@@ -320,10 +341,13 @@ export function Preview({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exportMode])
 
-  const seek = (t: number) => {
+  // The playhead stays inside the trim: footage trimmed or deleted off either end is gone.
+  // `free` is for dragging the trim handles themselves.
+  const seek = (t: number, free = false) => {
     const v = videoRef.current
     if (!v) return
-    v.currentTime = Math.min(Math.max(t, 0), duration)
+    const { trim } = live.current.edit
+    v.currentTime = free ? Math.min(Math.max(t, 0), duration) : Math.min(Math.max(t, trim.start), trim.end)
     setTime(v.currentTime)
   }
 
@@ -333,9 +357,9 @@ export function Preview({
     if (v.paused) {
       const { trim, cuts } = live.current.edit
       let t = v.currentTime
-      if (t >= trim.end - 0.05 || t < trim.start) t = trim.start
+      if (t >= trim.end - 0.05 || t < trim.start - EDGE) t = trim.start
       const cut = inSection(cuts, t)
-      if (cut) t = cut.end >= trim.end ? trim.start : cut.end
+      if (cut && cut.end - t > EDGE) t = cut.end >= trim.end ? trim.start : cut.end
       v.currentTime = t
       v.play().catch(() => setPlaying(false))
     } else {
@@ -357,6 +381,21 @@ export function Preview({
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  useEffect(() => {
+    window.__studioSave = () => saveNowRef.current()
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        void saveNowRef.current()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      delete window.__studioSave
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [])
+
   const addZoom = () => {
     const p = cursorAt(pointer, time)
     const inside = p && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1
@@ -364,6 +403,8 @@ export function Preview({
     setEdit((e) => ({ ...e, zooms: [...e.zooms, z] }))
     setSelected({ kind: 'zoom', id: z.id })
   }
+
+  const cutAtPlayhead = () => setEdit((e) => addSplit(e, videoRef.current?.currentTime ?? time, duration))
 
   const addSpeed = () => {
     const { trim } = edit
@@ -425,24 +466,27 @@ export function Preview({
     } else if (lastSaved.current !== null) {
       await write(lastSaved.current)
     }
-    const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${exportWidth}&fps=30`, { method: 'POST' })
+    // The size menu is the longest side, so portrait shapes come out e.g. 1080×1920.
+    const outWidth = layout.aspect >= 1 ? exportWidth : Math.round((exportWidth * layout.aspect) / 2) * 2
+    const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${outWidth}&fps=30`, { method: 'POST' })
     if (res.ok) setExp({ state: 'running', name, done: 0, total: 0 })
     else setExp({ state: 'error', name, error: ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not start the export.' })
   }
 
-  const finalLength = outputTime(edit)
-  const finalNow = outputTime(edit, time)
+  const layout = frameLayout(look, width, height)
 
   const stageEl = (
     <div
       className="stage"
       style={{
-        aspectRatio: frameAspect(width, height, look.padding),
+        aspectRatio: layout.aspect,
         ...backgroundCss(look),
+        // Tall frames would run off the screen, so cap them by height.
+        ...(look.ratio !== 'auto' ? { width: `min(100%, ${70 * layout.aspect}vh)`, alignSelf: 'center' } : {}),
         ...(exportMode ? { width: '100vw', borderRadius: 0, boxShadow: 'none' } : {}),
       }}
     >
-      <div className="screen" style={screenStyle(look)}>
+      <div className="screen" style={layout.screen}>
         <div className="zoom" ref={zoomRef}>
           <video
             ref={videoRef}
@@ -468,30 +512,70 @@ export function Preview({
   return (
     <div className="preview">
       <div className="mode-bar">
-        <div className="tabs">
-          <button className={mode === 'edit' ? 'on' : ''} onClick={() => setMode('edit')}>
-            Edit
-          </button>
-          <button className={mode === 'style' ? 'on' : ''} onClick={() => setMode('style')}>
-            Style
-          </button>
-        </div>
-        <span className="muted small">
-          {mode === 'edit' ? 'Timeline, zooms, trim and speed' : 'Background, frame, browser header and auto zoom defaults'}
-        </span>
+        <div className="top-actions">
+          <div className="export-bar">
+            {exp.state === 'running' ? (
+              <>
+                <span className="muted small">
+                  {exp.name === name ? 'Exporting' : `Exporting ${exp.name}`} {exp.total ? Math.round(((exp.done ?? 0) / exp.total) * 100) : 0}%
+                </span>
+                <span className="progress">
+                  <span style={{ width: `${exp.total ? ((exp.done ?? 0) / exp.total) * 100 : 0}%` }} />
+                </span>
+                <button onClick={() => fetch('/api/export', { method: 'DELETE' })}>Cancel</button>
+              </>
+            ) : (
+              <>
+                {exp.state === 'done' && exp.file && (
+                  <span className="muted small">
+                    Saved to outputs/{exp.file} ·{' '}
+                    <button className="link-btn" onClick={() => fetch(`/api/export/reveal?file=${encodeURIComponent(exp.file!)}`, { method: 'POST' })}>
+                      Show in Finder
+                    </button>{' '}
+                    ·{' '}
+                    <a href={`/outputs/${encodeURIComponent(exp.file)}`} target="_blank" rel="noreferrer">
+                      Open
+                    </a>
+                  </span>
+                )}
+                {exp.state === 'error' && <span className="small bad">{exp.error}</span>}
+                {exp.state === 'cancelled' && <span className="muted small">Export cancelled</span>}
+                <select value={exportWidth} onChange={(e) => setExportWidth(Number(e.target.value))} aria-label="Export size (longest side)" title="Longest side">
+                  <option value={1920}>Standard · 1920 px</option>
+                  <option value={2560}>Large · 2560 px</option>
+                  <option value={3840}>4K · 3840 px</option>
+                </select>
+                <button className="primary" onClick={() => void startExport()}>
+                  Export MP4
+                </button>
+              </>
+            )}
+          </div>
+
         <span className="save-status">
-          <span className={`muted small ${saveState === 'error' ? 'bad' : ''}`}>
-            {saveState === 'saved' ? 'All changes saved' : saveState === 'saving' ? 'Saving…' : "Couldn't save"}
-          </span>
           <button
-            className="link-btn"
             onClick={() => {
               if (window.confirm('Reset every edit on this video back to the start?')) onReset()
             }}
           >
             Reset edits
           </button>
+          <button
+            className={`save-btn ${saveState}`}
+            disabled={saveState === 'saved' || saveState === 'saving'}
+            onClick={() => void saveNow()}
+            title="Save (⌘S)"
+          >
+            {saveState === 'saved'
+              ? 'All changes saved'
+              : saveState === 'saving'
+                ? 'Saving…'
+                : saveState === 'error'
+                  ? "Couldn't save · Retry"
+                  : 'Save'}
+          </button>
         </span>
+        </div>
       </div>
       {stageEl}
 
@@ -508,48 +592,23 @@ export function Preview({
             </svg>
           )}
         </button>
-        <span className="clock wide">
-          Final {fmt(finalNow)} / {fmt(finalLength)}
-          <span className="muted"> · recording {fmt(time)}</span>
-        </span>
-        <div className="export-bar">
-          {exp.state === 'running' ? (
-            <>
-              <span className="muted small">
-                {exp.name === name ? 'Exporting' : `Exporting ${exp.name}`} {exp.total ? Math.round(((exp.done ?? 0) / exp.total) * 100) : 0}%
-              </span>
-              <span className="progress">
-                <span style={{ width: `${exp.total ? ((exp.done ?? 0) / exp.total) * 100 : 0}%` }} />
-              </span>
-              <button onClick={() => fetch('/api/export', { method: 'DELETE' })}>Cancel</button>
-            </>
-          ) : (
-            <>
-              {exp.state === 'done' && exp.file && (
-                <span className="muted small">
-                  Saved to outputs/{exp.file} ·{' '}
-                  <button className="link-btn" onClick={() => fetch(`/api/export/reveal?file=${encodeURIComponent(exp.file!)}`, { method: 'POST' })}>
-                    Show in Finder
-                  </button>{' '}
-                  ·{' '}
-                  <a href={`/outputs/${encodeURIComponent(exp.file)}`} target="_blank" rel="noreferrer">
-                    Open
-                  </a>
-                </span>
-              )}
-              {exp.state === 'error' && <span className="small bad">{exp.error}</span>}
-              {exp.state === 'cancelled' && <span className="muted small">Export cancelled</span>}
-              <select value={exportWidth} onChange={(e) => setExportWidth(Number(e.target.value))} aria-label="Export size">
-                <option value={1920}>1920 wide (1080p)</option>
-                <option value={2560}>2560 wide (1440p)</option>
-                <option value={3840}>3840 wide (4K)</option>
-              </select>
-              <button className="primary" onClick={() => void startExport()}>
-                Export MP4
-              </button>
-            </>
-          )}
+        <div className="tabs">
+          <button className={mode === 'edit' ? 'on' : ''} onClick={() => setMode('edit')}>
+            Edit
+          </button>
+          <button className={mode === 'style' ? 'on' : ''} onClick={() => setMode('style')}>
+            Style
+          </button>
         </div>
+        {mode === 'edit' && (
+          <div className="tl-toolbar">
+            <button onClick={addZoom}>+ Zoom</button>
+            <button onClick={addSpeed}>+ Speed</button>
+            <button onClick={cutAtPlayhead} title="Cut the video at the playhead (⌘B)">
+              Cut <kbd>⌘B</kbd>
+            </button>
+          </div>
+        )}
       </div>
 
       {mode === 'edit' && (
@@ -571,8 +630,6 @@ export function Preview({
               setEdit((e) => ({ ...e, zooms: [...e.zooms, z] }))
               setSelected({ kind: 'zoom', id: z.id })
             }}
-            onAddZoom={addZoom}
-            onAddSpeed={addSpeed}
           />
 
         </>
@@ -580,6 +637,32 @@ export function Preview({
 
       {mode === 'style' && (
         <>
+      <input
+        className="scrub"
+        type="range"
+        min={edit.trim.start}
+        max={edit.trim.end}
+        step={0.01}
+        value={Math.min(Math.max(time, edit.trim.start), edit.trim.end)}
+        onChange={(e) => seek(Number(e.target.value))}
+        aria-label="Move through the video"
+        style={{ ['--pos' as string]: `${((time - edit.trim.start) / Math.max(edit.trim.end - edit.trim.start, 0.01)) * 100}%` }}
+      />
+      <section className="panel">
+        <div className="panel-head">
+          <h3>Shape</h3>
+          <span className="muted small">{RATIOS.find((r) => r.id === look.ratio)?.note}</span>
+        </div>
+        <div className="tabs ratios">
+          {RATIOS.map((r) => (
+            <button key={r.id} className={look.ratio === r.id ? 'on' : ''} onClick={() => setL('ratio', r.id)}>
+              <span className={`ratio-icon r-${r.id.replace(':', 'x')}`} aria-hidden />
+              {r.label}
+            </button>
+          ))}
+        </div>
+      </section>
+
       <section className="panel">
         <div className="panel-head">
           <h3>Background and frame</h3>

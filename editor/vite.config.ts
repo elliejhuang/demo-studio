@@ -99,6 +99,45 @@ function recordingsPlugin(): Plugin {
           res.end()
           return
         }
+        const ren = url.pathname.match(/^\/api\/recordings\/([^/]+)$/)
+        if (ren && req.method === 'PATCH') {
+          const chunks: Buffer[] = []
+          req.on('data', (c: Buffer) => chunks.push(c))
+          req.on('end', () => {
+            const fail = (code: number, msg: string) => {
+              res.statusCode = code
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify({ error: msg }))
+            }
+            let to = ''
+            try {
+              to = String((JSON.parse(Buffer.concat(chunks).toString('utf8')) as { to?: unknown }).to ?? '').trim()
+            } catch {
+              return fail(400, 'Bad request')
+            }
+            const from = decodeURIComponent(ren[1])
+            const src = path.join(RECORDINGS, from)
+            const dest = path.join(RECORDINGS, to)
+            if (!src.startsWith(RECORDINGS + path.sep) || !fs.existsSync(src)) return fail(404, 'Recording not found')
+            if (!to || to.startsWith('.') || /[\\/:]/.test(to) || to.length > 120) {
+              return fail(400, "Names can't be empty, start with a dot, or contain / \\ or :")
+            }
+            if (!dest.startsWith(RECORDINGS + path.sep)) return fail(400, 'Bad name')
+            if (to === from) {
+              res.statusCode = 204
+              res.end()
+              return
+            }
+            if (fs.existsSync(dest)) return fail(409, `"${to}" already exists`)
+            if (job && job.state === 'running' && job.name === from) return fail(409, 'This recording is exporting right now')
+            fs.renameSync(src, dest)
+            const oldProj = path.join(PROJECTS, `${from}.json`)
+            if (fs.existsSync(oldProj)) fs.renameSync(oldProj, path.join(PROJECTS, `${to}.json`))
+            res.statusCode = 204
+            res.end()
+          })
+          return
+        }
         const m = url.pathname.match(/^\/recordings\/([^/]+)\/([^/]+)$/)
         if (!m) return next()
         const file = path.join(RECORDINGS, decodeURIComponent(m[1]), decodeURIComponent(m[2]))

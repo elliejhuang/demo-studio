@@ -58,9 +58,40 @@ export function addSplit(edit: EditState, t: number, duration: number): EditStat
   return { ...edit, splits: [...edit.splits, t].sort((a, b) => a - b) }
 }
 
+// Deleting a piece closes the gap. A piece at the very start or end of the video also
+// pulls the trim in with it, so the playhead can't go back to footage that is gone.
 export function deletePiece(edit: EditState, piece: Piece): EditState {
   if (piece.deleted) return edit
-  return { ...edit, cuts: [...edit.cuts, { id: newId(), start: piece.start, end: piece.end }] }
+  const eps = 0.001
+  const leading = piece.start <= edit.trim.start + eps
+  const trailing = piece.end >= edit.trim.end - eps
+  if (leading && trailing) return edit // can't delete everything that's left
+  let trim = edit.trim
+  if (leading) trim = { ...trim, start: Math.max(trim.start, piece.end) }
+  if (trailing) trim = { ...trim, end: Math.min(trim.end, piece.start) }
+  return normalizeTrim({ ...edit, trim, cuts: [...edit.cuts, { id: newId(), start: piece.start, end: piece.end }] })
+}
+
+// If the trim edge lands in (or against) deleted footage, move it to where footage that
+// still exists begins, so the playhead can never rest on something that is gone.
+export function normalizeTrim(e: EditState): EditState {
+  let { start, end } = e.trim
+  for (let pass = 0; pass < 20; pass++) {
+    let moved = false
+    for (const c of e.cuts) {
+      if (c.start <= start + 0.001 && c.end > start + 0.001) {
+        start = c.end
+        moved = true
+      }
+      if (c.end >= end - 0.001 && c.start < end - 0.001) {
+        end = c.start
+        moved = true
+      }
+    }
+    if (!moved) break
+  }
+  if (start === e.trim.start && end === e.trim.end) return e
+  return { ...e, trim: { start, end: Math.max(end, start + 0.1) } }
 }
 
 // Brings a deleted piece back by trimming its range out of every cut.

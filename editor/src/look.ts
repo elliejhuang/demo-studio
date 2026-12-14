@@ -2,6 +2,18 @@ import type { CSSProperties } from 'react'
 
 export type BackgroundKind = 'gradient' | 'solid' | 'image'
 
+// 'auto' wraps the frame around the recording; the others fix the output shape
+// and fit the recording inside it (so a tall frame gets bars of background).
+export type FrameRatio = 'auto' | '16:9' | '1:1' | '4:5' | '9:16'
+
+export const RATIOS: { id: FrameRatio; label: string; note: string; value: number | null }[] = [
+  { id: 'auto', label: 'Auto', note: 'Fits the recording', value: null },
+  { id: '16:9', label: '16:9', note: 'YouTube, slides', value: 16 / 9 },
+  { id: '1:1', label: '1:1', note: 'Square feed', value: 1 },
+  { id: '4:5', label: '4:5', note: 'Portrait feed', value: 4 / 5 },
+  { id: '9:16', label: '9:16', note: 'Stories, Reels', value: 9 / 16 },
+]
+
 export interface LookSettings {
   kind: BackgroundKind
   colorA: string
@@ -9,6 +21,7 @@ export interface LookSettings {
   angle: number
   solid: string
   image: string | null
+  ratio: FrameRatio
   padding: number
   radius: number
   shadow: number
@@ -21,6 +34,7 @@ export const DEFAULT_LOOK: LookSettings = {
   angle: 135,
   solid: '#1f1f28',
   image: null,
+  ratio: 'auto',
   padding: 6,
   radius: 1.2,
   shadow: 0.5,
@@ -43,25 +57,35 @@ export function backgroundCss(l: LookSettings): CSSProperties {
   return { background: `linear-gradient(${l.angle}deg, ${l.colorA}, ${l.colorB})` }
 }
 
-// Padding is a % of the frame width. The frame grows around the recording so
-// the recording is never stretched.
-export function frameAspect(videoW: number, videoH: number, paddingPct: number): number {
-  const p = paddingPct / 100
-  const innerH = (1 - 2 * p) * (videoH / videoW)
-  return 1 / (innerH + 2 * p)
-}
-
-export function screenStyle(l: LookSettings): CSSProperties {
-  const p = l.padding
+// Padding is a % of the frame width. In Auto the frame grows around the recording so
+// the recording is never stretched; with a fixed ratio the recording is fitted inside
+// the padded area and centred.
+export function frameLayout(l: LookSettings, videoW: number, videoH: number): { aspect: number; screen: CSSProperties } {
+  const p = l.padding / 100
+  const a = videoW / videoH
+  const fixed = RATIOS.find((r) => r.id === l.ratio)?.value ?? null
+  const aspect = fixed ?? 1 / ((1 - 2 * p) / a + 2 * p)
+  const frameH = 1 / aspect // frame height, in units of frame width
+  const availW = 1 - 2 * p
+  const availH = Math.max(frameH - 2 * p, 0.05)
+  let w = availW
+  let h = w / a
+  if (h > availH) {
+    h = availH
+    w = h * a
+  }
   return {
-    left: `${p}%`,
-    right: `${p}%`,
-    top: `${(p / 100) * 100}cqw`,
-    bottom: `${(p / 100) * 100}cqw`,
-    borderRadius: `${l.radius}cqw`,
-    boxShadow:
-      l.shadow > 0
-        ? `0 ${l.shadow * 1.6}cqw ${l.shadow * 4}cqw rgba(0,0,0,${0.15 + l.shadow * 0.35})`
-        : 'none',
+    aspect,
+    screen: {
+      left: `${((1 - w) / 2) * 100}cqw`,
+      top: `${((frameH - h) / 2) * 100}cqw`,
+      width: `${w * 100}cqw`,
+      height: `${h * 100}cqw`,
+      borderRadius: `${l.radius}cqw`,
+      boxShadow:
+        l.shadow > 0
+          ? `0 ${l.shadow * 1.6}cqw ${l.shadow * 4}cqw rgba(0,0,0,${0.15 + l.shadow * 0.35})`
+          : 'none',
+    },
   }
 }
