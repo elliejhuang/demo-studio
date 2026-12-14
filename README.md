@@ -43,13 +43,15 @@ Pick a recording in the sidebar, edit it, then press **Export MP4**. Exports lan
 |---|---|---|
 | **Recorder** | A macOS command-line tool that records the screen or one window and logs every click and cursor position | Working |
 | **Editor** | React + Vite app on localhost: auto zoom, smoothed cursor, backgrounds, aspect ratios, timeline, MP4 export | Working |
-| **Agent review loop** | Versions, review statuses, pinned comments, and a watcher that applies your comments to a JSON edit spec | Started: the versioned [edit spec](docs/edit-spec.md) and version history are in; comments and the watcher are not |
+| **Agent review loop** | Pin comments on the video, send them to Claude Code, and it changes the edit for you, saving a version you can roll back | Working: see [Review loop](#review-loop) |
 
 ```
 demo-studio/
   recorder/            Swift source for the recorder
   editor/              the browser editor (Vite + React + TypeScript)
-  scripts/             setup.sh (one-command setup), build-recorder.sh
+  scripts/             setup.sh (one-command setup), build-recorder.sh,
+                       review.mjs (the agent's edit tool), watch-reviews.mjs
+  .claude/skills/      apply-comments, the Claude Code skill that applies review comments
   docs/edit-spec.md    the format of a saved edit
   bin/demo-recorder    the built recorder (created by the build script)
   recordings/          one folder per recording: recording.mp4 + events.json (not in git)
@@ -58,6 +60,19 @@ demo-studio/
 ```
 
 Your recordings, edits and exports stay in the three folders marked "not in git", which are ignored by version control.
+
+## Review loop
+
+Leave notes on the video and let Claude Code make the changes. It uses your normal Claude Code login, so no API key is needed.
+
+1. In the editor, press **Comment**, click the spot in the video you want changed, and type what should change ("zoom in more on this button", "speed this part up").
+2. Press **Send to the agent**. The video's status becomes **Changes requested**.
+3. Have Claude Code apply them, either way:
+   - leave the watcher running in a terminal: `node scripts/watch-reviews.mjs`. It notices the status change and runs Claude Code headless (about a minute per video), or
+   - in a Claude Code session in this folder, run `/apply-comments`.
+4. The open editor loads the new edit by itself. Each comment shows what the agent did, or why it couldn't. The status goes back to **In review**, and the edit from before is saved in the **Versions** menu, so you can undo or restore it.
+
+The agent only changes the edit through `scripts/review.mjs`, which checks the change, refuses to overwrite edits it didn't see, and snapshots the old edit first. Things the editor can't do yet (music, text overlays, new footage) are left open with a note.
 
 ## Contributing
 

@@ -133,9 +133,20 @@ function recordingsPlugin(): Plugin {
                 return
               }
               // The server owns revision and updatedAt: a write that changes nothing keeps both.
+              // Keys are compared sorted, so the same spec written by another tool is still a no-op.
+              const canon = (v: unknown): unknown =>
+                Array.isArray(v)
+                  ? v.map(canon)
+                  : v && typeof v === 'object'
+                    ? Object.fromEntries(
+                        Object.keys(v as Record<string, unknown>)
+                          .sort()
+                          .map((k) => [k, canon((v as Record<string, unknown>)[k])]),
+                      )
+                    : v
               const strip = (o: Record<string, unknown>) => {
                 const { revision: _r, updatedAt: _u, ...rest } = o
-                return JSON.stringify(rest)
+                return JSON.stringify(canon(rest))
               }
               let prev: Record<string, unknown> | null = null
               try {
@@ -143,18 +154,25 @@ function recordingsPlugin(): Plugin {
               } catch {
                 prev = null
               }
-              if (prev && strip(prev) === strip(spec)) {
-                res.statusCode = 204
-                res.end()
+              const prevRev = typeof prev?.revision === 'number' ? prev.revision : 0
+              // The editor says which revision its edit is based on. If someone else (the
+              // review agent) saved since, refuse and send back what's on disk.
+              const base = req.headers['x-base-revision']
+              if (prev && typeof base === 'string' && base !== '' && Number(base) !== prevRev && strip(prev) !== strip(spec)) {
+                res.statusCode = 409
+                res.end(JSON.stringify(prev))
                 return
               }
-              spec.revision = (typeof prev?.revision === 'number' ? prev.revision : 0) + 1
+              if (prev && strip(prev) === strip(spec)) {
+                res.end(JSON.stringify({ revision: prevRev, updatedAt: prev.updatedAt ?? null }))
+                return
+              }
+              spec.revision = prevRev + 1
               spec.updatedAt = new Date().toISOString()
               fs.mkdirSync(PROJECTS, { recursive: true })
               fs.writeFileSync(`${file}.tmp`, JSON.stringify(spec))
               fs.renameSync(`${file}.tmp`, file)
-              res.statusCode = 204
-              res.end()
+              res.end(JSON.stringify({ revision: spec.revision, updatedAt: spec.updatedAt }))
             })
             return
           }

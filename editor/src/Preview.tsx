@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { BrowserHeader, type Cover } from './Chrome'
-import { addSplit, emptyEdit, frameTimes, inSection, rateAt, type EditState, type SpeedSection } from './edit'
+import { addSplit, emptyEdit, fmt, frameTimes, inSection, rateAt, type EditState, type SpeedSection } from './edit'
 import {
   DEFAULT_LOOK,
   GRADIENT_PRESETS,
@@ -12,7 +13,7 @@ import {
   type LookSettings,
 } from './look'
 import { Timeline, type Sel } from './Timeline'
-import type { EventsFile, ProjectFile, ReviewStatus, StudioEvent } from './types'
+import { migrateProject, type EventsFile, type ProjectFile, type ReviewComment, type ReviewStatus, type StudioEvent } from './types'
 import { Versions } from './Versions'
 import { Slider, Toggle } from './ui'
 import {
@@ -148,12 +149,14 @@ export function Preview({
   // placeholders so they can be added back.
   const candidates = useMemo(() => zoomsFromClicks(clicks), [clicks])
 
-  const [edit, setEditState] = useState<EditState>(() => {
+  const loadEdit = (from: ProjectFile | null): EditState => {
     const fresh = emptyEdit(duration, candidates)
-    if (!saved) return fresh
-    const e = { ...fresh, ...saved.edit }
+    if (!from) return fresh
+    const e = { ...fresh, ...from.edit }
     return { ...e, trim: { start: Math.max(0, e.trim.start), end: Math.min(duration, e.trim.end) } }
-  })
+  }
+  const [edit, setEditState] = useState<EditState>(() => loadEdit(saved))
+  const [comments, setComments] = useState<ReviewComment[]>(saved?.comments ?? [])
   const setEdit = (f: (e: EditState) => EditState) => setEditState(f)
 
   // Undo. Each pause between changes starts a new step, so a whole drag undoes in one go.
@@ -193,6 +196,83 @@ export function Preview({
   const undoRef = useRef(undo)
   undoRef.current = undo
 
+  // Pinned comments: pause, click a spot in the video, type a note.
+  const [commenting, setCommenting] = useState(false)
+  const [draft, setDraft] = useState<{ t: number; x: number; y: number; text: string } | null>(null)
+  const [activeComment, setActiveComment] = useState<string | null>(null)
+  const openComments = comments.filter((c) => !c.resolved)
+  const startCommenting = () => {
+    videoRef.current?.pause()
+    setDraft(null)
+    setCommenting(true)
+  }
+  const placePin = (e: React.PointerEvent) => {
+    const box = zoomRef.current?.getBoundingClientRect()
+    if (!box) return
+    e.preventDefault()
+    e.stopPropagation()
+    const x = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width))
+    const y = Math.min(1, Math.max(0, (e.clientY - box.top) / box.height))
+    const { trim } = live.current.edit
+    const now = videoRef.current?.currentTime ?? time
+    setDraft({ t: Math.min(trim.end, Math.max(trim.start, now)), x, y, text: '' })
+  }
+  const saveDraft = () => {
+    if (!draft || !draft.text.trim()) return
+    const c: ReviewComment = {
+      id: newId(),
+      t: Math.round(draft.t * 100) / 100,
+      x: Math.round(draft.x * 1000) / 1000,
+      y: Math.round(draft.y * 1000) / 1000,
+      text: draft.text.trim(),
+      createdAt: new Date().toISOString(),
+      resolved: false,
+    }
+    setComments((cs) => [...cs, c].sort((a, b) => a.t - b.t))
+    setDraft(null)
+    setCommenting(false)
+    setActiveComment(c.id)
+  }
+  const patchComment = (id: string, patch: Partial<ReviewComment>) =>
+    setComments((cs) => cs.map((c) => (c.id === id ? { ...c, ...patch } : c)))
+  const pinEls = useRef(new Map<string, HTMLElement>())
+  const pinRef = (id: string) => (el: HTMLElement | null) => {
+    if (el) pinEls.current.set(id, el)
+    else pinEls.current.delete(id)
+  }
+  // Press a pin and drag to move it; a press without moving opens its note.
+  const dragPin = (onMove: (x: number, y: number) => void, onClick?: () => void) => (e: React.PointerEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const box = zoomRef.current?.getBoundingClientRect()
+    if (!box) return
+    const x0 = e.clientX
+    const y0 = e.clientY
+    let moved = false
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return
+      moved = true
+      const b = zoomRef.current!.getBoundingClientRect()
+      onMove(
+        Math.round(Math.min(1, Math.max(0, (ev.clientX - b.left) / b.width)) * 1000) / 1000,
+        Math.round(Math.min(1, Math.max(0, (ev.clientY - b.top) / b.height)) * 1000) / 1000,
+      )
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      if (!moved) onClick?.()
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+  const startCommentingRef = useRef(startCommenting)
+  startCommentingRef.current = startCommenting
+  const sendToAgent = () => {
+    setStatus('changes_requested')
+    window.setTimeout(() => void saveNowRef.current(), 0)
+  }
+
   const regenerate = (fromTest = useTest) => {
     setEditState((e) => ({ ...e, zooms: zoomsFromClicks(fromTest ? testClicks : realClicks) }))
     setSelected(null)
@@ -205,8 +285,80 @@ export function Preview({
   const saveTimer = useRef<number | undefined>(undefined)
   const url = `/api/projects/${encodeURIComponent(name)}`
 
-  const write = (body: string, keepalive = false) =>
-    fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, keepalive })
+  // The revision this editor's state is based on. Saves send it, so a save never
+  // silently overwrites changes the review agent made in the meantime.
+  const knownRev = useRef<number>(saved?.revision ?? 0)
+  const [conflict, setConflict] = useState<ProjectFile | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const bodyOf = (s: { status: ReviewStatus; edit: EditState; zoom: ZoomSettings; look: LookSettings; cover: Cover; useTest: boolean; comments: ReviewComment[] }) =>
+    JSON.stringify({ version: 2, status: s.status, edit: s.edit, zoom: s.zoom, look: s.look, cover: s.cover, useTest: s.useTest, comments: s.comments } satisfies ProjectFile)
+
+  const write = async (body: string, keepalive = false, force = false) => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (!force) headers['X-Base-Revision'] = String(knownRev.current)
+    const res = await fetch(url, { method: 'PUT', headers, body, keepalive })
+    if (res.ok) {
+      const r = await res.json().catch(() => null)
+      if (r && typeof r.revision === 'number') knownRev.current = r.revision
+    } else if (res.status === 409) {
+      const disk = migrateProject(await res.json().catch(() => null))
+      if (disk) setConflict(disk)
+    }
+    return res
+  }
+
+  // Loads a spec someone else saved (usually the review agent) into the editor.
+  const applyExternal = (f: ProjectFile) => {
+    const next = {
+      status: f.status,
+      edit: loadEdit(f),
+      zoom: { ...DEFAULT_ZOOM, ...f.zoom },
+      look: { ...DEFAULT_LOOK, ...f.look },
+      cover: { ...defaultCover(), ...f.cover },
+      useTest: f.useTest ?? useTest,
+      comments: f.comments ?? [],
+    }
+    window.clearTimeout(saveTimer.current)
+    lastSaved.current = bodyOf(next)
+    pending.current = null
+    knownRev.current = f.revision ?? knownRev.current
+    setStatus(next.status)
+    setEditState(next.edit)
+    setZoom(next.zoom)
+    setLook(next.look)
+    setCover(next.cover)
+    setUseTest(next.useTest)
+    setComments(next.comments)
+    setSelected(null)
+    setConflict(null)
+    setSaveState('saved')
+  }
+  const applyExternalRef = useRef(applyExternal)
+  applyExternalRef.current = applyExternal
+
+  // Watch the file for changes made outside the editor, such as the review agent.
+  useEffect(() => {
+    if (exportMode) return
+    let stop = false
+    const check = async () => {
+      if (document.hidden) return
+      const raw = await fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      const f = migrateProject(raw)
+      if (stop || !f || typeof f.revision !== 'number' || f.revision <= knownRev.current) return
+      if (pending.current === null) {
+        applyExternalRef.current(f)
+        setNotice(f.status === 'in_review' ? 'The review agent applied your comments. Undo steps back through its changes.' : 'This video was changed outside the editor, so the latest version is loaded.')
+      } else {
+        setConflict(f)
+      }
+    }
+    const id = window.setInterval(() => void check(), 2500)
+    return () => {
+      stop = true
+      window.clearInterval(id)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url, exportMode])
 
   const saveNow = async () => {
     window.clearTimeout(saveTimer.current)
@@ -219,7 +371,7 @@ export function Preview({
         lastSaved.current = body
         if (pending.current === body) pending.current = null
       }
-      setSaveState(res.ok ? (pending.current === null ? 'saved' : 'dirty') : 'error')
+      setSaveState(res.ok ? (pending.current === null ? 'saved' : 'dirty') : res.status === 409 ? 'dirty' : 'error')
     } catch {
       setSaveState('error')
     }
@@ -229,7 +381,7 @@ export function Preview({
 
   // Edits wait for the Save button (or ⌘S); a quiet few seconds saves them too, as a safety net.
   useEffect(() => {
-    const body = JSON.stringify({ version: 2, status, edit, zoom, look, cover, useTest } satisfies ProjectFile)
+    const body = bodyOf({ status, edit, zoom, look, cover, useTest, comments })
     if (lastSaved.current === null) {
       lastSaved.current = body
       return
@@ -242,9 +394,10 @@ export function Preview({
     }
     pending.current = body
     setSaveState('dirty')
-    saveTimer.current = window.setTimeout(() => void saveNowRef.current(), 4000)
+    // While there's a conflict, nothing saves until you choose which version to keep.
+    if (!conflict) saveTimer.current = window.setTimeout(() => void saveNowRef.current(), 4000)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [edit, zoom, look, cover, useTest, status])
+  }, [edit, zoom, look, cover, useTest, status, comments, conflict])
 
   // Don't lose the last change if the page is closed or you switch recordings.
   useEffect(() => {
@@ -430,6 +583,16 @@ export function Preview({
         void saveNowRef.current()
       }
       const tag = (e.target as HTMLElement).tagName
+      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+      if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'c') {
+        e.preventDefault()
+        startCommentingRef.current()
+        return
+      }
+      if (e.key === 'Escape' && !typing) {
+        setCommenting(false)
+        setDraft(null)
+      }
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && tag !== 'INPUT' && tag !== 'TEXTAREA') {
         e.preventDefault()
         undoRef.current()
@@ -562,6 +725,84 @@ export function Preview({
           />
           {cover.enabled && <BrowserHeader cover={cover} />}
           <canvas ref={canvasRef} width={1600} height={Math.round((1600 * height) / width)} />
+          {!exportMode && (
+            <div className={`pins ${commenting ? 'placing' : ''}`} onPointerDown={commenting && !draft ? placePin : undefined}>
+              {comments
+                .filter((c) => c.id === activeComment || Math.abs(c.t - time) < 0.75)
+                .map((c) => (
+                  <button
+                    key={c.id}
+                    ref={pinRef(c.id)}
+                    className={`pin ${c.resolved ? 'done' : ''} ${c.id === activeComment ? 'on' : ''}`}
+                    style={{ left: `${c.x * 100}%`, top: `${c.y * 100}%` }}
+                    title={`${c.text} (drag to move)`}
+                    onPointerDown={dragPin(
+                      (x, y) => patchComment(c.id, { x, y }),
+                      () => setActiveComment(c.id === activeComment ? null : c.id),
+                    )}
+                  >
+                    {comments.indexOf(c) + 1}
+                  </button>
+                ))}
+              {draft && (
+                <div
+                  className="pin draft"
+                  ref={pinRef('draft')}
+                  style={{ left: `${draft.x * 100}%`, top: `${draft.y * 100}%` }}
+                  title="Drag to move"
+                  onPointerDown={dragPin((x, y) => setDraft((d) => (d ? { ...d, x, y } : d)))}
+                >
+                  +
+                </div>
+              )}
+              {draft && (
+                <FloatingCard anchor={() => pinEls.current.get('draft')} deps={[draft.x, draft.y]}>
+                  <div className="pin-form">
+                    <textarea
+                      autoFocus
+                      rows={3}
+                      placeholder="What should change here?"
+                      value={draft.text}
+                      onChange={(e) => setDraft({ ...draft, text: e.target.value })}
+                      onKeyDown={(e) => {
+                        e.stopPropagation()
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault()
+                          saveDraft()
+                        } else if (e.key === 'Escape') {
+                          setDraft(null)
+                          setCommenting(false)
+                        }
+                      }}
+                    />
+                    <div className="pin-actions">
+                      <span className="muted small">at {fmt(draft.t)}</span>
+                      <button className="reset-btn" onClick={() => { setDraft(null); setCommenting(false) }}>
+                        Cancel
+                      </button>
+                      <button className="reset-btn primary" disabled={!draft.text.trim()} onClick={saveDraft}>
+                        Add comment
+                      </button>
+                    </div>
+                  </div>
+                </FloatingCard>
+              )}
+              {!draft &&
+                (() => {
+                  const c = comments.find((x) => x.id === activeComment && Math.abs(x.t - time) < 0.75)
+                  return (
+                    c && (
+                      <FloatingCard anchor={() => pinEls.current.get(c.id)} deps={[c.x, c.y, time]}>
+                        <div className="pin-note">
+                          {c.text}
+                          {c.reply && <em>Agent: {c.reply}</em>}
+                        </div>
+                      </FloatingCard>
+                    )
+                  )
+                })()}
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -613,6 +854,39 @@ export function Preview({
 
         </div>
       </div>
+      {conflict && (
+        <div className="notice warn">
+          <span>
+            This video was changed outside the editor (revision {conflict.revision}) while you had unsaved changes here. Which version do you want?
+          </span>
+          <button className="reset-btn" onClick={() => applyExternal(conflict)}>
+            Load the new version
+          </button>
+          <button
+            className="reset-btn"
+            onClick={async () => {
+              const body = bodyOf({ status, edit, zoom, look, cover, useTest, comments })
+              const res = await write(body, false, true)
+              if (res.ok) {
+                lastSaved.current = body
+                pending.current = null
+                setSaveState('saved')
+                setConflict(null)
+              }
+            }}
+          >
+            Keep mine
+          </button>
+        </div>
+      )}
+      {notice && !conflict && (
+        <div className="notice">
+          <span>{notice}</span>
+          <button className="reset-btn" onClick={() => setNotice(null)}>
+            OK
+          </button>
+        </div>
+      )}
       {stageEl}
 
       <div className="controls">
@@ -636,12 +910,20 @@ export function Preview({
             Style
           </button>
         </div>
+
         {mode === 'edit' && (
           <div className="tl-toolbar">
             <button onClick={addZoom}>+ Zoom</button>
             <button onClick={addSpeed}>+ Speed</button>
             <button onClick={cutAtPlayhead} title="Cut the video at the playhead (⌘B)">
               Cut <kbd>⌘B</kbd>
+            </button>
+            <button
+              className={commenting ? 'on' : ''}
+              onClick={() => (commenting ? (setCommenting(false), setDraft(null)) : startCommenting())}
+              title="Pause and click a spot in the video to leave a comment (C)"
+            >
+              {commenting ? 'Click the video…' : 'Comment'} <kbd>C</kbd>
             </button>
           </div>
         )}
@@ -653,7 +935,7 @@ export function Preview({
             beforeSnapshot={saveNow}
             onRestore={async (n) => {
               const snap = await fetch(`/api/projects/${encodeURIComponent(name)}/versions/${n}`).then((r) => r.json())
-              await write(JSON.stringify(snap.spec))
+              await write(JSON.stringify(snap.spec), false, true)
               pending.current = null
               window.clearTimeout(saveTimer.current)
               window.location.reload()
@@ -693,7 +975,62 @@ export function Preview({
               setSelected({ kind: 'zoom', id: z.id })
             }}
             playing={playing}
+            markers={openComments.map((c) => c.t)}
           />
+
+          <section className="panel comments">
+            <div className="panel-head">
+              <h3>
+                Comments
+                {openComments.length > 0 && <span className="count">{openComments.length} open</span>}
+              </h3>
+              <div className="row-actions">
+                <button onClick={startCommenting}>+ Comment</button>
+                {openComments.length > 0 && status !== 'changes_requested' && (
+                  <button className="primary" onClick={sendToAgent} title="Sets the status to Changes requested so the review agent applies your open comments">
+                    Send {openComments.length} to the agent
+                  </button>
+                )}
+              </div>
+            </div>
+            {status === 'changes_requested' && openComments.length > 0 && (
+              <p className="muted small waiting">
+                Waiting for the review agent. If it isn't running, start it with <code>node scripts/watch-reviews.mjs</code>, or run <code>/apply-comments</code> in Claude Code.
+              </p>
+            )}
+            {comments.length === 0 ? (
+              <p className="muted small">Pause the video, press Comment, and click the spot you want changed. The review agent can then make the change for you.</p>
+            ) : (
+              <ol className="comment-list">
+                {comments.map((c, i) => (
+                  <li key={c.id} className={`${c.resolved ? 'done' : ''} ${c.id === activeComment ? 'on' : ''}`}>
+                    <span className="comment-n">{i + 1}</span>
+                    <button
+                      className="comment-time"
+                      onClick={() => {
+                        seek(c.t, true)
+                        setActiveComment(c.id)
+                      }}
+                    >
+                      {fmt(c.t)}
+                    </button>
+                    <div className="comment-body">
+                      <p>{c.text}</p>
+                      {c.reply && <p className="comment-reply">Agent: {c.reply}</p>}
+                    </div>
+                    <div className="comment-actions">
+                      <button className="reset-btn" onClick={() => patchComment(c.id, c.resolved ? { resolved: false } : { resolved: true, resolvedAt: new Date().toISOString() })}>
+                        {c.resolved ? 'Reopen' : 'Resolve'}
+                      </button>
+                      <button className="reset-btn" aria-label="Delete comment" onClick={() => setComments((cs) => cs.filter((x) => x.id !== c.id))}>
+                        Delete
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
 
       <details className="panel fold">
         <summary>
@@ -885,5 +1222,48 @@ export function Preview({
         </>
       )}
     </div>
+  )
+}
+
+// A card shown next to a pin but drawn above everything, so the video's rounded,
+// clipped frame can't cut it off. It sits below the pin, or above it when there's no room.
+function FloatingCard({ anchor, deps, children }: { anchor: () => HTMLElement | undefined; deps: unknown[]; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
+  useLayoutEffect(() => {
+    const place = () => {
+      const card = ref.current
+      const el = anchor()
+      if (!el || !card) return
+      const a = el.getBoundingClientRect()
+      const w = card.offsetWidth
+      const h = card.offsetHeight
+      const gap = 8
+      const left = Math.min(Math.max(8, a.left), window.innerWidth - w - 8)
+      const below = a.bottom + gap
+      const top = below + h > window.innerHeight - 8 && a.top - gap - h > 8 ? a.top - gap - h : below
+      setPos((p) => (p && p.left === left && p.top === top ? p : { left, top }))
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    const id = window.setInterval(place, 120) // follows the pin while the camera zooms
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+      window.clearInterval(id)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps)
+  return createPortal(
+    <div
+      ref={ref}
+      className="floating-card"
+      style={pos ? { left: pos.left, top: pos.top } : { left: -9999, top: 0 }}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      {children}
+    </div>,
+    document.body,
   )
 }

@@ -110,6 +110,7 @@ interface TimelineProps {
   candidates: Zoom[]
   onRestoreZoom: (z: Zoom) => void
   playing: boolean
+  markers?: number[] // open comments, shown on the ruler
 }
 
 export function Timeline(p: TimelineProps) {
@@ -723,6 +724,11 @@ export function Timeline(p: TimelineProps) {
           </div>
         )}
         <div className="tl-ruler" onPointerDown={scrub}>
+          {(p.markers ?? [])
+            .filter((m) => inV(m) && m >= edit.trim.start && m <= edit.trim.end && !inGap(m))
+            .map((m, i) => (
+              <span key={`m${i}`} className="tl-comment" style={{ left: lp(m) }} title="Comment" />
+            ))}
           {labels.map((t) => (
             <span key={t} className="tl-label" style={{ left: lp(t) }}>
               {fmt(t)}

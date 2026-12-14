@@ -40,6 +40,21 @@ export interface ProjectFile {
   look: LookSettings
   cover: Cover
   useTest: boolean
+  // Notes pinned to a moment and a spot in the video. The review agent reads the open
+  // ones, changes the edit, then marks each one resolved and says what it did.
+  comments?: ReviewComment[]
+}
+
+export interface ReviewComment {
+  id: string
+  t: number // recording time, seconds
+  x: number // 0 to 1 across the recording
+  y: number // 0 to 1 down the recording
+  text: string
+  createdAt: string
+  resolved: boolean
+  reply?: string // what the agent did, or why it couldn't
+  resolvedAt?: string
 }
 
 // Older files on disk (version 1 had no status) are upgraded on load.
@@ -48,7 +63,8 @@ export function migrateProject(raw: unknown): ProjectFile | null {
   const f = raw as Partial<Omit<ProjectFile, 'version'>> & { version?: number }
   if (f.version !== 1 && f.version !== 2) return null
   const status: ReviewStatus = f.status && f.status in STATUS_LABEL ? f.status : 'draft'
-  return { ...(f as Omit<ProjectFile, 'version'>), version: 2, status }
+  const comments = Array.isArray(f.comments) ? f.comments : []
+  return { ...(f as Omit<ProjectFile, 'version'>), version: 2, status, comments }
 }
 
 // One saved snapshot in a recording's version history.
