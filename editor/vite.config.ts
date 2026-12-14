@@ -6,11 +6,12 @@ import react from '@vitejs/plugin-react'
 import { chromium } from 'playwright-core'
 import { defineConfig, type Plugin } from 'vite'
 
-const RECORDINGS = path.resolve(__dirname, '../recordings')
-const PROJECTS = path.resolve(__dirname, '../projects')
-const OUTPUTS = path.resolve(__dirname, '../outputs')
-const AUDIO = path.resolve(__dirname, '../audio')
-const BUILTIN_SOUNDS = path.resolve(__dirname, 'public/sounds')
+const HERE = import.meta.dirname
+const RECORDINGS = path.resolve(HERE, '../recordings')
+const PROJECTS = path.resolve(HERE, '../projects')
+const OUTPUTS = path.resolve(HERE, '../outputs')
+const AUDIO = path.resolve(HERE, '../audio')
+const BUILTIN_SOUNDS = path.resolve(HERE, 'public/sounds')
 const MAX_AUDIO_BYTES = 60 * 1024 * 1024
 const AUDIO_EXT = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.oga', '.flac', '.aif', '.aiff', '.webm']
 const AUDIO_TYPES: Record<string, string> = {
@@ -70,9 +71,14 @@ function recordingsPlugin(): Plugin {
             return
           }
           if (req.method === 'GET') {
-            const list = nums().map((n) => {
-              const snap = JSON.parse(fs.readFileSync(path.join(dir, `v${n}.json`), 'utf8'))
-              return { n, label: snap.label ?? '', createdAt: snap.createdAt, status: snap.spec?.status, revision: snap.spec?.revision }
+            // A snapshot that can't be read is left out rather than breaking the whole list.
+            const list = nums().flatMap((n) => {
+              try {
+                const snap = JSON.parse(fs.readFileSync(path.join(dir, `v${n}.json`), 'utf8'))
+                return [{ n, label: snap.label ?? '', createdAt: snap.createdAt, status: snap.spec?.status, revision: snap.spec?.revision }]
+              } catch {
+                return []
+              }
             })
             res.end(JSON.stringify(list.reverse()))
             return
@@ -103,7 +109,8 @@ function recordingsPlugin(): Plugin {
         }
         const proj = url.pathname.match(/^\/api\/projects\/([^/]+)$/)
         if (proj) {
-          const file = path.join(PROJECTS, `${decodeURIComponent(proj[1])}.json`)
+          const projName = decodeURIComponent(proj[1])
+          const file = path.join(PROJECTS, `${projName}.json`)
           if (!file.startsWith(PROJECTS + path.sep)) {
             res.statusCode = 400
             res.end('Bad name')
@@ -120,6 +127,13 @@ function recordingsPlugin(): Plugin {
             return
           }
           if (req.method === 'PUT') {
+            // An edit only exists for a recording. Without this, a late save from an editor
+            // tab (after a delete or a rename) would leave a stray file under the old name.
+            if (!fs.existsSync(path.join(RECORDINGS, projName, 'events.json'))) {
+              res.statusCode = 404
+              res.end(JSON.stringify({ error: 'Recording not found' }))
+              return
+            }
             const chunks: Buffer[] = []
             let size = 0
             req.on('data', (c: Buffer) => {
@@ -199,8 +213,15 @@ function recordingsPlugin(): Plugin {
             res.end('Not found')
             return
           }
+          // The edit and its versions go to the Trash inside the recording's folder, so
+          // putting the folder back keeps them (move them back into projects/ to use them).
+          const name = path.basename(dir)
+          const proj = path.join(PROJECTS, `${name}.json`)
+          const vers = path.join(PROJECTS, `${name}.versions`)
+          if (fs.existsSync(proj)) fs.renameSync(proj, path.join(dir, 'edit.json'))
+          if (fs.existsSync(vers)) fs.renameSync(vers, path.join(dir, 'edit.versions'))
           const trash = path.join(os.homedir(), '.Trash')
-          let dest = path.join(trash, path.basename(dir))
+          let dest = path.join(trash, name)
           if (fs.existsSync(dest)) dest += `-${Date.now()}`
           fs.renameSync(dir, dest)
           res.statusCode = 204
@@ -261,9 +282,16 @@ function recordingsPlugin(): Plugin {
         const range = req.headers.range?.match(/bytes=(\d*)-(\d*)/)
         res.setHeader('Content-Type', type)
         res.setHeader('Accept-Ranges', 'bytes')
-        if (range) {
-          const start = range[1] ? parseInt(range[1], 10) : 0
-          const end = range[2] ? parseInt(range[2], 10) : size - 1
+        if (range && (range[1] || range[2])) {
+          // "bytes=500-" (from 500), "bytes=-500" (the last 500) or "bytes=0-99".
+          const start = range[1] ? parseInt(range[1], 10) : Math.max(0, size - parseInt(range[2], 10))
+          const end = range[1] && range[2] ? Math.min(parseInt(range[2], 10), size - 1) : size - 1
+          if (start >= size || start > end) {
+            res.statusCode = 416
+            res.setHeader('Content-Range', `bytes */${size}`)
+            res.end()
+            return
+          }
           res.statusCode = 206
           res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`)
           res.setHeader('Content-Length', end - start + 1)
@@ -391,7 +419,8 @@ function audioPlugin(): Plugin {
         if (fileRoute) {
           const name = path.basename(decodeURIComponent(fileRoute[1]))
           const full = path.join(AUDIO, name)
-          if (!fs.existsSync(full)) return json(404, { error: 'Not found' })
+          // Only sound files: never the library list itself.
+          if (!AUDIO_EXT.includes(path.extname(name).toLowerCase()) || !fs.existsSync(full)) return json(404, { error: 'Not found' })
           if (req.method === 'DELETE') {
             fs.rmSync(full, { force: true })
             writeLibrary(readLibrary().filter((i) => i.file !== name))
