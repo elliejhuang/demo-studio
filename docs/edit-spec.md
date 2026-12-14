@@ -11,7 +11,8 @@ Every recording's edit lives in one JSON file, `projects/<recording>.json` (giti
   "revision": 7,              // stamped by the server; +1 on every save that changes something
   "updatedAt": "2026-12-13T…", // stamped by the server
   "edit":  { "trim", "splits", "cuts", "speeds", "zooms",   // recording time, seconds
-             "sounds", "music", "clickSound" },               // audio, see below
+             "sounds", "music", "clickSound",                 // audio, see below
+             "overlays" },                                    // text on the video, see below
   "zoom":  { … },             // auto-zoom defaults
   "look":  { … },             // background, padding, corners, shadow, aspect ratio
   "cover": { … },             // fake browser header
@@ -44,6 +45,30 @@ Sound effects and clicks are placed in recording time, so they move with cuts an
 
 Library routes: `GET /api/audio` (the list), `GET`/`DELETE /api/audio/file/<file>`, `POST /api/audio/upload?name=&kind=music|sound` (raw file body), `POST /api/audio/fetch` (`{ url, title, kind, license?, creator?, credit?, sourceUrl? }`, https only), and `GET /api/audio/search?q=&kind=` (free CC0 and CC BY audio from Openverse).
 
+## Overlays
+
+`edit.overlays[]` is the text on the video. Files from before overlays existed have no `overlays` and load with none.
+
+```jsonc
+{
+  "id": "k3f9x2ab",
+  "start": 12.2, "end": 14.7,  // recording time, seconds
+  "text": "Upload your photo",  // \n starts a new line
+  "x": 0.5, "y": 0.88,          // 0 to 1 across and down the recording area
+  "size": 3,                    // text height, % of the recording area's width
+  "weight": "bold",             // regular | bold
+  "preset": "dark",             // plain (white, soft shadow) | dark (dark label) | light (light label)
+  "align": "center",            // left | center | right
+  "fadeIn": 0.3, "fadeOut": 0.3 // seconds of finished video
+}
+```
+
+Only `id`, `start`, `end`, `text`, `x` and `y` are required; anything else left out gets the default shown above.
+
+- **Where it sits.** `y` is the middle of the text. `x` is its left edge, middle or right edge, by `align`, so left-aligned text grows to the right of `x`. Because `x`, `y` and `size` are measured against the recording area, an overlay stays in the same place on the recording when you change the shape, padding or export size.
+- **Zoom.** Overlays are pinned to the frame: a zoom moves and enlarges the recording under the text, but the text keeps its place and size. The preview and the export draw them the same way.
+- **When it shows.** Like everything in `edit`, `start` and `end` are recording time. Text inside trimmed or cut footage doesn't show, and in a speed section it's on screen for less (or more) finished time. Fades are measured in finished-video seconds, so a fade inside a 2× section isn't rushed.
+
 ## Versions
 
 `projects/<recording>.versions/v<N>.json` holds named snapshots: `{ n, label, createdAt, spec }`, where `spec` is the full file above at that moment. Snapshots are only taken on request ("Save version"); ordinary saves just bump `revision`.
@@ -72,9 +97,9 @@ The editor and the review agent can both change a spec. Every editor save says w
 | Command | What it does |
 | --- | --- |
 | `list` | every saved edit with its status and open comments |
-| `show <name>` | read only: recording length and size, clicks, open comments, the spec |
+| `show <name>` | read only: recording length and size, clicks, the sounds and text styles it can use, the text overlays (flagging any that never show), open comments, the spec |
 | `draft <name>` | writes an editable copy to `projects/.review/<name>.json` (a large background image is replaced by `__image_kept__`) |
-| `apply <name>` | checks the draft (shape, ranges, no comments added, removed or reworded, same `revision` as on disk), snapshots the current spec as a version, writes the new one with `revision + 1` and status `in_review` (`--keep-status` keeps it) |
+| `apply <name>` | checks the draft (shape, ranges, overlays with words, start < end inside the recording, x and y 0 to 1 and a known preset, no comments added, removed or reworded, same `revision` as on disk), snapshots the current spec as a version, writes the new one with `revision + 1` and status `in_review` (`--keep-status` keeps it) |
 | `status <name> <status>` | sets the status |
 
 `node scripts/watch-reviews.mjs` watches for specs with status `changes_requested` and open comments and runs `claude -p` with the `apply-comments` skill (`.claude/skills/apply-comments/SKILL.md`), allowed only to run `scripts/review.mjs` and read and edit files. `--once` checks once and exits; `--dry-run` prints the command instead of running it.

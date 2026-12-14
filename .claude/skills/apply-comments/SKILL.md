@@ -12,11 +12,11 @@ Only ever change the edit through `node scripts/review.mjs`. Never edit `project
 ## Steps
 
 1. **Pick the videos.** If you were given a name, use it. Otherwise run `node scripts/review.mjs list` and take every video whose status is `changes_requested` and has open comments.
-2. **Read the context:** `node scripts/review.mjs show "<name>"`. It prints the recording's length and size, every click (`t`, `x`, `y`), the sounds the edit can use (`sounds`), the open comments, and the current spec.
+2. **Read the context:** `node scripts/review.mjs show "<name>"`. It prints the recording's length and size, every click (`t`, `x`, `y`), the sounds the edit can use (`sounds`), the text overlays (`textOverlays`) and the looks they can have (`textStyles`), the open comments, and the current spec.
 3. **Make a draft:** `node scripts/review.mjs draft "<name>"`. It prints the draft's path, `projects/.review/<name>.json`. Read it, then edit it with the Edit tool. Keep `revision` exactly as it is.
 4. **Apply each open comment** (`"resolved": false`), using the guide below. Then, on that comment:
    - if you made the change: set `"resolved": true` and a short `"reply"` saying what you changed, in plain words ("Zoomed in to 2.2× on the Buy button").
-   - if you can't (it needs new footage, text overlays, or it's unclear): leave `"resolved": false` and set `"reply"` to why, briefly.
+   - if you can't (it needs new footage, or it's unclear): leave `"resolved": false` and set `"reply"` to why, briefly.
    Never delete a comment, add one, or change its `text`, `t`, `x` or `y`.
 5. **Save it:** `node scripts/review.mjs apply "<name>"`. It checks the draft, saves the old edit as a version (so it can be restored from the Versions menu), writes the new one and sets the status to **In review**. If it lists problems, fix the draft and run `apply` again. If it says the edit changed since the draft, start again from step 2.
 6. **Report** in two or three lines per video: what you changed, and any comments you left open and why.
@@ -34,6 +34,7 @@ All times are **recording time**: seconds into the original recording, the same 
 - `edit.sounds[]`: `{ id, t, sound, volume }`, a sound effect at recording time `t`. `volume` runs 0 to 2 (1 is as recorded; 0.6 to 0.8 sits well under a demo).
 - `edit.music`: `null`, or `{ sound, volume, fadeIn, fadeOut, offset }`: one track under the whole video, looping if it's shorter. Music should sit low, around `volume` 0.3. `offset` is where in the track to start.
 - `edit.clickSound`: `{ on, sound, volume }`, a sound on every click of the recording.
+- `edit.overlays[]`: text on the video. `{ id, start, end, text, x, y, size?, weight?, preset?, align?, fadeIn?, fadeOut? }`. `start`/`end` are recording time; `x`, `y` place it on the recording area (0 to 1); `y` is the middle of the text and `x` is its left edge, middle or right edge by `align` (`left`, `center`, `right`; default `center`). `preset` is `dark` (white on a dark label, the default), `light` (dark on a light label) or `plain` (white text with a shadow, for dark footage). `size` is the text height as a percent of the video's width (default 3; 2 is a small label, 5 a title). `weight` is `bold` (default) or `regular`. Fades default to 0.3 s. `\n` in `text` starts a new line. Text stays fixed to the frame when the video zooms.
 - A `sound` is an id from the `sounds` list that `show` prints: `builtin/click`, `builtin/pop`, `builtin/whoosh`, `builtin/ding`, or `library/<file>` for something in the sound library.
 
 ## Turning comments into changes
@@ -49,5 +50,7 @@ All times are **recording time**: seconds into the original recording, the same 
 - **"Click sounds"**: turn on `edit.clickSound`.
 - **"Add music" / "use different music"**: use a track already in `sounds` if one fits. Otherwise find one: `node scripts/review.mjs search-audio music "<a few mood words>"`, pick the best match by title and length, then `node scripts/review.mjs add-audio music "<same words>" <n>`, which prints the id to use. For a sound effect, the same with `sound`. Do this before making the draft, so `apply` knows the new sound. Mention in the reply when a track needs a credit (the export saves it automatically).
 - **"Music too loud / quiet"**: change `edit.music.volume`; "fade out sooner" is a longer `fadeOut`.
+- **"Add a label here saying X" / "put a caption: X"**: add an overlay with `text` X (exactly the words asked for, without the quotes), `start` at the comment's `t` and `end` about 2.5 s later (longer for long text, about 1 s per 3 words), still inside the trim and before any cut. For a label, put `x`, `y` at the comment's spot, nudged so it doesn't cover what it points at (e.g. `y` 0.06 above or below), and keep both between 0.05 and 0.95. When the comment was made during a zoom, its spot is on the zoomed-in recording while text is pinned to the frame, so use the spot as a guide and keep the label clear of the frame's edges. For a caption or title ("caption", "subtitle", "title"), use `x` 0.5, `y` 0.88 (caption) or 0.5 (title, `size` 5). Use the default `dark` preset unless the comment asks for a look; `plain` suits dark footage.
+- **"Change the text / move it / make it bigger / show it longer"**: edit that overlay (the one whose time covers the comment's `t`, nearest to its spot): `text`, `x`/`y`, `size`, or `end`. "Remove the text" deletes it from the list. Check `textOverlays` in `show`: an overlay with a `note` never shows because it's in cut footage.
 
 When a comment is ambiguous, make the smallest change that clearly answers it and say what you assumed in the reply.
