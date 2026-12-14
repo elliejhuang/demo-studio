@@ -25,8 +25,20 @@ export interface ClickPoint {
   y: number
 }
 
+// A pan inside a zoom's hold: at the same zoom level, the camera glides from where it was
+// looking to (x, y), arriving at t (recording time), then stays there. The glide takes
+// `glide` seconds (default: the zoom's zoom-in time, at least MIN_GLIDE), cut short if the
+// previous focus was reached later than that.
+export interface PanPoint {
+  id: string
+  t: number
+  x: number
+  y: number
+  glide?: number
+}
+
 // One zoom. t is the moment the zoom is fully in (the click). Fields left
-// undefined follow the defaults.
+// undefined follow the defaults. `pans` move the camera sideways during the hold.
 export interface Zoom {
   id: string
   t: number
@@ -36,6 +48,7 @@ export interface Zoom {
   easeIn?: number
   hold?: number
   easeOut?: number
+  pans?: PanPoint[]
 }
 
 export interface ResolvedZoom {
@@ -76,6 +89,52 @@ export function zoomSpan(z: Zoom, d: ZoomSettings) {
   return { start: z.t - r.easeIn, end: z.t + r.hold + r.easeOut }
 }
 
+export const MIN_GLIDE = 0.3
+
+// When each of a zoom's pans starts gliding (`from`) and arrives (`at`). Pans are taken in
+// time order and kept inside the hold, so a hold made shorter pulls them in with it.
+export function panTimes(z: Zoom, r: ResolvedZoom): { p: PanPoint; from: number; at: number }[] {
+  const holdEnd = z.t + Math.max(0, r.hold)
+  let prev = z.t
+  return [...(z.pans ?? [])]
+    .sort((a, b) => a.t - b.t)
+    .map((p) => {
+      const at = clamp(p.t, prev, Math.max(prev, holdEnd))
+      const glide = p.glide ?? Math.max(MIN_GLIDE, r.easeIn)
+      const from = Math.max(prev, at - Math.max(0, glide))
+      prev = at
+      return { p, from, at }
+    })
+}
+
+// Where a zoom looks at recording time t: its own point, then each pan in turn.
+export function focusAt(z: Zoom, r: ResolvedZoom, t: number, easing: EasingName = 'smooth'): { x: number; y: number } {
+  let x = z.x
+  let y = z.y
+  for (const { p, from, at } of panTimes(z, r)) {
+    if (t >= at) {
+      x = p.x
+      y = p.y
+      continue
+    }
+    if (t > from) {
+      const k = EASINGS[easing](clamp((t - from) / Math.max(at - from, 1e-6), 0, 1))
+      x += (p.x - x) * k
+      y += (p.y - y) * k
+    }
+    break
+  }
+  return { x, y }
+}
+
+// Which point a drag on the video moves at recording time t: the zoom's own (null) or the
+// pan the camera is heading to or resting on.
+export function activeFocus(z: Zoom, d: ZoomSettings, t: number): PanPoint | null {
+  let on: PanPoint | null = null
+  for (const { p, from } of panTimes(z, resolveZoom(z, d))) if (t > from + 1e-3) on = p
+  return on
+}
+
 // One auto zoom per click (shared with the review tool).
 export { zoomsFromClicks } from './sequence.js'
 
@@ -94,14 +153,16 @@ export function cameraAt(zooms: Zoom[], t: number, d: ZoomSettings, limit?: numb
   let wx = 0
   let wy = 0
   for (const z of zooms) {
-    let r = resolveZoom(z, d)
+    const r0 = resolveZoom(z, d)
+    let r = r0
     const start = z.t - r.easeIn
     let end = z.t + r.hold + r.easeOut
+    let k = 1
     if (limit !== undefined && end > limit && start < limit) {
       // Too close to the end to zoom in and back out again: leave it out, rather than end
       // the video part way in.
       if (limit - start < MIN_SQUEEZE) continue
-      const k = (limit - start) / (end - start)
+      k = (limit - start) / (end - start)
       r = { ...r, easeIn: r.easeIn * k, hold: r.hold * k, easeOut: r.easeOut * k }
       end = start + (end - start) * k
     }
@@ -114,8 +175,10 @@ export function cameraAt(zooms: Zoom[], t: number, d: ZoomSettings, limit?: numb
     boost = Math.max(boost, (r.level - 1) * p)
     maxP = Math.max(maxP, p)
     sumP += p
-    wx += p * (z.x - 0.5)
-    wy += p * (z.y - 0.5)
+    // Pans move the focus during the hold (on the zoom's own clock, if it was squeezed).
+    const f = z.pans?.length ? focusAt(z, r0, start + (t - zStart) / k, d.easing) : z
+    wx += p * (f.x - 0.5)
+    wy += p * (f.y - 0.5)
   }
   if (sumP === 0) return rest
   const scale = 1 + boost

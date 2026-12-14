@@ -190,10 +190,12 @@ export function migrateProject(raw, name, duration) {
   if (raw.version === 3) {
     if (!Array.isArray(raw.clips)) return null
     const e = raw.edit && typeof raw.edit === 'object' ? raw.edit : {}
+    const markers = Array.isArray(raw.markers) ? raw.markers.filter((m) => m && typeof m.t === 'number') : undefined
     return {
       ...raw,
       status,
       comments,
+      ...(markers ? { markers } : {}),
       clips: raw.clips.filter((c) => c && typeof c.media === 'string').map((c, i) => ({ ...c, id: typeof c.id === 'string' && c.id ? c.id : `c${i + 1}` })),
       edit: { overlays: Array.isArray(e.overlays) ? e.overlays : [], sounds: Array.isArray(e.sounds) ? e.sounds : [], music: e.music ?? null },
     }
@@ -239,9 +241,10 @@ export function migrateProject(raw, name, duration) {
 }
 
 // After clips change (trimmed, cut, sped up, reordered, added or removed), moves the
-// project's text, sounds and comments so each stays on the footage it was on.
-// `from` and `to` are { clips, edit, comments } with full clip edits. Things in a clip that
-// was removed stay where that clip was. Returns { edit, comments } for `to`.
+// project's text, sounds, comments and markers so each stays on the footage it was on.
+// `from` and `to` are { clips, edit, comments, markers? } with full clip edits. Things in a
+// clip that was removed stay where that clip was. Returns { edit, comments, markers? } for
+// `to` (markers only when `to` has a list).
 export function followFootage(from, to, opts = {}) {
   const la = layout(from.clips)
   const lb = layout(to.clips)
@@ -290,5 +293,13 @@ export function followFootage(from, to, opts = {}) {
     const was = from.comments.find((x) => x.id === c.id) ?? c
     return { ...c, t: map(was.t) }
   })
-  return { edit: { ...to.edit, overlays, sounds }, comments }
+  const out = { edit: { ...to.edit, overlays, sounds }, comments }
+  if (Array.isArray(to.markers)) {
+    const fromMarkers = Array.isArray(from.markers) ? from.markers : []
+    out.markers = to.markers.map((m) => {
+      const was = fromMarkers.find((x) => x.id === m.id) ?? m
+      return { ...m, t: map(was.t) }
+    })
+  }
+  return out
 }

@@ -479,22 +479,24 @@ main {
 }
 .tl-playhead {
   position: absolute;
-  top: 0;
+  top: 3px;
   bottom: 0;
+  z-index: 4;
   width: 2px;
   margin-left: -1px;
-  background: #e5484d;
+  background: #5b5bf0;
   pointer-events: none;
 }
+/* A small purple circle at the top end, no outline. */
 .tl-playhead::before {
   content: '';
   position: absolute;
-  top: 2px;
+  top: -3px;
   left: -4px;
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: #e5484d;
+  background: #5b5bf0;
 }
 
 .chrome {
@@ -663,12 +665,12 @@ main {
   top: var(--strip-top);
   bottom: 0;
   width: 0;
-  border-left: 1.5px dashed rgba(229, 72, 77, 0.55);
+  border-left: 1.5px dashed rgba(91, 91, 240, 0.5);
   pointer-events: none;
 }
 .tl-snap.hit {
   border-left-style: solid;
-  border-left-color: #e5484d;
+  border-left-color: #5b5bf0;
 }
 
 .chrome .tab {
@@ -1002,9 +1004,8 @@ aside li .name-input {
   height: 16px;
   margin-top: -5px;
   border-radius: 50%;
-  border: 2px solid #fff;
-  background: #e5484d;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  border: 0;
+  background: #5b5bf0;
 }
 
 /* One compact row: play, Edit/Style, the edit tools, then export. */
@@ -1052,7 +1053,7 @@ aside li .name-input {
   margin-left: 0;
 }
 
-/* + Zoom, + Speed and Cut share the segmented look of the Edit / Style toggle. */
+/* Zoom, Speed and Cut share the segmented look of the Edit / Style toggle. */
 .controls .tl-toolbar {
   display: inline-flex;
   align-items: center;
@@ -1365,7 +1366,7 @@ aside li .confirm-row button.danger {
   bottom: 0;
   width: 1px;
   margin-left: -0.5px;
-  background: rgba(229, 72, 77, 0.45);
+  background: rgba(91, 91, 240, 0.35);
   pointer-events: none;
   z-index: 3;
 }
@@ -2393,27 +2394,34 @@ details.fold > summary .small {
   padding: 0 6px;
 }
 
-/* "What can I ask for?" under Comments */
+/* "What can I ask for?" under Comments: plain muted text with a caret that turns when open. */
 .comments .ideas {
   margin-top: 10px;
 }
 .comments .ideas summary {
   display: inline-flex;
   align-items: center;
-  height: 28px;
-  padding: 0 12px;
-  border-radius: 9px;
-  background: #e8e8ea;
+  gap: 4px;
+  padding: 2px 0;
   font-size: 13px;
-  font-weight: 500;
+  color: #6a6a74;
   cursor: pointer;
   list-style: none;
+  user-select: none;
 }
 .comments .ideas summary::-webkit-details-marker {
   display: none;
 }
 .comments .ideas summary:hover {
-  background: #dedee2;
+  color: #1a1a1f;
+}
+.comments .ideas summary .caret {
+  width: 12px;
+  height: 12px;
+  transition: transform 0.15s ease-out;
+}
+.comments .ideas[open] summary .caret {
+  transform: rotate(90deg);
 }
 .ideas-grid {
   display: grid;
@@ -2646,4 +2654,120 @@ aside.dropping {
   line-height: 16px;
   color: #6a6a72;
   white-space: nowrap;
+}
+
+/* ---- Markers (M), pans and aiming a zoom by dragging the video ---- */
+/* A marker: a small flag on the ruler. Click to go there; selected, it turns purple. */
+.tl-marker {
+  position: absolute;
+  bottom: 0;
+  z-index: 5;
+  width: 14px;
+  height: 18px;
+  margin-left: -1px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.tl-marker::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 2px;
+  bottom: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: #e0a010;
+}
+.tl-marker::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 8px;
+  height: 7px;
+  border-radius: 0 2px 2px 0;
+  background: #e0a010;
+}
+.tl-marker:hover::before,
+.tl-marker:hover::after {
+  background: #c48a00;
+}
+.tl-marker.on::before,
+.tl-marker.on::after {
+  background: #5b5bf0;
+}
+/* A pan inside a zoom: a small diamond on the block. Drag it to change when the pan arrives. */
+.tl-pan {
+  position: absolute;
+  top: 50%;
+  z-index: 3;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  cursor: ew-resize;
+}
+.tl-pan::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  transform: rotate(45deg);
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 0 1.5px #5b5bf0;
+}
+.tl-pan.on::before {
+  background: #5b5bf0;
+  box-shadow: 0 0 0 1.5px #fff, 0 0 0 3px #5b5bf0;
+}
+.pop-pans button.add {
+  margin-left: 4px;
+}
+.pop-pans kbd {
+  margin-left: 6px;
+}
+/* Dragging the video aims the selected zoom (or pan): a grab hand, and a small crosshair on
+   the point it looks at, kept the same size whatever the zoom. */
+.aim {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  cursor: grab;
+  touch-action: none;
+}
+.aim.dragging {
+  cursor: grabbing;
+}
+.aim-cross {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  transform: translate(-50%, -50%) scale(calc(1 / var(--cam-scale, 1)));
+  pointer-events: none;
+  opacity: 0.85;
+}
+.aim-cross::before,
+.aim-cross::after {
+  content: '';
+  position: absolute;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(91, 91, 240, 0.9);
+  border-radius: 1px;
+}
+.aim-cross::before {
+  left: 10px;
+  top: 0;
+  width: 2px;
+  height: 22px;
+}
+.aim-cross::after {
+  top: 10px;
+  left: 0;
+  width: 22px;
+  height: 2px;
+}
+/* The Comments panel's Comment button matches the toolbar's: grey, with its shortcut. */
+.row-actions button.kbd-btn kbd {
+  margin-left: 6px;
 }

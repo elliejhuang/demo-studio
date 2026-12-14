@@ -78,7 +78,14 @@ export interface ProjectFile {
   // Notes pinned to a moment (project time) and a spot in the frame. The review agent reads
   // the open ones, changes the edit, then marks each one resolved and says what it did.
   comments?: ReviewComment[]
+  // Markers dropped with M: places in the video (project time) to come back to.
+  markers?: Marker[]
   layers?: Layer[]
+}
+
+export interface Marker {
+  id: string
+  t: number // project time, seconds
 }
 
 export interface ReviewComment {

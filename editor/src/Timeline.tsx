@@ -1,11 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { addSplit, deletePiece, fmt, normalizeTrim, piecesOf, subtractRange, trimEdge, type EditState, type Piece, type SpeedSection } from './edit'
 import { Slider } from './ui'
-import { newId, resolveZoom, zoomSpan, type Zoom, type ZoomSettings } from './zoom'
+import { focusAt, MIN_GLIDE, newId, panTimes, resolveZoom, zoomSpan, type PanPoint, type Zoom, type ZoomSettings } from './zoom'
 
-// What is selected: on the clip timeline a zoom, speed section or piece of footage; on the
-// project timeline a clip, a sound effect, the music or a text block.
-export type Sel = { kind: 'zoom' | 'speed' | 'piece' | 'sound' | 'music' | 'text' | 'clip'; id: string }
+// What is selected: on the clip timeline a zoom, a pan inside one, a speed section or a
+// piece of footage; on the project timeline a clip, a sound effect, the music, a text block
+// or a marker.
+export type Sel = { kind: 'zoom' | 'pan' | 'speed' | 'piece' | 'sound' | 'music' | 'text' | 'clip' | 'marker'; id: string }
+
+// The zoom a selection belongs to: the zoom itself, or the one holding the selected pan.
+export function zoomOfSel(zooms: Zoom[], sel: Sel | null): Zoom | undefined {
+  if (sel?.kind === 'zoom') return zooms.find((z) => z.id === sel.id)
+  if (sel?.kind === 'pan') return zooms.find((z) => z.pans?.some((q) => q.id === sel.id))
+  return undefined
+}
 type SetEdit = (f: (e: EditState) => EditState) => void
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
@@ -121,6 +129,9 @@ interface TimelineProps {
   hoverSave?: () => void
   hoverRestore?: () => void
   hoverCommit?: () => void
+  // Markers (M) that fall in this clip, in its recording time.
+  markers?: { id: string; t: number }[]
+  onMarker?: (id: string) => void
 }
 
 export function Timeline(p: TimelineProps) {
@@ -133,8 +144,8 @@ export function Timeline(p: TimelineProps) {
   const lastTap = useRef<{ id: string; at: number } | null>(null)
   const [dragging, setDragging] = useState(false)
   // While something is being dragged the layout holds still, so nothing slides under
-  // the pointer. It refits to the kept footage when the drag ends.
-  const [frozen, setFrozen] = useState<{ gaps: { start: number; end: number }[]; trim: { start: number; end: number } } | null>(null)
+  // the pointer (footage a drag brings back gets its room when the drag ends).
+  const [frozen, setFrozen] = useState<{ gaps: { start: number; end: number }[] } | null>(null)
   // Hovering the timeline previews that moment in the viewer; leaving puts the playhead back.
   const [hoverT, setHoverT] = useState<number | null>(null)
   const hoverBase = useRef<number | null>(null)
@@ -162,12 +173,13 @@ export function Timeline(p: TimelineProps) {
   }, [])
 
   const pieces = piecesOf(edit, duration)
-  const selZoom = selected?.kind === 'zoom' ? edit.zooms.find((z) => z.id === selected.id) : undefined
+  const selZoom = zoomOfSel(edit.zooms, selected)
+  const selPan = selected?.kind === 'pan' ? selZoom?.pans?.find((q) => q.id === selected.id) : undefined
   const selPiece = selected?.kind === 'piece' ? pieces.find((x) => x.id === selected.id) : undefined
 
   // Opening a zoom fits the timeline to it. Selecting something else closes it.
   useEffect(() => {
-    if (openId && !(selected?.kind === 'zoom' && selected.id === openId)) setOpenId(null)
+    if (openId && zoomOfSel(editRef.current.zooms, selected)?.id !== openId) setOpenId(null)
   }, [selected, openId])
   useEffect(() => {
     if (!openId) return setFocus(null)
@@ -189,8 +201,17 @@ export function Timeline(p: TimelineProps) {
     ...(edit.trim.start > 1e-3 ? [{ start: 0, end: edit.trim.start }] : []),
     ...(edit.trim.end < duration - 1e-3 ? [{ start: edit.trim.end, end: duration }] : []),
   ])
-  const layoutGaps = frozen?.gaps ?? liveLayoutGaps
-  const layoutTrim = frozen?.trim ?? edit.trim
+  // The timeline keeps the scale it opened with: what was already cut or trimmed off then is
+  // closed up and the rest fills the width. Footage cut, deleted or trimmed off since stays
+  // where it was, as empty room, until the clip is opened again; footage brought back makes
+  // room for itself.
+  const [openGaps] = useState(() => liveLayoutGaps)
+  const sessionGaps = overlapGaps(openGaps, liveLayoutGaps)
+  const layoutGaps = frozen?.gaps ?? sessionGaps
+  // The stretch of the recording the timeline spans: everything but the closed-up ends.
+  const lead = layoutGaps.find((g) => g.start <= 1e-6)
+  const tail = layoutGaps.find((g) => g.end >= duration - 1e-6 && g !== lead)
+  const layoutSpan = { start: lead ? lead.end : 0, end: tail ? tail.start : duration }
   const toDisp = (t: number) => {
     let d = t
     for (const g of layoutGaps) d -= Math.min(Math.max(t - g.start, 0), g.end - g.start)
@@ -205,18 +226,17 @@ export function Timeline(p: TimelineProps) {
     return t
   }
   const inGap = (t: number) => gaps.some((g) => t > g.start + 1e-6 && t < g.end - 1e-6)
+  const inClosed = (t: number) => layoutGaps.some((g) => t > g.start + 1e-6 && t < g.end - 1e-6)
   // Everything on the timeline (ruler, filmstrip, lanes, handles) shares this window:
   // the whole recording, a stretch you zoomed into, or the zoom you opened.
   const view = inFocus
     ? { vs: focus!.vs, ve: focus!.ve }
     : zw
-      ? { vs: fromDisp(zw.ds), ve: Math.min(layoutTrim.end, fromDisp(zw.ds + zw.len)) }
-      : { vs: layoutTrim.start, ve: layoutTrim.end }
+      ? { vs: fromDisp(zw.ds), ve: Math.min(layoutSpan.end, fromDisp(zw.ds + zw.len)) }
+      : { vs: layoutSpan.start, ve: layoutSpan.end }
   const dvs = inFocus ? toDisp(view.vs) : zw ? zw.ds : 0
-  // The scale never changes when you edit: one second is always the same width, so
-  // lengthening one clip can't squeeze the others. Closed-up gaps leave empty room at
-  // the end of the timeline instead.
-  const kept = Math.max(toDisp(layoutTrim.end), 0.01)
+  // How much the timeline spans, in display seconds: the whole width when it isn't zoomed.
+  const kept = Math.max(toDisp(layoutSpan.end), 0.01)
   const viewLen = inFocus ? Math.max(view.ve - view.vs, 0.01) : zw ? zw.len : kept
   const lp = (t: number) => `${((toDisp(t) - dvs) / viewLen) * 100}%`
   const lw = (a: number, b: number) => `${((toDisp(b) - toDisp(a)) / viewLen) * 100}%`
@@ -269,7 +289,7 @@ export function Timeline(p: TimelineProps) {
     e.preventDefault()
     e.stopPropagation()
     setDragging(true)
-    setFrozen({ gaps: liveLayoutGaps, trim: { ...editRef.current.trim } })
+    setFrozen({ gaps: sessionGaps })
     const end = () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', end)
@@ -404,7 +424,7 @@ export function Timeline(p: TimelineProps) {
 
   const deleteSelected = () => {
     // Text, sounds, music and clips belong to the project timeline, which deletes them.
-    if (!selected || !['zoom', 'speed', 'piece'].includes(selected.kind)) return
+    if (!selected || !['zoom', 'pan', 'speed', 'piece'].includes(selected.kind)) return
     if (selected.kind === 'piece') {
       const piece = piecesOf(editRef.current, duration).find((x) => x.id === selected.id)
       if (!piece) return
@@ -422,6 +442,14 @@ export function Timeline(p: TimelineProps) {
         }
         p.onSeek(to, true)
       }
+    } else if (selected.kind === 'pan') {
+      // Deleting a pan keeps its zoom open.
+      const z = zoomOfSel(editRef.current.zooms, selected)
+      if (z) {
+        patchZoom(setEdit, z.id, { pans: dropEmpty((z.pans ?? []).filter((q) => q.id !== selected.id)) })
+        setSelected({ kind: 'zoom', id: z.id })
+      }
+      return
     } else {
       removeSelected(setEdit, selected)
     }
@@ -429,6 +457,52 @@ export function Timeline(p: TimelineProps) {
   }
   const deleteRef = useRef(deleteSelected)
   deleteRef.current = deleteSelected
+
+  // ---- Pans -----------------------------------------------------------------------
+  // A pan can go anywhere in the selected zoom's hold. It starts out looking where the
+  // camera already looks at that moment; drag the video to move it.
+  const holdOf = (z: Zoom) => ({ a: z.t, b: z.t + resolveZoom(z, defaults).hold })
+  const canPan = (() => {
+    if (!selZoom || !Number.isFinite(p.time)) return false
+    const h = holdOf(selZoom)
+    return p.time >= h.a - 1e-3 && p.time <= h.b + 1e-3
+  })()
+  const addPan = (): boolean => {
+    const z = selZoom
+    if (!z || !canPan) return false
+    const r = resolveZoom(z, defaults)
+    const h = holdOf(z)
+    const t = clamp(p.time, h.a, h.b)
+    const near = (z.pans ?? []).find((q) => Math.abs(q.t - t) < 0.1)
+    if (near) {
+      setSelected({ kind: 'pan', id: near.id })
+      return true
+    }
+    const f = focusAt(z, r, t, defaults.easing)
+    const pan: PanPoint = { id: newId(), t: Math.round(t * 1000) / 1000, x: round3(f.x), y: round3(f.y) }
+    patchZoom(setEdit, z.id, { pans: [...(z.pans ?? []), pan].sort((a, b) => a.t - b.t) })
+    setSelected({ kind: 'pan', id: pan.id })
+    return true
+  }
+  const addPanRef = useRef(addPan)
+  addPanRef.current = addPan
+  const patchPan = (z: Zoom, id: string, patch: Partial<PanPoint>) =>
+    setEdit((e) => ({
+      ...e,
+      zooms: e.zooms.map((x) => (x.id === z.id ? { ...x, pans: (x.pans ?? []).map((q) => (q.id === id ? { ...q, ...patch } : q)).sort((a, b) => a.t - b.t) } : x)),
+    }))
+  // Press a pan's mark to pick it (the playhead goes to it); drag it to change when it arrives.
+  const dragPan = (z: Zoom, pan: PanPoint) => (e: React.PointerEvent) => {
+    setSelected({ kind: 'pan', id: pan.id })
+    const h = holdOf(z)
+    const t0 = clamp(pan.t, h.a, h.b)
+    p.onSeek(t0, true)
+    startDrag(e, (dt) => {
+      const t = round(clamp(shift(t0, dt), h.a, h.b))
+      patchPan(z, pan.id, { t })
+      p.onSeek(t, true)
+    })
+  }
   const cutRef = useRef(cutHere)
   cutRef.current = cutHere
 
@@ -455,6 +529,10 @@ export function Timeline(p: TimelineProps) {
           setZw(null)
           return
         }
+        if (e.key.toLowerCase() === 'p' && addPanRef.current()) {
+          e.preventDefault()
+          return
+        }
       }
       if (e.key === 'Escape' && selected) {
         setSelected(null)
@@ -473,7 +551,7 @@ export function Timeline(p: TimelineProps) {
     if (!selected) return
     const onDown = (e: PointerEvent) => {
       // Text overlays on the video belong to the timeline's selection too.
-      if (!(e.target as Element).closest('.timeline, .ov')) setSelected(null)
+      if (!(e.target as Element).closest('.timeline, .ov, .aim')) setSelected(null)
     }
     document.addEventListener('pointerdown', onDown)
     return () => document.removeEventListener('pointerdown', onDown)
@@ -494,7 +572,7 @@ export function Timeline(p: TimelineProps) {
   const steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60]
   const labelStep = steps.find((s) => (view.ve - view.vs) / s <= 10) ?? 60
   const labels: number[] = []
-  for (let t = Math.ceil(view.vs / labelStep - 1e-9) * labelStep; t <= view.ve + 1e-6; t += labelStep) if (!inGap(t)) labels.push(round(t))
+  for (let t = Math.ceil(view.vs / labelStep - 1e-9) * labelStep; t <= view.ve + 1e-6; t += labelStep) if (!inClosed(t)) labels.push(round(t))
 
   const dragSpeed = (s: SpeedSection, mode: 'move' | 'l' | 'r') => (e: React.PointerEvent) => {
     setSelected({ kind: 'speed', id: s.id })
@@ -549,6 +627,7 @@ export function Timeline(p: TimelineProps) {
     const rect = trackRef.current!.getBoundingClientRect()
     const x0 = e.clientX
     const t0 = z.t
+    const pans0 = z.pans
     let moved = false
     track(
       e,
@@ -557,7 +636,8 @@ export function Timeline(p: TimelineProps) {
         if (moved) {
           setSelected({ kind: 'zoom', id: z.id })
           const nt = clamp(shift(t0, ((x - x0) / rect.width) * viewLen), 0, duration)
-          patchZoom(setEdit, z.id, { t: nt })
+          // Its pans move with it.
+          patchZoom(setEdit, z.id, { t: nt, ...(pans0 ? { pans: pans0.map((q) => ({ ...q, t: round(q.t + nt - t0) })) } : {}) })
           p.onSeek(nt, true)
         }
       },
@@ -571,7 +651,9 @@ export function Timeline(p: TimelineProps) {
           setOpenId(z.id)
         } else {
           lastTap.current = { id: z.id, at: now }
-          p.onSeek(z.t)
+          // The playhead goes where you clicked, inside the zoom.
+          const span = zoomSpan(z, defaults)
+          p.onSeek(clamp(timeAt(x0), Math.max(span.start, edit.trim.start), Math.min(span.end, edit.trim.end)))
           setSelected({ kind: 'zoom', id: z.id })
         }
       },
@@ -732,6 +814,21 @@ export function Timeline(p: TimelineProps) {
               {fmt(t)}
             </span>
           ))}
+          {(p.markers ?? [])
+            .filter((m) => inV(m.t) && !inClosed(m.t))
+            .map((m) => (
+              <button
+                key={m.id}
+                className={`tl-marker ${selected?.kind === 'marker' && selected.id === m.id ? 'on' : ''}`}
+                style={{ left: lp(m.t) }}
+                title={`Marker at ${fmt(m.t)}. Click to go there, Delete to remove it.`}
+                aria-label={`Marker at ${fmt(m.t)}`}
+                onPointerDown={(e) => {
+                  e.stopPropagation()
+                  p.onMarker?.(m.id)
+                }}
+              />
+            ))}
         </div>
 
         <div className="tl-strip" onPointerDown={pressStrip} style={{ clipPath: stripClip }}>
@@ -789,8 +886,9 @@ export function Timeline(p: TimelineProps) {
           {edit.zooms.map((z) => {
             const span = zoomSpan(z, defaults)
             const r = resolveZoom(z, defaults)
-            const on = selected?.kind === 'zoom' && selected.id === z.id
+            const on = selZoom?.id === z.id
             const open = inFocus && on
+            const total = Math.max(span.end - span.start, 1e-6)
             const left = open ? span.start : Math.max(span.start, 0)
             const right = open ? span.end : Math.min(span.end, duration)
             // Zooms that sit entirely in trimmed-off footage don't show.
@@ -820,6 +918,15 @@ export function Timeline(p: TimelineProps) {
                     <span className="tl-div" style={{ left: `${((r.easeIn + r.hold) / Math.max(r.easeIn + r.hold + r.easeOut, 1e-6)) * 100}%` }} title="Drag to change where the zoom out starts" onPointerDown={dragDivider(2, z)} />
                   </>
                 )}
+                {panTimes(z, r).map(({ p: q, at }) => (
+                  <span
+                    key={q.id}
+                    className={`tl-pan ${selected?.kind === 'pan' && selected.id === q.id ? 'on' : ''}`}
+                    style={{ left: `${((at - span.start) / total) * 100}%` }}
+                    title={`Pan at ${fmt(at)}. Drag to change when it arrives, Delete to remove it.`}
+                    onPointerDown={dragPan(z, q)}
+                  />
+                ))}
                 <span className={`edge l ${on ? 'bar' : ''}`} title="Drag to change where the zoom starts" onPointerDown={dragZoomEdge('l', z)} />
                 <span className={`edge r ${on ? 'bar' : ''}`} title="Drag to change where the zoom ends" onPointerDown={dragZoomEdge('r', z)} />
               </div>
@@ -880,6 +987,7 @@ export function Timeline(p: TimelineProps) {
           <ZoomPopover
             key={selZoom.id}
             zoom={selZoom}
+            pan={selPan}
             defaults={defaults}
             style={popPlace(frac((zoomSpanSel.start + zoomSpanSel.end) / 2), zoomLaneBottom)}
             onChange={(patch) => patchZoom(setEdit, selZoom.id, patch)}
@@ -887,6 +995,20 @@ export function Timeline(p: TimelineProps) {
               patchZoom(setEdit, selZoom.id, patch)
               setFocus({ id: selZoom.id, ...viewFor({ ...selZoom, ...patch }, defaults, duration) })
             }}
+            canPan={canPan}
+            onAddPan={() => void addPan()}
+            onPickPan={(q) => {
+              if (!q) {
+                // The zoom's own point is what shows when it's fully in.
+                setSelected({ kind: 'zoom', id: selZoom.id })
+                p.onSeek(selZoom.t, true)
+                return
+              }
+              setSelected({ kind: 'pan', id: q.id })
+              p.onSeek(clamp(q.t, holdOf(selZoom).a, holdOf(selZoom).b), true)
+            }}
+            onPan={(id, patch) => patchPan(selZoom, id, patch)}
+            onRemovePan={() => deleteSelected()}
           />
         )}
         {selSpeed && trackW > 0 && (
@@ -916,12 +1038,19 @@ const PART_DEFAULTS = { easeIn: 0.6, hold: 1, easeOut: 0.7 }
 
 function ZoomPopover(props: {
   zoom: Zoom
+  pan?: PanPoint
   defaults: ZoomSettings
   style: React.CSSProperties
   onChange: (patch: Partial<Zoom>) => void
   onParts: (patch: Partial<Zoom>) => void
+  canPan: boolean
+  onAddPan: () => void
+  onPickPan: (p: PanPoint | null) => void
+  onPan: (id: string, patch: Partial<PanPoint>) => void
+  onRemovePan: () => void
 }) {
-  const { zoom, defaults, onChange, onParts } = props
+  const { zoom, pan, defaults, onChange, onParts } = props
+  const pans = [...(zoom.pans ?? [])].sort((a, b) => a.t - b.t)
   const r = resolveZoom(zoom, defaults)
   const edited = zoom.level !== undefined || zoom.easeIn !== undefined || zoom.hold !== undefined || zoom.easeOut !== undefined
   const ref = useReveal()
@@ -962,12 +1091,48 @@ function ZoomPopover(props: {
           )
         })}
       </div>
-      <div className="pop-fields">
-        <Slider label="Zoom level" value={r.level} min={1.2} max={3} step={0.1} unit="×" onChange={(v) => onChange({ level: v })} />
-        <Slider label="Focus left to right" value={zoom.x} min={0} max={1} step={0.05} unit="" onChange={(v) => onChange({ x: v })} />
-        <Slider label="Focus top to bottom" value={zoom.y} min={0} max={1} step={0.05} unit="" onChange={(v) => onChange({ y: v })} />
+      <div className="pop-parts pop-pans">
+        <span className="muted small">Pans</span>
+        {pans.length > 0 && (
+          <button className={!pan ? 'on' : ''} title="The zoom's own focus, before any pan" onClick={() => props.onPickPan(null)}>
+            Start
+          </button>
+        )}
+        {pans.map((q, i) => (
+          <button key={q.id} className={pan?.id === q.id ? 'on' : ''} title={`Pan ${i + 1}, at ${fmt(q.t)}`} onClick={() => props.onPickPan(q)}>
+            {i + 1}
+          </button>
+        ))}
+        <button
+          className="add"
+          disabled={!props.canPan}
+          title={props.canPan ? 'Pan to another spot at the playhead, at the same zoom (P)' : 'Put the playhead in the zoom’s hold to add a pan there'}
+          onClick={props.onAddPan}
+        >
+          Pan <kbd>P</kbd>
+        </button>
       </div>
-      <p className="muted small pop-hint">Drag the zoom's edges to make it longer or shorter, or the line between two colours to change where one part ends. Turn a part off to drop it.</p>
+      {pan ? (
+        <div className="pop-fields">
+          <Slider label="Pan time" value={pan.glide ?? Math.max(MIN_GLIDE, r.easeIn)} min={0} max={5} step={0.1} unit="s" onChange={(v) => props.onPan(pan.id, { glide: v })} />
+          <Slider label="Pan to, left to right" value={pan.x} min={0} max={1} step={0.05} unit="" onChange={(v) => props.onPan(pan.id, { x: v })} />
+          <Slider label="Pan to, top to bottom" value={pan.y} min={0} max={1} step={0.05} unit="" onChange={(v) => props.onPan(pan.id, { y: v })} />
+          <div className="pop-actions">
+            <button onClick={props.onRemovePan}>Remove pan</button>
+          </div>
+        </div>
+      ) : (
+        <div className="pop-fields">
+          <Slider label="Zoom level" value={r.level} min={1.2} max={3} step={0.1} unit="×" onChange={(v) => onChange({ level: v })} />
+          <Slider label="Focus left to right" value={zoom.x} min={0} max={1} step={0.05} unit="" onChange={(v) => onChange({ x: v })} />
+          <Slider label="Focus top to bottom" value={zoom.y} min={0} max={1} step={0.05} unit="" onChange={(v) => onChange({ y: v })} />
+        </div>
+      )}
+      <p className="muted small pop-hint">
+        {pan
+          ? 'Drag the video to choose where this pan goes. Drag its mark on the zoom to change when it gets there.'
+          : 'Drag the video to move where the zoom looks. Drag the zoom’s edges to make it longer or shorter, or the line between two colours to change where one part ends.'}
+      </p>
     </div>
   )
 }
@@ -1033,6 +1198,22 @@ function moveEdge(base: EditState, p: Piece, which: 'l' | 'r', target: number, d
   }
   return { edit: normalizeTrim({ ...base, cuts, splits: [...new Set(splits)].sort((a, b) => a - b) }), at }
 }
+
+// The parts of the recording closed up in both lists of gaps (each sorted and merged).
+function overlapGaps(a: { start: number; end: number }[], b: { start: number; end: number }[]) {
+  const out: { start: number; end: number }[] = []
+  for (const x of a)
+    for (const y of b) {
+      const s = Math.max(x.start, y.start)
+      const e = Math.min(x.end, y.end)
+      if (e - s > 1e-6) out.push({ start: s, end: e })
+    }
+  return mergeCuts(out)
+}
+
+const round3 = (v: number) => Math.round(v * 1000) / 1000
+// A zoom with no pans left drops the list, so it saves as it did before pans existed.
+const dropEmpty = (pans: PanPoint[]) => (pans.length ? pans : undefined)
 
 // The deleted sections, sorted and with overlaps joined.
 function mergeCuts(cuts: { start: number; end: number }[]) {

@@ -168,6 +168,21 @@ function problems(spec, current, media) {
           out.push(`${at}.edit.zooms[${k}] needs an id, t inside the recording, and x, y between 0 and 1`)
         if (z.level !== undefined && !inRange(z.level, 1, 5)) out.push(`${at}.edit.zooms[${k}].level must be between 1 and 5`)
         for (const f of ['easeIn', 'hold', 'easeOut']) if (z[f] !== undefined && !inRange(z[f], 0, 30)) out.push(`${at}.edit.zooms[${k}].${f} must be 0 or more seconds`)
+        // Pans: points the camera glides to during the zoom's hold, at the same zoom level.
+        if (z.pans !== undefined) {
+          if (!Array.isArray(z.pans)) return out.push(`${at}.edit.zooms[${k}].pans must be a list`)
+          const hold = z.hold ?? spec.zoom?.hold ?? 1
+          const seen = new Set()
+          z.pans.forEach((q, j) => {
+            const pat = `${at}.edit.zooms[${k}].pans[${j}]`
+            if (!q || typeof q !== 'object') return out.push(`${pat} must be an object`)
+            if (typeof q.id !== 'string' || !q.id || seen.has(q.id)) out.push(`${pat} needs its own id`)
+            seen.add(q.id)
+            if (!inRange(q.t, z.t, z.t + hold)) out.push(`${pat}.t must be inside the zoom's hold (${z.t} to ${Math.round((z.t + hold) * 1000) / 1000})`)
+            if (!inRange(q.x, 0, 1) || !inRange(q.y, 0, 1)) out.push(`${pat} needs x and y between 0 and 1`)
+            if (q.glide !== undefined && !inRange(q.glide, 0, 10)) out.push(`${pat}.glide must be 0 to 10 seconds`)
+          })
+        }
       })
     if (e.clickSound !== undefined) {
       const k = e.clickSound
@@ -218,6 +233,10 @@ function problems(spec, current, media) {
       for (const k of ['fadeIn', 'fadeOut']) if (o[k] !== undefined && !inRange(o[k], 0, 5)) out.push(`${at}.${k} must be 0 to 5 seconds`)
     })
   }
+  // Markers are the editor's own bookmarks (dropped with M): they follow their footage by
+  // themselves, but the agent doesn't add, remove or move them.
+  if (spec.markers !== undefined && !Array.isArray(spec.markers)) out.push('markers must be a list')
+  else if (JSON.stringify(spec.markers ?? []) !== JSON.stringify(current.markers ?? [])) out.push("markers are the editor's bookmarks; leave them as they are")
   // Layers (clips placed over the main sequence) can't be edited yet: leave them as they are.
   if (JSON.stringify(spec.layers ?? null) !== JSON.stringify(current.layers ?? null)) out.push("layers can't be changed yet; leave them as they are")
   return out
@@ -391,6 +410,7 @@ if (cmd === 'list') {
   const moved = followFootage(current, next, { keep: (kind, item) => !same(item, before[kind].find((x) => x.id === item.id)) })
   next.edit = moved.edit
   next.comments = moved.comments
+  if (moved.markers) next.markers = moved.markers
   const now = new Date().toISOString()
   for (const c of next.comments) {
     const was = current.comments.find((x) => x.id === c.id)

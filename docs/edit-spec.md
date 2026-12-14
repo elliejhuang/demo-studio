@@ -11,9 +11,9 @@ A project is an ordered list of **clips** played one after another. A clip is on
 
 | Belongs to a clip (recording time) | Belongs to the project (project time) |
 | --- | --- |
-| trim, splits, cuts, speed sections, zooms (auto zoom from its clicks), click sounds, cursor and ripples, the video's own sound, the browser header (`cover`), how it fits the frame (`fit`) | text overlays, sound effects, music, comments, `zoom` defaults, `look` (background, frame, shape), the export |
+| trim, splits, cuts, speed sections, zooms and their pans (auto zoom from its clicks), click sounds, cursor and ripples, the video's own sound, the browser header (`cover`), how it fits the frame (`fit`) | text overlays, sound effects, music, comments, markers, `zoom` defaults, `look` (background, frame, shape), the export |
 
-When clips change (trimmed, cut, sped up, reordered, removed), the editor moves text, sound effects and comments so each stays on the footage it was on. Text that runs across a join keeps following only while those clips still play next to each other in the same order; otherwise it keeps its length. Something on a clip that's removed moves to where that clip was. The logic is `followFootage` in `editor/src/sequence.js`, shared by the editor and `scripts/review.mjs`.
+When clips change (trimmed, cut, sped up, reordered, removed), the editor moves text, sound effects, comments and markers so each stays on the footage it was on. Text that runs across a join keeps following only while those clips still play next to each other in the same order; otherwise it keeps its length. Something on a clip that's removed moves to where that clip was. The logic is `followFootage` in `editor/src/sequence.js`, shared by the editor and `scripts/review.mjs`.
 
 ## Shape (version 3)
 
@@ -37,6 +37,9 @@ When clips change (trimmed, cut, sped up, reordered, removed), the editor moves 
   "edit": { "overlays", "sounds", "music" },  // project time, see Audio and Overlays
   "zoom":  { … },             // auto-zoom defaults
   "look":  { … },             // background, padding, corners, shadow, aspect ratio
+  "markers": [                // places to come back to, dropped with M (optional)
+    { "id", "t" }             // t: project time
+  ],
   "comments": [               // review notes pinned to a moment and a spot
     { "id", "t", "x", "y",    // t: project time; x, y from 0 to 1 across the frame's recording area
       "text", "createdAt",
@@ -49,6 +52,29 @@ When clips change (trimmed, cut, sped up, reordered, removed), the editor moves 
 ```
 
 A clip saved without `edit` (just added to a project) opens untrimmed, with zooms from its clicks. Missing `fit` is `blur`.
+
+**Markers** (`markers`, optional) are the editor's bookmarks: `{ id, t }` with `t` in project time. Press M to drop one at the playhead. A file without them has none. They follow their footage like comments do.
+
+## Zooms and pans
+
+`clips[].edit.zooms[]`, in that clip's recording time:
+
+```jsonc
+{
+  "id": "auto-6470",
+  "t": 6.47,                  // fully zoomed in at this moment
+  "x": 0.44, "y": 0.64,       // the point it zooms toward, 0 to 1 across the clip's picture
+  "level": 1.7,               // optional; left out, these follow the project's `zoom` defaults
+  "easeIn": 2.45,             // seconds zooming in, ending at t
+  "hold": 5.58,               // seconds held at `level` after t
+  "easeOut": 6.76,            // seconds zooming back out after the hold
+  "pans": [                   // optional: move sideways during the hold, at the same level
+    { "id": "p1", "t": 11.0, "x": 0.7, "y": 0.57, "glide": 0.8 }
+  ]
+}
+```
+
+A **pan** keeps the zoom's level and glides the camera from where it was looking (the zoom's own `x`, `y`, or the pan before it) to its own `x`, `y`, arriving at `t`, then holds there until the next pan or the zoom out. `t` is inside the hold (`t` to `t + hold` of the zoom); a pan outside it is pulled to the nearest end. The glide takes `glide` seconds (left out: the zoom's `easeIn`, at least 0.3 s) with the project's zoom easing, and starts no earlier than the previous pan arrives. The zoom out starts from the last pan's point. A zoom with no pans behaves exactly as before. The preview and the export use the same camera function (`cameraAt` in `editor/src/zoom.ts`).
 
 **The frame.** The recording area takes the first clip's shape (the Style tab's shape control still sets the outer frame). A clip of another shape is fitted inside it: `blur` puts a blurred, enlarged copy of the clip behind it, `bars` leaves black bars, `crop` fills the area and cuts off the overflow. The preview and the export draw it the same way. A clip's zoom `x`, `y` are on the clip's own picture; text and comment `x`, `y` are on the frame's recording area.
 
@@ -108,7 +134,7 @@ Only `id`, `start`, `end`, `text`, `x` and `y` are required; anything else left 
 
 The same route takes images (png, jpg, jpeg, heic, heif, webp, tif, tiff, bmp). Each becomes a 10-second, 30 fps still clip, scaled to fit 3840 px; `source.kind` is `image`. HEIC is converted with macOS `sips` first.
 
-With `&clip=1` the recording is marked as a clip (`source.clip: true` in its events.json): it doesn't show in the sidebar as a project of its own, even after it's taken out of every project. The editor sets this for files added with **+ Add clips** and for several files imported at once.
+With `&clip=1` the recording is marked as a clip (`source.clip: true` in its events.json): it doesn't show in the sidebar as a project of its own, even after it's taken out of every project. The editor sets this for files added with **Add clips** and for several files imported at once.
 
 With no cursor or clicks, an imported video gets no auto zooms, cursor, click ripples or click sounds. Everything else works.
 
@@ -147,7 +173,7 @@ The editor and the review agent can both change a spec. Every editor save says w
 | `list` | every saved edit with its status, clip count and open comments |
 | `show <name>` | read only: the video's length; each clip with its recording (length, size, imported, image, sound), clicks, and where it plays in project time; the sounds and text styles it can use; the text overlays; the open comments, each with the clip it's on, the recording time there and its spot on that clip; the spec (version 3, every clip's edit filled in) |
 | `draft <name>` | writes an editable copy to `projects/.review/<name>.json` (a large background image is replaced by `__image_kept__`) |
-| `apply <name>` | checks the draft (version 3; clips only from recordings already in the project, unique ids, each clip's edit inside its own recording; text and sounds inside the video's length; overlays with words, x and y 0 to 1 and a known preset; `layers` unchanged; no comments added, removed or reworded; same `revision` as on disk). Text, sounds and comments the draft didn't change follow their footage if clips changed. Then it snapshots the file as it was as a version, writes the new one as version 3 with `revision + 1` and status `in_review` (`--keep-status` keeps it) |
+| `apply <name>` | checks the draft (version 3; clips only from recordings already in the project, unique ids, each clip's edit inside its own recording; zoom pans with their own ids, `t` inside the zoom's hold and x, y 0 to 1; text and sounds inside the video's length; overlays with words, x and y 0 to 1 and a known preset; `layers` and `markers` unchanged; no comments added, removed or reworded; same `revision` as on disk). Text, sounds and comments the draft didn't change, and markers, follow their footage if clips changed. Then it snapshots the file as it was as a version, writes the new one as version 3 with `revision + 1` and status `in_review` (`--keep-status` keeps it) |
 | `status <name> <status>` | sets the status (an older file keeps its version) |
 | `search-audio <music\|sound> <words>` | finds free CC0 and CC BY audio on Openverse |
 | `add-audio <music\|sound> <words> <n>` | adds result `n` of that search to the sound library and prints its `library/<file>` id |

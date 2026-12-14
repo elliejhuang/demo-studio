@@ -246,7 +246,7 @@ export function AudioPanel(props: {
       <div className="audio-row">
         <span className="audio-label">Sounds</span>
         <span className="muted small">
-          Press <strong>+ Sound</strong> to put a sound effect at the playhead.
+          Press <strong>Sound</strong> to put a sound effect at the playhead.
         </span>
         {!finding && (
           <button

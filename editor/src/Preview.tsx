@@ -16,21 +16,25 @@ import {
   type LookSettings,
 } from './look'
 import { ProjectTimeline, type ClipTile } from './ProjectTimeline'
-import { clicksIn, clipRect, followFootage, layout, locate, openClip, type Layout } from './sequence.js'
-import { Timeline, type Sel } from './Timeline'
+import { clicksIn, clipRect, followFootage, layout, locate, openClip, recordingTimeAt, type Layout } from './sequence.js'
+import { Timeline, zoomOfSel, type Sel } from './Timeline'
 import { normalizeOverlay, overlayOpacity, type TextOverlay } from './overlay'
 import { TextLayer } from './TextLayer'
-import { migrateProject, type Clip, type ClipFit, type EventsFile, type Layer, type ProjectEdit, type ProjectFile, type ReviewComment, type ReviewStatus, type StudioEvent } from './types'
+import { migrateProject, type Clip, type ClipFit, type EventsFile, type Layer, type Marker, type ProjectEdit, type ProjectFile, type ReviewComment, type ReviewStatus, type StudioEvent } from './types'
 import { Versions } from './Versions'
 import { Slider, Toggle } from './ui'
 import {
   DEFAULT_ZOOM,
+  activeFocus,
   cameraAt,
   cameraTransform,
   newId,
+  resolveZoom,
+  zoomSpan,
   zoomsFromClicks,
   type ClickPoint,
   type EasingName,
+  type Zoom,
   type ZoomSettings,
 } from './zoom'
 
@@ -96,7 +100,7 @@ interface ExportState {
 const COMMENT_IDEAS: { title: string; examples: string[] }[] = [
   {
     title: 'Zoom',
-    examples: ['Zoom in on this button when I click it', 'This zoom is too much, make it gentler', 'Hold the zoom a bit longer here', 'Remove the zoom on this click'],
+    examples: ['Zoom in on this button when I click it', 'This zoom is too much, make it gentler', 'Hold the zoom a bit longer here', 'Pan over to the button on the right', 'Remove the zoom on this click'],
   },
   {
     title: 'Pacing',
@@ -132,12 +136,13 @@ interface ClipState {
   cover: Cover
 }
 
-// Everything that moves together when clips change: text, sounds and comments follow the
-// footage they're on (see followFootage in sequence.js).
+// Everything that moves together when clips change: text, sounds, comments and markers
+// follow the footage they're on (see followFootage in sequence.js).
 interface Doc {
   clips: ClipState[]
   edit: ProjectEdit
   comments: ReviewComment[]
+  markers: Marker[]
 }
 
 interface MediaInfo {
@@ -176,6 +181,19 @@ interface Rect {
   full: boolean
 }
 const contentRect = (screenAspect: number, clipAspect: number, fit: ClipFit): Rect => clipRect(screenAspect, clipAspect, fit)
+
+// A zoom with its point (and its pans' points) moved from the clip's picture onto the frame,
+// which is what the camera moves over.
+const zoomOnFrame = (z: Zoom, r: Rect): Zoom =>
+  r.full
+    ? z
+    : {
+        ...z,
+        x: r.x + z.x * r.w,
+        y: r.y + z.y * r.h,
+        ...(z.pans ? { pans: z.pans.map((q) => ({ ...q, x: r.x + q.x * r.w, y: r.y + q.y * r.h })) } : {}),
+      }
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
 // The first kept moment of a clip.
 function startOf(e: EditState) {
@@ -254,7 +272,7 @@ export function Preview({
     }
   }
   const loadDoc = (f: ProjectFile | null): Doc => {
-    if (!f || !f.clips.length) return { clips: [loadClip({ id: 'c1', media: name })], edit: { overlays: [], sounds: [], music: null }, comments: [] }
+    if (!f || !f.clips.length) return { clips: [loadClip({ id: 'c1', media: name })], edit: { overlays: [], sounds: [], music: null }, comments: [], markers: [] }
     return {
       clips: f.clips.map(loadClip),
       edit: {
@@ -264,6 +282,7 @@ export function Preview({
         music: f.edit.music ?? null,
       },
       comments: f.comments ?? [],
+      markers: (f.markers ?? []).filter((m) => m && typeof m.t === 'number').sort((a, b) => a.t - b.t),
     }
   }
   const [doc, setDocState] = useState<Doc>(() => loadDoc(saved))
@@ -278,8 +297,8 @@ export function Preview({
       const next = f(d.clips)
       if (next === d.clips) return d
       if (sameTiming(d.clips, next)) return { ...d, clips: next }
-      const moved = followFootage(anchor.current, { clips: next, edit: d.edit, comments: d.comments })
-      return { ...d, clips: next, edit: moved.edit, comments: moved.comments }
+      const moved = followFootage(anchor.current, { clips: next, edit: d.edit, comments: d.comments, markers: d.markers })
+      return { ...d, clips: next, edit: moved.edit, comments: moved.comments, markers: moved.markers ?? d.markers }
     })
   const setProject = (f: (p: ProjectEdit) => ProjectEdit) =>
     setDocState((d) => {
@@ -290,6 +309,12 @@ export function Preview({
   const setComments = (f: (cs: ReviewComment[]) => ReviewComment[]) =>
     setDocState((d) => {
       const n = { ...d, comments: f(d.comments) }
+      anchor.current = n
+      return n
+    })
+  const setMarkers = (f: (ms: Marker[]) => Marker[]) =>
+    setDocState((d) => {
+      const n = { ...d, markers: f(d.markers) }
       anchor.current = n
       return n
     })
@@ -547,8 +572,11 @@ export function Preview({
     const edit = c.edit
     const rect = rectOf(c)
     // Zoom targets are spots on the clip; the camera moves over the whole frame.
-    const zooms = rect.full ? edit.zooms : edit.zooms.map((z) => ({ ...z, x: rect.x + z.x * rect.w, y: rect.y + z.y * rect.h }))
-    stage.style.transform = cameraTransform(cameraAt(zooms, r, zoom, edit.trim.end))
+    const zooms = rect.full ? edit.zooms : edit.zooms.map((z) => zoomOnFrame(z, rect))
+    const cam = cameraAt(zooms, r, zoom, edit.trim.end)
+    stage.style.transform = cameraTransform(cam)
+    // The crosshair on the point a drag moves keeps its size whatever the zoom.
+    stage.style.setProperty('--cam-scale', String(cam.scale))
 
     // Text overlays show between their start and end and fade at the edges. The one you
     // are working on shows fully while paused, so you can see what you're changing.
@@ -798,7 +826,7 @@ export function Preview({
   toggleRef.current = toggle
   useEffect(() => {
     // A button you tabbed to still presses with Space. One you clicked with the mouse keeps
-    // focus too, but there Space should play, not press "+ Zoom" again.
+    // focus too, but there Space should play, not press "Zoom" again.
     let clicked: Element | null = null
     const onPointer = (e: PointerEvent) => {
       clicked = (e.target as Element).closest?.('button') ?? null
@@ -933,6 +961,7 @@ export function Preview({
       zoom: s.zoom,
       look: s.look,
       comments: s.doc.comments,
+      ...(s.doc.markers.length ? { markers: s.doc.markers } : {}),
       ...(layers.current ? { layers: layers.current } : {}),
     } satisfies ProjectFile)
   const firstDuration = infoOf(doc.clips[0].media).data.video.duration
@@ -1114,6 +1143,11 @@ export function Preview({
         startCommentingRef.current()
         return
       }
+      if (!typing && !(e.target as HTMLElement).isContentEditable && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'm') {
+        e.preventDefault()
+        addMarkerRef.current()
+        return
+      }
       if (e.key === 'Escape' && !typing) {
         setCommenting(false)
         setDraft(null)
@@ -1187,7 +1221,7 @@ export function Preview({
     engine.current!.preview(cue.sound, cue.volume)
   }
 
-  // + Text: a 2-second label in the middle of the frame at the playhead, ready to type into.
+  // Text (T): a 2-second label in the middle of the frame at the playhead, ready to type into.
   const addText = () => {
     pause()
     const total = live.current.lay.total
@@ -1202,6 +1236,35 @@ export function Preview({
   }
   const addTextRef = useRef(addText)
   addTextRef.current = addText
+
+  // ---- Markers ------------------------------------------------------------------------
+  // M drops a marker at the playhead (project time), like iMovie. One already there is
+  // picked instead of stacking a second on it.
+  const addMarker = () => {
+    const { lay } = live.current
+    const t = Math.round(Math.min(Math.max(nowT(), 0), lay.total) * 1000) / 1000
+    const near = live.current.doc.markers.find((m) => Math.abs(m.t - t) < 0.05)
+    if (near) {
+      setSelected({ kind: 'marker', id: near.id })
+      return
+    }
+    const m: Marker = { id: newId(), t }
+    setMarkers((ms) => [...ms, m].sort((a, b) => a.t - b.t))
+    setSelected({ kind: 'marker', id: m.id })
+  }
+  const addMarkerRef = useRef(addMarker)
+  addMarkerRef.current = addMarker
+  const goToMarker = (id: string) => {
+    const m = live.current.doc.markers.find((x) => x.id === id)
+    if (!m) return
+    pause()
+    seekProject(m.t)
+    // Open the clip it's in below, as scrubbing there would.
+    const { doc, lay } = live.current
+    const at = locate(lay, doc.clips, m.t)
+    if (doc.clips[at.index]) setFocusId(doc.clips[at.index].id)
+    setSelected({ kind: 'marker', id })
+  }
   const patchText = (id: string, patch: Partial<TextOverlay>) =>
     setProject((e) => ({ ...e, overlays: e.overlays.map((o) => (o.id === id ? { ...o, ...patch } : o)) }))
 
@@ -1267,7 +1330,7 @@ export function Preview({
     seekClip(i, next, true)
   }
 
-  // + Add clips, or files dropped on the timeline: each becomes a recording and a new clip
+  // Add clips, or files dropped on the timeline: each becomes a recording and a new clip
   // at the end of the project, in file-name order.
   const [adding, setAdding] = useState<string | null>(null)
   const clipInput = useRef<HTMLInputElement>(null)
@@ -1394,6 +1457,67 @@ export function Preview({
     }
   }
 
+  // ---- Aiming a zoom by dragging the video ---------------------------------------------
+  // With a zoom (or one of its pans) selected and the paused playhead inside it, dragging the
+  // video moves the point the camera looks at there: the zoom's own, or the pan it is on. The
+  // picture follows the pointer, like moving a photo under a magnifier.
+  const [aiming, setAiming] = useState(false)
+  const aim = (() => {
+    if (exportMode || playing || commenting || !selected) return null
+    const c = clips[activeIdx]
+    if (!c) return null
+    const z = zoomOfSel(c.edit.zooms, selected)
+    if (!z) return null
+    const span = zoomSpan(z, zoom)
+    if (clipTime < span.start - 1e-3 || clipTime > span.end + 1e-3) return null
+    const pan = activeFocus(z, zoom, clipTime)
+    const rect = rectOf(c)
+    const half = 0.5 / Math.max(1, resolveZoom(z, zoom).level)
+    const at = pan ?? z
+    // Where the camera really aims (it never looks past the frame's edges), on the frame.
+    const fx = clamp(rect.x + at.x * rect.w, half, 1 - half)
+    const fy = clamp(rect.y + at.y * rect.h, half, 1 - half)
+    return { clip: c, zoom: z, pan, rect, half, fx, fy }
+  })()
+  const dragAim = (e: React.PointerEvent) => {
+    const a = aim
+    const box = zoomRef.current?.parentElement?.getBoundingClientRect()
+    if (!a || !box || e.button !== 0) return
+    e.preventDefault()
+    e.stopPropagation()
+    const level = Math.max(1, resolveZoom(a.zoom, zoom).level)
+    const { rect, half } = a
+    const x0 = e.clientX
+    const y0 = e.clientY
+    let moved = false
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return
+      if (!moved) setAiming(true)
+      moved = true
+      const fx = clamp(a.fx - (ev.clientX - x0) / box.width / level, half, 1 - half)
+      const fy = clamp(a.fy - (ev.clientY - y0) / box.height / level, half, 1 - half)
+      const x = Math.round(clamp((fx - rect.x) / rect.w, 0, 1) * 1000) / 1000
+      const y = Math.round(clamp((fy - rect.y) / rect.h, 0, 1) * 1000) / 1000
+      setClipEdit(a.clip.id, (ed) => ({
+        ...ed,
+        zooms: ed.zooms.map((z) =>
+          z.id !== a.zoom.id ? z : a.pan ? { ...z, pans: (z.pans ?? []).map((q) => (q.id === a.pan!.id ? { ...q, x, y } : q)) } : { ...z, x, y },
+        ),
+      }))
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      setAiming(false)
+      // A click without a drag plays, as a click on the video always does.
+      if (!moved) toggle()
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+  }
+
   const active = clips[activeIdx] ?? clips[0]
   const fillW = 96
 
@@ -1430,6 +1554,15 @@ export function Preview({
             {active.cover.enabled && <BrowserHeader cover={active.cover} />}
             <canvas ref={canvasRef} width={1600} height={900} />
           </div>
+          {aim && (
+            <div
+              className={`aim ${aiming ? 'dragging' : ''}`}
+              onPointerDown={dragAim}
+              title={aim.pan ? 'Drag to choose where this pan goes' : 'Drag to move where the zoom looks'}
+            >
+              <span className="aim-cross" style={{ left: `${aim.fx * 100}%`, top: `${aim.fy * 100}%` }} />
+            </div>
+          )}
           {!exportMode && (
             <div className={`pins ${commenting ? 'placing' : ''}`} onPointerDown={commenting && !draft ? placePin : undefined}>
               {comments
@@ -1552,6 +1685,11 @@ export function Preview({
       clickMarks.push(lay.slots[i].start + outputTime(c.edit, k.t))
     }
   })
+  // Markers in the clip open below, in its recording time.
+  const focusSlot = lay.slots[focusIdx]
+  const focusMarkers = doc.markers
+    .filter((m) => focusSlot && m.t >= focusSlot.start - 1e-6 && (m.t < focusSlot.end || (focusIdx === clips.length - 1 && m.t <= focusSlot.end + 1e-6)))
+    .map((m) => ({ id: m.id, t: recordingTimeAt(focus.edit, m.t - focusSlot.start) }))
   const audioEdit: AudioEdit = { ...focus.edit, ...doc.edit }
   const setAudioEdit = (f: (e: AudioEdit) => AudioEdit) => {
     const next = f({ ...focus.edit, ...doc.edit })
@@ -1670,13 +1808,17 @@ export function Preview({
 
         {mode === 'edit' && (
           <div className="tl-toolbar">
-            <button onClick={addZoom}>+ Zoom</button>
-            <button onClick={addSpeed}>+ Speed</button>
+            <button onClick={addZoom} title="Zoom in at the playhead">
+              Zoom
+            </button>
+            <button onClick={addSpeed} title="Speed up or slow down a stretch at the playhead">
+              Speed
+            </button>
             <button onClick={addSound} title="Put a sound effect at the playhead">
-              + Sound
+              Sound
             </button>
             <button onClick={addText} title="Put text on the video at the playhead (T)">
-              + Text <kbd>T</kbd>
+              Text <kbd>T</kbd>
             </button>
             <button onClick={cutAtPlayhead} title="Cut the clip at the playhead (⌘B)">
               Cut <kbd>⌘B</kbd>
@@ -1689,7 +1831,7 @@ export function Preview({
               {commenting ? 'Click the video…' : 'Comment'} <kbd>C</kbd>
             </button>
             <button disabled={!!adding} onClick={() => clipInput.current?.click()} title="Add videos or images to the end of the project (up to 50 at once). You can also drop files on the timeline.">
-              {adding ?? '+ Add clips'}
+              {adding ?? 'Add clips'}
             </button>
             <input
               ref={clipInput}
@@ -1729,7 +1871,7 @@ export function Preview({
               return true
             }}
           />
-          <button className="btn" disabled={!canUndo} onClick={undo} title="Undo the last change (⌘Z)">
+          <button className="btn primary" disabled={!canUndo} onClick={undo} title="Undo the last change (⌘Z)">
             Undo
           </button>
           <button
@@ -1754,7 +1896,13 @@ export function Preview({
             project={doc.edit}
             setProject={setProject}
             clickMarks={clickMarks}
-            markers={openComments.map((c) => c.t)}
+            commentMarks={openComments.map((c) => c.t)}
+            markers={doc.markers}
+            onMarker={goToMarker}
+            onDeleteMarker={(id) => {
+              setMarkers((ms) => ms.filter((m) => m.id !== id))
+              setSelected(null)
+            }}
             selected={selected}
             setSelected={setSelected}
             onSeek={seekProject}
@@ -1815,6 +1963,8 @@ export function Preview({
             hoverSave={hoverSave}
             hoverRestore={hoverRestore}
             hoverCommit={hoverCommit}
+            markers={focusMarkers}
+            onMarker={goToMarker}
           />
 
           <section className="panel comments">
@@ -1824,7 +1974,9 @@ export function Preview({
                 {openComments.length > 0 && <span className="count">{openComments.length} open</span>}
               </h3>
               <div className="row-actions">
-                <button onClick={startCommenting}>+ Comment</button>
+                <button className="kbd-btn" onClick={startCommenting} title="Pause and click a spot in the video to leave a comment (C)">
+                  Comment <kbd>C</kbd>
+                </button>
                 {openComments.length > 0 && status !== 'changes_requested' && (
                   <button className="primary" onClick={sendToAgent} title="Sets the status to Changes requested so the review agent applies your open comments">
                     Send {openComments.length} to the agent
@@ -1870,7 +2022,12 @@ export function Preview({
               </ol>
             )}
             <details className="ideas">
-              <summary>What can I ask for?</summary>
+              <summary>
+                What can I ask for?
+                <svg className="caret" viewBox="0 0 12 12" aria-hidden>
+                  <path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </summary>
               <div className="ideas-grid">
                 {COMMENT_IDEAS.map((g) => (
                   <div key={g.title}>

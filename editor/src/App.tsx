@@ -246,7 +246,6 @@ function Studio() {
               ) : (
                 confirming === n ? (
                   <div className="confirm-row" onKeyDown={(e) => e.key === 'Escape' && setConfirming(null)}>
-                    <span>{clips > 1 ? 'Move to Trash? Clips other projects use stay.' : 'Move to Trash?'}</span>
                     <button className="danger" autoFocus onClick={() => void remove(n)}>
                       Delete
                     </button>

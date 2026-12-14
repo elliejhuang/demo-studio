@@ -1,6 +1,6 @@
 // Types for sequence.js (kept in plain JavaScript so scripts/review.mjs can use it too).
 import type { EditState, Section } from './edit'
-import type { ProjectFile, ReviewComment } from './types'
+import type { Marker, ProjectFile, ReviewComment } from './types'
 import type { ProjectEdit } from './types'
 import type { ClickPoint, Zoom } from './zoom'
 import type { ClickSound, VideoSound } from './edit'
@@ -51,9 +51,10 @@ interface Doc {
   clips: { id: string; edit: Timing }[]
   edit: ProjectEdit
   comments: ReviewComment[]
+  markers?: Marker[]
 }
 export function followFootage(
   from: Doc,
   to: Doc,
   opts?: { keep?: (kind: 'overlay' | 'sound', item: { id: string }) => boolean },
-): { edit: ProjectEdit; comments: ReviewComment[] }
+): { edit: ProjectEdit; comments: ReviewComment[]; markers?: Marker[] }

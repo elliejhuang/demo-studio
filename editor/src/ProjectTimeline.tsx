@@ -41,7 +41,10 @@ interface Props {
   project: ProjectEdit
   setProject: (f: (p: ProjectEdit) => ProjectEdit) => void
   clickMarks: number[] // project times of click sounds
-  markers: number[] // open comments
+  commentMarks: number[] // open comments
+  markers: { id: string; t: number }[] // dropped with M
+  onMarker: (id: string) => void
+  onDeleteMarker: (id: string) => void
   selected: Sel | null
   setSelected: (s: Sel | null) => void
   onSeek: (T: number) => void
@@ -84,7 +87,11 @@ export function ProjectTimeline(p: Props) {
 
   // While a clip's edge is dragged the scale holds still, so the edge stays under the pointer.
   const [frozen, setFrozen] = useState<number | null>(null)
-  const len = Math.max(total, frozen ?? 0, 0.01)
+  // The scale never shrinks while the project is open: trimming, cutting or removing clips
+  // leaves empty room at the end instead of stretching what's left. It refits on the next open.
+  const widest = useRef(total)
+  widest.current = Math.max(widest.current, total)
+  const len = Math.max(total, frozen ?? 0, widest.current, 0.01)
   const lp = (t: number) => `${(clamp(t, 0, len) / len) * 100}%`
   const lw = (a: number, b: number) => `${((clamp(b, 0, len) - clamp(a, 0, len)) / len) * 100}%`
   const timeAt = (clientX: number) => {
@@ -305,6 +312,9 @@ export function ProjectTimeline(p: Props) {
       if (sel.kind === 'clip') {
         e.preventDefault()
         cur.onDeleteClip(sel.id)
+      } else if (sel.kind === 'marker') {
+        e.preventDefault()
+        cur.onDeleteMarker(sel.id)
       } else if (sel.kind === 'text' || sel.kind === 'sound' || sel.kind === 'music') {
         e.preventDefault()
         cur.setProject((x) => ({
@@ -324,7 +334,7 @@ export function ProjectTimeline(p: Props) {
   useEffect(() => {
     if (!selected) return
     const onDown = (e: PointerEvent) => {
-      if (!(e.target as Element).closest('.timeline, .ov')) setSelected(null)
+      if (!(e.target as Element).closest('.timeline, .ov, .aim')) setSelected(null)
     }
     document.addEventListener('pointerdown', onDown)
     return () => document.removeEventListener('pointerdown', onDown)
@@ -367,10 +377,25 @@ export function ProjectTimeline(p: Props) {
     >
       <div className={`tl ${dragging ? 'dragging' : ''}`} ref={ref} onPointerMove={onHover} onPointerLeave={endHover} onPointerDownCapture={commitHover}>
         <div className="tl-ruler" onPointerDown={scrub}>
-          {p.markers
+          {p.commentMarks
             .filter((m) => m >= 0 && m <= len)
             .map((m, i) => (
               <span key={`m${i}`} className="tl-comment" style={{ left: lp(m) }} title="Comment" />
+            ))}
+          {p.markers
+            .filter((m) => m.t >= 0 && m.t <= len)
+            .map((m) => (
+              <button
+                key={m.id}
+                className={`tl-marker ${selected?.kind === 'marker' && selected.id === m.id ? 'on' : ''}`}
+                style={{ left: lp(m.t) }}
+                title={`Marker at ${fmt(m.t)}. Click to go there, Delete to remove it.`}
+                aria-label={`Marker at ${fmt(m.t)}`}
+                onPointerDown={(e) => {
+                  e.stopPropagation()
+                  p.onMarker(m.id)
+                }}
+              />
             ))}
           {labels
             .filter((t) => (t / len) * w < w - 28)

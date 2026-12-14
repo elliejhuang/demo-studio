@@ -66,7 +66,7 @@ Your recordings, edits, exports and audio stay in the folders marked "not in git
 
 In the **Edit** tab:
 
-- **+ Sound** puts a sound effect at the playhead: click, pop, whoosh or ding, or one of your own. Drag it along the **Sound** lane; click it to change the sound or volume.
+- **Sound** puts a sound effect at the playhead: click, pop, whoosh or ding, or one of your own. Drag it along the **Sound** lane; click it to change the sound or volume.
 - **Audio panel → Clicks** plays a sound on every click of the recording.
 - **Audio panel → Music** puts one track under the whole video. Click its bar on the Sound lane for volume, fades and where the track starts.
 - **Find music / Find sound effects** searches free Creative Commons audio ([Openverse](https://openverse.org): Freesound, Jamendo and others), limited to CC0 and CC BY. You can also drop your own audio files on the panel.
@@ -77,7 +77,7 @@ Music and sounds you add are kept in `audio/` (not in git) and are mixed into th
 
 You can edit any video file, not just recordings from the recorder. Press **+ Import video or image** in the sidebar, or drop files on it (mp4, mov, m4v, webm, mkv or avi). The editor copies the video into `recordings/`, converting it to H.264 first if it needs to (phone HEVC, rotated video, webm).
 
-Imported videos have no cursor or click data, so there are no auto zooms, click ripples or click sounds. Trim, cuts, speed, zooms you add with **+ Zoom**, text, music, sound effects, styling and export all work. If the video has sound, the Audio panel gets a **Video** row to mute it or turn it down, and the export keeps it in step with your cuts and speed changes.
+Imported videos have no cursor or click data, so there are no auto zooms, click ripples or click sounds. Trim, cuts, speed, zooms you add with **Zoom**, text, music, sound effects, styling and export all work. If the video has sound, the Audio panel gets a **Video** row to mute it or turn it down, and the export keeps it in step with your cuts and speed changes.
 
 Images (png, jpg, heic, webp, tiff or bmp) become a 10-second still clip, up to 3840 px on the long side. Add zooms to pan around a screenshot, trim it shorter, or slow it down with a speed section to hold it longer.
 
@@ -86,18 +86,26 @@ Images (png, jpg, heic, webp, tiff or bmp) become a 10-second still clip, up to 
 A project can be a sequence of up to 50 clips (recordings, imported videos and images), played one after another.
 
 - **Make one:** pick several files at once with **+ Import video or image** (or drop them on the sidebar). They become one project, with a clip per file in file-name order ("Step 2" before "Step 10"). One file still makes a project of its own.
-- **Add to one:** **+ Add clips** in the Edit tab, or drop files on the timeline, adds them to the end.
+- **Add to one:** **Add clips** in the Edit tab, or drop files on the timeline, adds them to the end.
 - **The project timeline** shows the clips in order, then the Text and Sound lanes, all along the finished video. Drag a clip to move it (the others make room and the viewer shows it); click one and press Delete, or **Remove clip**, to take it out (⌘Z brings it back). Drag the purple bars on the selected clip's edges to trim it.
-- **Editing a clip:** click it, and its own timeline opens below with the usual filmstrip, cuts, zoom and speed lanes, in that clip's time. **+ Zoom**, **+ Speed** and **Cut** act on the clip under the playhead.
+- **Editing a clip:** click it, and its own timeline opens below with the usual filmstrip, cuts, zoom and speed lanes, in that clip's time. **Zoom**, **Speed** and **Cut** act on the clip under the playhead.
 - **Text, sound effects, music and comments** belong to the project, so a label or a sound can run across a join. When you trim, cut, speed up or reorder clips, they stay on the footage they were on.
 - **Mixed shapes:** the frame takes the first clip's shape (the Style tab's shape still sets the outer frame). A clip of another shape gets a blurred copy of itself behind it; its **Fit** buttons switch to black bars or crop.
 - **Export** renders the whole sequence, with each clip's own sound in its place.
 
 The sidebar lists projects; a file brought in as a clip doesn't show up on its own. Deleting a project moves it to the Trash with the clips no other project uses. Projects saved before multi-clip support open as one-clip projects and look and export exactly as they did; the first save keeps the old file as a version.
 
+## Zooms, pans and markers
+
+- **Zoom** adds a zoom at the playhead; recordings with clicks get one at every click. Click a zoom on the Zoom lane to select it (the playhead stays where you clicked) and open its pop-up; double-click to open it on a closer timeline.
+- **Aim a zoom by dragging the video.** With a zoom selected and the playhead inside it, the video shows a hand and a small crosshair: drag the picture to move where the zoom looks, the way you'd slide a photo under a magnifier.
+- **Pans.** With the playhead in a zoom's hold, press **Pan** in its pop-up (or **P**) to add a pan there, then drag the video to choose where it goes. The camera stays at the zoom's level and glides over to the new spot, arriving at the pan's mark, then holds there. Pans show as small diamonds on the zoom; drag one to change when it arrives, click it to pick it (its pop-up sets how long the glide takes), Delete removes it.
+- **Markers.** Press **M** to drop a marker at the playhead, like iMovie. Markers sit on the ruler as small flags; click one to jump there, Delete removes it, ⌘Z brings it back. They stay on the footage they were on when clips change.
+- **The timeline's scale** is set when a clip opens: what's kept fills the width. Trimming, cutting or deleting pieces leaves the space they took empty instead of stretching what's left, until the next time you open the clip. + / − / 0 (or ⌘-scroll) still zoom the timeline.
+
 ## Text
 
-In the **Edit** tab, **+ Text** (or **T**) puts a label in the middle of the video at the playhead, ready to type into. Press Enter to keep it.
+In the **Edit** tab, **Text** (or **T**) puts a label in the middle of the video at the playhead, ready to type into. Press Enter to keep it.
 
 - Drag the text on the video to move it. Double-click it to change the words there.
 - Drag its block along the **Text** lane to move it in time (across clips too), or drag the block's edges to choose when it shows and goes.

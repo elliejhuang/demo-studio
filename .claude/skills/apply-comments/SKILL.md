@@ -36,7 +36,9 @@ When you change a clip's timing (trim, cut, speed, order, removal), text, sounds
 
 The rest, by field (`clips[n].edit.…` is per clip; `edit.…` is the project's):
 
-- `clips[n].edit.zooms[]`: `{ id, t, x, y, level?, easeIn?, hold?, easeOut? }`. `t` is when the zoom is fully in; it starts `easeIn` seconds earlier, holds for `hold`, then zooms out over `easeOut`. `x`, `y` is the point it zooms toward. Missing fields use the `zoom` defaults (`level`, `easeIn`, `hold`, `easeOut`, `easing`, `enabled`). New ids: any unique short string, like `z-` plus a few random letters.
+- `clips[n].edit.zooms[]`: `{ id, t, x, y, level?, easeIn?, hold?, easeOut?, pans? }`. `t` is when the zoom is fully in; it starts `easeIn` seconds earlier, holds for `hold`, then zooms out over `easeOut`. `x`, `y` is the point it zooms toward. Missing fields use the `zoom` defaults (`level`, `easeIn`, `hold`, `easeOut`, `easing`, `enabled`). New ids: any unique short string, like `z-` plus a few random letters.
+- `clips[n].edit.zooms[].pans[]`: `{ id, t, x, y, glide? }`, a pan during that zoom's hold: at the same zoom level the camera glides from where it was looking to `x`, `y` (on the clip's picture), arriving at `t`, and stays there until the next pan or the zoom out. `t` must be inside the hold (from the zoom's `t` to `t + hold`, recording time); make the hold longer if it needs room. `glide` is how many seconds the glide takes (left out: the zoom's `easeIn`, at least 0.3). Keep pans in time order, with their own ids.
+- `markers[]`: the editor's own bookmarks. Leave them exactly as they are (they move with their footage by themselves).
 - `clips[n].edit.trim`: `{ start, end }`, the part of the recording that's kept.
 - `clips[n].edit.cuts[]`: `{ id, start, end }`, footage removed from the middle. `clips[n].edit.splits[]` are the piece boundaries that clip's timeline shows; when you add a cut, add its `start` and `end` to `splits` too (keep the list sorted).
 - `clips[n].edit.speeds[]`: `{ id, start, end, rate }`, where `rate` 2 is twice as fast and 0.5 half speed.
@@ -55,6 +57,7 @@ The rest, by field (`clips[n].edit.…` is per clip; `edit.…` is the project's
 - **"Zoom in here" / "zoom on this"**: in the comment's clip, add a zoom at its `recordingTime` and `spotOnClip`, or move that clip's nearest zoom there.
 - **"More / less zoom"**: change that zoom's `level` (defaults are around 1.8; 1.2 is subtle, 2.5 is tight).
 - **"Hold longer" / "zoom out sooner"**: change `hold`; "zoom in slower" is a bigger `easeIn`.
+- **"Pan to the right" / "pan over to this button" / "then show the menu on the left"**: add a pan to the zoom that covers the comment's `recordingTime` (in its clip): `t` at the `recordingTime` (or a little after the zoom's `t`, inside its hold), `x`, `y` at the comment's `spotOnClip`, or for a direction, the zoom's current point moved about 0.2 that way (kept between 0 and 1). If no zoom covers that moment, add one there first. Lengthen the hold if the pan needs more time to be seen; a pan that should be slow gets a bigger `glide`.
 - **"No zoom here"**: remove the zoom in the comment's clip that covers its `recordingTime`.
 - **"Cut this" / "remove this pause"**: a cut in the comment's clip around its `recordingTime`. Use the clicks and cursor timing to find a sensible start and end, and keep cuts short unless the comment says otherwise. At the very start or end, move `trim` instead.
 - **"Too slow" / "speed this up"**: a speed section at `rate` 2 in the comment's clip around its `recordingTime`, ending before the next click so the click itself plays at normal speed.
