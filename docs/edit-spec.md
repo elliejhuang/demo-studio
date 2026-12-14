@@ -12,7 +12,8 @@ Every recording's edit lives in one JSON file, `projects/<recording>.json` (giti
   "updatedAt": "2026-12-13T…", // stamped by the server
   "edit":  { "trim", "splits", "cuts", "speeds", "zooms",   // recording time, seconds
              "sounds", "music", "clickSound",                 // audio, see below
-             "overlays" },                                    // text on the video, see below
+             "overlays",                                      // text on the video, see below
+             "videoSound" },                                  // the recording's own sound, see Imported videos
   "zoom":  { … },             // auto-zoom defaults
   "look":  { … },             // background, padding, corners, shadow, aspect ratio
   "cover": { … },             // fake browser header
@@ -68,6 +69,16 @@ Only `id`, `start`, `end`, `text`, `x` and `y` are required; anything else left 
 - **Where it sits.** `y` is the middle of the text. `x` is its left edge, middle or right edge, by `align`, so left-aligned text grows to the right of `x`. Because `x`, `y` and `size` are measured against the recording area, an overlay stays in the same place on the recording when you change the shape, padding or export size.
 - **Zoom.** Overlays are pinned to the frame: a zoom moves and enlarges the recording under the text, but the text keeps its place and size. The preview and the export draw them the same way.
 - **When it shows.** Like everything in `edit`, `start` and `end` are recording time. Text inside trimmed or cut footage doesn't show, and in a speed section it's on screen for less (or more) finished time. Fades are measured in finished-video seconds, so a fade inside a 2× section isn't rushed.
+
+## Imported videos
+
+`POST /api/recordings/import?name=<file name>` takes a video file as the raw request body (mp4, mov, m4v, webm, mkv or avi) and makes it a recording: `recordings/<name>/recording.mp4` plus an `events.json` with `source.kind` `import`, an empty `events` list and `video.hasAudio` saying whether it has sound. H.264 4:2:0 mp4/mov files are copied as they are; anything else, and rotated phone video, is converted to H.264. Sound becomes AAC. It replies `{ name }`, choosing a free name from the file name.
+
+The same route takes images (png, jpg, jpeg, heic, heif, webp, tif, tiff, bmp). Each becomes a 10-second, 30 fps still clip, scaled to fit 3840 px; `source.kind` is `image`. HEIC is converted with macOS `sips` first.
+
+With no cursor or clicks, an imported video gets no auto zooms, cursor, click ripples or click sounds. Everything else works.
+
+- `edit.videoSound`: `{ on, volume }`, volume 0 to 1 (default on, 1). The video's own sound. The preview plays it from the video element; the export cuts, speeds up or slows down the same stretches the picture plays (`atempo`) and mixes it under music and sounds.
 
 ## Versions
 

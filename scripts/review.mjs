@@ -164,6 +164,10 @@ function problems(spec, current, duration) {
     if (typeof c?.on !== 'boolean' || !soundOk(c.sound) || !inRange(c.volume, 0, 2))
       out.push('edit.clickSound must be {on: true/false, sound: one listed by show, volume 0 to 2}')
   }
+  if (e.videoSound !== undefined) {
+    const v = e.videoSound
+    if (typeof v?.on !== 'boolean' || !inRange(v.volume, 0, 1)) out.push('edit.videoSound must be {on: true/false, volume 0 to 1}')
+  }
   if (e.overlays !== undefined) {
     if (!Array.isArray(e.overlays)) out.push('edit.overlays must be a list')
     else {
@@ -219,7 +223,7 @@ if (cmd === 'list') {
     JSON.stringify(
       {
         name,
-        recording: { duration: rec.video.duration, width: rec.video.width, height: rec.video.height, fps: rec.video.fps, app: rec.source?.app, title: rec.source?.title },
+        recording: { duration: rec.video.duration, width: rec.video.width, height: rec.video.height, fps: rec.video.fps, app: rec.source?.app, title: rec.source?.title, imported: rec.source?.kind === 'import', hasSound: !!rec.video.hasAudio },
         clicks,
         sounds: availableSounds(),
         textOverlays: (spec.edit?.overlays ?? []).map((o) => ({

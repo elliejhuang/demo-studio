@@ -6,7 +6,9 @@ export type StudioEvent =
 
 export interface EventsFile {
   version: number
-  video: { file: string; width: number; height: number; fps: number; duration: number }
+  // hasAudio: the video file carries its own sound (set for imported videos).
+  video: { file: string; width: number; height: number; fps: number; duration: number; hasAudio?: boolean }
+  // kind is 'window' or 'display' for the recorder, 'import' for a video file brought in.
   source: { kind: string; app?: string; title?: string }
   stats: { clicks: number; cursorSamples: number; clickSource: string; droppedFrames: number }
   events: StudioEvent[]
