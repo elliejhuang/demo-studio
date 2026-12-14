@@ -101,6 +101,7 @@ header {
 }
 .screen {
   position: absolute;
+  container-type: inline-size;
   overflow: hidden;
   background: #000;
 }
@@ -388,12 +389,12 @@ header {
   height: var(--strip-h);
   border-radius: 10px;
   overflow: hidden;
-  background: #cfcfd6;
+  background: transparent;
   cursor: pointer;
 }
 .tl-strip img {
-  flex: 1 1 0;
-  min-width: 0;
+  position: absolute;
+  top: 0;
   height: 100%;
   object-fit: cover;
   display: block;
@@ -454,11 +455,12 @@ header {
   color: #666;
 }
 .tl-block.zoom.on {
-  background: rgba(91, 91, 240, 0.5);
-  color: #fff;
+  background: rgba(91, 91, 240, 0.3);
+  box-shadow: 0 0 0 2px #5b5bf0;
 }
 .tl-block.speed.on {
-  background: rgba(240, 160, 40, 0.6);
+  background: rgba(240, 160, 40, 0.45);
+  box-shadow: 0 0 0 2px #e08a00;
   color: #5c3700;
 }
 .tl-block.cut.on {
@@ -492,6 +494,7 @@ header {
   position: absolute;
   top: var(--strip-top);
   height: var(--strip-h);
+  box-sizing: border-box;
   border: 3px solid #5b5bf0;
   border-radius: 10px;
   pointer-events: none;
@@ -551,6 +554,8 @@ header {
 }
 
 .chrome {
+  /* Sized from the screen width, like a real window: 1.136cqw = 1% of the old stage width at 6% padding. */
+  --u: 1.136cqw;
   position: absolute;
   top: 0;
   left: 0;
@@ -581,19 +586,19 @@ header {
   flex: 0 0 44%;
   display: flex;
   align-items: flex-end;
-  gap: 1.2cqw;
-  padding: 0 1.4cqw;
+  gap: calc(1.2 * var(--u));
+  padding: 0 calc(1.4 * var(--u));
   background: var(--strip);
 }
 .chrome .dots {
   align-self: center;
   display: flex;
-  gap: 0.7cqw;
-  margin-right: 0.8cqw;
+  gap: calc(0.7 * var(--u));
+  margin-right: calc(0.8 * var(--u));
 }
 .chrome .dots i {
-  width: 1.1cqw;
-  height: 1.1cqw;
+  width: calc(1.1 * var(--u));
+  height: calc(1.1 * var(--u));
   border-radius: 50%;
   background: #ff5f57;
 }
@@ -606,20 +611,20 @@ header {
 .chrome .tab {
   display: flex;
   align-items: center;
-  gap: 0.8cqw;
-  width: 18cqw;
+  gap: calc(0.8 * var(--u));
+  width: calc(18 * var(--u));
   max-width: 34%;
   height: 84%;
-  padding: 0 1.1cqw;
-  border-radius: 1cqw 1cqw 0 0;
+  padding: 0 calc(1.1 * var(--u));
+  border-radius: calc(1 * var(--u)) calc(1 * var(--u)) 0 0;
   background: var(--bar);
   color: var(--ink);
-  font-size: 1.2cqw;
+  font-size: calc(1.2 * var(--u));
 }
 .chrome .fav {
   flex: none;
-  width: 1.3cqw;
-  height: 1.3cqw;
+  width: calc(1.3 * var(--u));
+  height: calc(1.3 * var(--u));
   border-radius: 50%;
   background: #5b5bf0;
 }
@@ -632,28 +637,28 @@ header {
 }
 .chrome .x {
   color: var(--sub);
-  font-size: 1.5cqw;
+  font-size: calc(1.5 * var(--u));
   line-height: 1;
 }
 .chrome .plus {
   align-self: center;
   color: var(--sub);
-  font-size: 1.9cqw;
+  font-size: calc(1.9 * var(--u));
   line-height: 1;
 }
 .chrome-bar {
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 1.3cqw;
-  padding: 0 1.4cqw;
+  gap: calc(1.3 * var(--u));
+  padding: 0 calc(1.4 * var(--u));
   background: var(--bar);
   color: var(--sub);
 }
 .chrome-bar svg {
   flex: none;
-  width: 1.7cqw;
-  height: 1.7cqw;
+  width: calc(1.7 * var(--u));
+  height: calc(1.7 * var(--u));
 }
 .chrome-bar svg.dim {
   opacity: 0.4;
@@ -664,16 +669,16 @@ header {
   height: 72%;
   display: flex;
   align-items: center;
-  gap: 0.9cqw;
-  padding: 0 1.5cqw;
+  gap: calc(0.9 * var(--u));
+  padding: 0 calc(1.5 * var(--u));
   border-radius: 999px;
   background: var(--omni);
   color: var(--ink);
-  font-size: 1.25cqw;
+  font-size: calc(1.25 * var(--u));
 }
 .chrome .omni svg {
-  width: 1.3cqw;
-  height: 1.3cqw;
+  width: calc(1.3 * var(--u));
+  height: calc(1.3 * var(--u));
   color: var(--sub);
 }
 .chrome .omni-text {
@@ -683,8 +688,8 @@ header {
 }
 .chrome .avatar {
   flex: none;
-  width: 2cqw;
-  height: 2cqw;
+  width: calc(2 * var(--u));
+  height: calc(2 * var(--u));
   border-radius: 50%;
   background: #8ab4f8;
 }
@@ -724,7 +729,7 @@ header {
 
 .chrome .tab {
   position: relative;
-  --flare: 1cqw;
+  --flare: calc(1 * var(--u));
 }
 .chrome .tab::before,
 .chrome .tab::after {
@@ -770,6 +775,7 @@ header {
 }
 .tl-block.zoom.focused {
   background: transparent;
+  box-shadow: 0 0 0 2px #5b5bf0;
   color: inherit;
   cursor: pointer;
 }
@@ -823,10 +829,22 @@ header {
   animation: fade-in 0.3s;
 }
 .tl-h.outer {
-  width: 8px;
-  margin-left: -4px;
-  background: #5b5bf0;
+  width: 14px;
+  margin-left: -7px;
+  background: transparent;
   box-shadow: none;
+}
+.tl-h.outer::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 20px;
+  margin: -10px 0 0 -2px;
+  border-radius: 2px;
+  background: #5b5bf0;
+  box-shadow: 0 0 0 1.5px #fff;
 }
 .tl-h::after {
   content: '';
@@ -874,31 +892,6 @@ header {
 .tl-playhead.short {
   bottom: auto;
   height: calc(var(--strip-top) + var(--strip-h));
-}
-.tl-x {
-  position: absolute;
-  top: 50%;
-  right: 6px;
-  z-index: 4;
-  width: 18px;
-  height: 18px;
-  margin-top: -9px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: rgba(26, 26, 31, 0.78);
-  color: #fff;
-  font: inherit;
-  font-size: 13px;
-  line-height: 18px;
-  cursor: pointer;
-}
-/* In the open zoom the outer divider sits on the right edge, so sit well inside it. */
-.tl-block.focused .tl-x {
-  right: 16px;
-}
-.tl-x:hover {
-  background: #e5484d;
 }
 .tl-pop {
   position: absolute;
@@ -1035,7 +1028,7 @@ kbd {
   top: var(--strip-top);
   height: var(--strip-h);
   border: 3px solid #f5c518;
-  border-radius: 6px;
+  border-radius: 10px;
   box-sizing: border-box;
   pointer-events: none;
 }
@@ -1120,4 +1113,358 @@ kbd {
 }
 .export-bar .bad {
   color: #c0292d;
+}
+
+.save-status button {
+  font: inherit;
+  font-size: 13px;
+  padding: 7px 14px;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+}
+.save-status button:hover:not(:disabled) {
+  background: #f4f4f6;
+}
+.save-status .save-btn.dirty,
+.save-status .save-btn.error {
+  border-color: #5b5bf0;
+  background: #5b5bf0;
+  color: #fff;
+  font-weight: 600;
+}
+.save-status .save-btn.dirty:hover,
+.save-status .save-btn.error:hover {
+  background: #4a4adf;
+}
+.save-status .save-btn.error {
+  border-color: #b00020;
+  background: #b00020;
+}
+.save-status .save-btn:disabled {
+  color: #8a8a94;
+  background: transparent;
+  border-color: #d4d4d9;
+  cursor: default;
+}
+aside li .rename {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 1;
+  color: #888;
+  opacity: 0;
+}
+aside li:hover .rename,
+aside li .rename:focus-visible {
+  opacity: 1;
+}
+aside li .rename:hover {
+  background: #cfcfd6;
+  color: #333;
+}
+aside li .name-input {
+  flex: 1;
+  min-width: 0;
+  margin: 3px 4px;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 13px;
+  border: 1px solid #5b5bf0;
+  border-radius: 6px;
+  background: #fff;
+  outline: none;
+}
+.side-error {
+  margin: 6px 4px 0;
+  font-size: 12px;
+  color: #b00020;
+}
+
+.tabs.ratios button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.ratio-icon {
+  display: inline-block;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+  opacity: 0.75;
+}
+.ratio-icon.r-auto {
+  width: 12px;
+  height: 10px;
+  border-style: dashed;
+}
+.ratio-icon.r-16x9 {
+  width: 14px;
+  height: 8px;
+}
+.ratio-icon.r-1x1 {
+  width: 11px;
+  height: 11px;
+}
+.ratio-icon.r-4x5 {
+  width: 10px;
+  height: 12px;
+}
+.ratio-icon.r-9x16 {
+  width: 8px;
+  height: 14px;
+}
+
+.tl-block .edge.grip {
+  z-index: 3;
+  width: 12px;
+}
+.tl-block .edge.grip.l {
+  left: -2px;
+}
+.tl-block .edge.grip.r {
+  right: -2px;
+}
+.tl-block .edge.grip::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 16px;
+  margin: -8px 0 0 -2px;
+  border-radius: 2px;
+  background: #5b5bf0;
+  box-shadow: 0 0 0 1.5px #fff;
+}
+.tl-lane.dim .tl-block {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.tl-ph-grip {
+  position: absolute;
+  top: 0;
+  height: var(--strip-top);
+  width: 22px;
+  margin-left: -11px;
+  z-index: 6;
+  cursor: ew-resize;
+}
+.scrub {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.scrub::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, #5b5bf0 var(--pos), #d2d2d8 var(--pos));
+}
+.scrub::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: #e5484d;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+
+/* One compact row: play, Edit/Style, the edit tools, then export. */
+.controls {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.controls .icon-btn {
+  width: 36px;
+  height: 36px;
+}
+.controls .icon-btn svg {
+  width: 17px;
+  height: 17px;
+}
+.controls .tabs {
+  margin-bottom: 0;
+}
+.controls .tabs button,
+.controls .tl-toolbar button {
+  width: auto;
+}
+.controls .tl-toolbar {
+  flex-wrap: nowrap;
+}
+.controls .tl-toolbar button {
+  padding: 5px 10px;
+  font-size: 13px;
+}
+.preview {
+  gap: 8px;
+}
+
+.tl-seam {
+  position: absolute;
+  top: calc(var(--strip-top) + var(--strip-h) - 22px);
+  z-index: 5;
+  width: 20px;
+  height: 20px;
+  margin-left: -10px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  color: #444;
+  font-size: 13px;
+  line-height: 20px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.tl-seam:hover {
+  background: #5b5bf0;
+  color: #fff;
+}
+
+.tl-seamline {
+  position: absolute;
+  top: var(--strip-top);
+  height: var(--strip-h);
+  z-index: 4;
+  width: 14px;
+  margin-left: -7px;
+  cursor: col-resize;
+}
+.tl-seamline::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 3px;
+  margin-left: -1.5px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3);
+}
+.tl-seamline:hover::before {
+  background: #f5c518;
+}
+
+.tl-pgrip {
+  position: absolute;
+  top: var(--strip-top);
+  height: var(--strip-h);
+  z-index: 4;
+  width: 16px;
+  margin-left: -8px;
+  cursor: ew-resize;
+}
+.tl-pgrip::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 5px;
+  height: 26px;
+  margin: -13px 0 0 -2.5px;
+  border-radius: 3px;
+  background: #f5c518;
+  box-shadow: 0 0 0 1.5px #fff;
+}
+
+/* Top bar: export and save controls together on the right. */
+.top-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.top-actions .save-status {
+  margin-left: 0;
+}
+.top-actions .export-bar {
+  margin-left: 0;
+}
+
+/* + Zoom, + Speed and Cut share the segmented look of the Edit / Style toggle. */
+.controls .tl-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: #e8e8ea;
+}
+.controls .tl-toolbar button {
+  border: 0;
+  border-radius: 7px;
+  padding: 5px 12px;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.controls .tl-toolbar button:hover {
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+.tl-zoomctl {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 8;
+  display: flex;
+  gap: 2px;
+  height: 20px;
+}
+.tl-zoomctl button {
+  min-width: 22px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: #e8e8ea;
+  color: #444;
+  font: inherit;
+  font-size: 12px;
+  line-height: 20px;
+  cursor: pointer;
+}
+.tl-zoomctl button:hover:not(:disabled) {
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+.tl-zoomctl button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.pop-parts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.pop-parts button {
+  border: 1px solid #d4d4da;
+  border-radius: 999px;
+  padding: 3px 11px;
+  background: #fff;
+  color: #777;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pop-parts button.on {
+  border-color: #5b5bf0;
+  background: rgba(91, 91, 240, 0.12);
+  color: #3a3ab8;
+  font-weight: 600;
+}
+.pop-parts button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }

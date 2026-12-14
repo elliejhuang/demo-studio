@@ -30,6 +30,9 @@ function Studio() {
   const [saved, setSaved] = useState<ProjectFile | null | undefined>(undefined)
   const [resetCount, setResetCount] = useState(0)
   const [error, setError] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [draft, setDraft] = useState('')
+  const [renameError, setRenameError] = useState<string | null>(null)
 
   useEffect(() => {
     fetch('/api/recordings')
@@ -55,6 +58,30 @@ function Studio() {
       setSelected(rest[0] ?? null)
       if (!rest.length) setData(null)
     }
+  }
+
+  const rename = async (from: string, raw: string) => {
+    const to = raw.trim()
+    if (!to || to === from) {
+      setRenaming(null)
+      setRenameError(null)
+      return
+    }
+    // Pending edits go to disk under the old name first, so they move with the folder.
+    if (from === selected) await window.__studioSave?.()
+    const res = await fetch(`/api/recordings/${encodeURIComponent(from)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to }),
+    })
+    if (!res.ok) {
+      setRenameError(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "Couldn't rename")
+      return
+    }
+    setRenaming(null)
+    setRenameError(null)
+    setNames((list) => list.map((n) => (n === from ? to : n)).sort().reverse())
+    if (selected === from) setSelected(to)
   }
 
   const resetEdits = async (name: string) => {
@@ -88,29 +115,63 @@ function Studio() {
         <ul>
           {names.map((n) => (
             <li key={n} className={n === selected ? 'active' : ''}>
-              <button className="pick" onClick={() => setSelected(n)}>
-                {n}
-              </button>
-              <button className="del" title="Move to Trash" aria-label={`Delete ${n}`} onClick={() => remove(n)}>
-                ×
-              </button>
+              {renaming === n ? (
+                <input
+                  className="name-input"
+                  autoFocus
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onFocus={(e) => e.target.select()}
+                  onBlur={() => {
+                    setRenaming(null)
+                    setRenameError(null)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void rename(n, draft)
+                    if (e.key === 'Escape') {
+                      setRenaming(null)
+                      setRenameError(null)
+                    }
+                  }}
+                  aria-label={`Rename ${n}`}
+                />
+              ) : (
+                <>
+                  <button
+                    className="pick"
+                    onClick={() => setSelected(n)}
+                    onDoubleClick={() => {
+                      setDraft(n)
+                      setRenaming(n)
+                    }}
+                  >
+                    {n}
+                  </button>
+                  <button
+                    className="rename"
+                    title="Rename"
+                    aria-label={`Rename ${n}`}
+                    onClick={() => {
+                      setDraft(n)
+                      setRenaming(n)
+                    }}
+                  >
+                    ✎
+                  </button>
+                  <button className="del" title="Move to Trash" aria-label={`Delete ${n}`} onClick={() => remove(n)}>
+                    ×
+                  </button>
+                </>
+              )}
             </li>
           ))}
         </ul>
+        {renameError && <p className="side-error">{renameError}</p>}
       </aside>
       <main>
         {error && <p className="error">{error}</p>}
         {data && selected && saved !== undefined && (
           <>
-            <header>
-              <strong>{data.source.app ?? data.source.kind}</strong>
-              {data.source.title && <span> · {data.source.title}</span>}
-              <span className="muted">
-                {' '}
-                · {data.video.width}×{data.video.height} · {data.video.duration.toFixed(1)}s ·{' '}
-                {data.stats.clicks} clicks · {data.stats.cursorSamples} cursor samples
-              </span>
-            </header>
             <Preview
               key={`${selected}-${resetCount}`}
               name={selected}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { addSplit, deletePiece, fmt, piecesOf, restorePiece, type EditState, type SpeedSection } from './edit'
+import { addSplit, deletePiece, fmt, normalizeTrim, piecesOf, restorePiece, type EditState, type Piece, type Section, type SpeedSection } from './edit'
 import { Slider } from './ui'
-import { resolveZoom, zoomSpan, type Zoom, type ZoomSettings } from './zoom'
+import { newId, resolveZoom, zoomSpan, type Zoom, type ZoomSettings } from './zoom'
 
 export type Sel = { kind: 'zoom' | 'speed' | 'piece'; id: string }
 type SetEdit = (f: (e: EditState) => EditState) => void
@@ -10,6 +10,9 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 const round = (v: number) => Math.round(v * 100) / 100
 const MIN_LEN = 0.3
 const THUMBS = 14
+const FOCUS_THUMBS = 12
+const MIN_WIN = 1 // the closest you can zoom the timeline, in seconds
+const MIN_TOTAL = 0.2 // a zoom can drop any of its three parts, but never be shorter than this
 
 // Vertical layout, kept in step with the CSS so the pop-up can sit under a lane.
 const STRIP_TOP = 24
@@ -20,9 +23,22 @@ const FOCUS_H = 66
 const GHOST_ROW = 26 // the row of dotted "add back" buttons under the zoom lane
 const POP_W = 340
 
-function useThumbs(src: string, duration: number) {
-  const [thumbs, setThumbs] = useState<string[]>([])
+// Frames sampled evenly across [from, to]. Each frame fills one slot of the range,
+// so the strip can place them by time whatever window it is showing.
+interface ThumbSet {
+  from: number
+  to: number
+  count: number
+  urls: string[]
+}
+
+function useThumbs(src: string, from: number, to: number, count: number, width: number, progressive: boolean, enabled = true) {
+  const [set, setSet] = useState<ThumbSet | null>(null)
   useEffect(() => {
+    if (!enabled) {
+      setSet(null)
+      return
+    }
     let dead = false
     const v = document.createElement('video')
     v.muted = true
@@ -35,21 +51,21 @@ function useThumbs(src: string, duration: number) {
         v.src = src
       })
       if (!v.videoWidth) return
-      const w = 160
-      const h = Math.round((w * v.videoHeight) / v.videoWidth)
+      const h = Math.round((width * v.videoHeight) / v.videoWidth)
       const c = document.createElement('canvas')
-      c.width = w
+      c.width = width
       c.height = h
       const ctx = c.getContext('2d')!
-      for (let i = 0; i < THUMBS && !dead; i++) {
+      for (let i = 0; i < count && !dead; i++) {
         await new Promise<void>((resolve) => {
           v.onseeked = () => resolve()
-          v.currentTime = ((i + 0.5) / THUMBS) * duration
+          v.currentTime = from + ((i + 0.5) / count) * (to - from)
         })
-        ctx.drawImage(v, 0, 0, w, h)
+        ctx.drawImage(v, 0, 0, width, h)
         urls.push(c.toDataURL('image/jpeg', 0.6))
-        setThumbs([...urls])
+        if (progressive && !dead) setSet({ from, to, count, urls: [...urls] })
       }
+      if (!progressive && !dead) setSet({ from, to, count, urls })
     }
     void run()
     return () => {
@@ -57,16 +73,26 @@ function useThumbs(src: string, duration: number) {
       v.removeAttribute('src')
       v.load()
     }
-  }, [src, duration])
-  return thumbs
+  }, [src, from, to, count, width, progressive, enabled])
+  return set
 }
 
-// The time window the zoom lane shows while one zoom is open: that zoom plus a
-// little breathing room either side.
-function viewFor(z: Zoom, d: ZoomSettings) {
+// The time window the timeline shows while one zoom is open: that zoom with room
+// either side, so it reads as "a bit closer" rather than a tight crop.
+function viewFor(z: Zoom, d: ZoomSettings, duration: number) {
   const span = zoomSpan(z, d)
-  const pad = Math.max(0.35, (span.end - span.start) * 0.18)
-  return { vs: span.start - pad, ve: span.end + pad }
+  const pad = Math.max(1.2, (span.end - span.start) * 0.8)
+  let vs = span.start - pad
+  let ve = span.end + pad
+  if (vs < 0) {
+    ve -= vs
+    vs = 0
+  }
+  if (ve > duration) {
+    vs -= ve - duration
+    ve = duration
+  }
+  return { vs: round(Math.max(0, vs)), ve: round(ve) }
 }
 
 interface TimelineProps {
@@ -80,24 +106,24 @@ interface TimelineProps {
   clicks: number[]
   selected: Sel | null
   setSelected: (s: Sel | null) => void
-  onSeek: (t: number) => void
+  onSeek: (t: number, free?: boolean) => void
   candidates: Zoom[]
   onRestoreZoom: (z: Zoom) => void
-  onAddZoom: () => void
-  onAddSpeed: () => void
 }
 
 export function Timeline(p: TimelineProps) {
   const { duration, edit, setEdit, selected, setSelected, defaults } = p
   const trackRef = useRef<HTMLDivElement>(null)
-  const thumbs = useThumbs(p.src, duration)
   const [snap, setSnap] = useState<{ t: number; hit: boolean } | null>(null)
   const [focus, setFocus] = useState<{ id: string; vs: number; ve: number } | null>(null)
-  // A zoom is selected with one click; double-clicking opens it (focus lane + controls).
+  // A zoom is selected with one click; double-clicking opens it (zoomed timeline + controls).
   const [openId, setOpenId] = useState<string | null>(null)
   const lastTap = useRef<{ id: string; at: number } | null>(null)
   const [dragging, setDragging] = useState(false)
   const [trackW, setTrackW] = useState(0)
+  // Zoomed-in stretch of the timeline (display seconds), or null to show everything.
+  const [zw, setZw] = useState<{ ds: number; len: number } | null>(null)
+  const [thumbWin, setThumbWin] = useState<{ from: number; to: number } | null>(null)
 
   const editRef = useRef(edit)
   editRef.current = edit
@@ -120,22 +146,93 @@ export function Timeline(p: TimelineProps) {
   const selZoom = selected?.kind === 'zoom' ? edit.zooms.find((z) => z.id === selected.id) : undefined
   const selPiece = selected?.kind === 'piece' ? pieces.find((x) => x.id === selected.id) : undefined
 
-  // Opening a zoom fits the lane to it. Selecting something else closes it.
+  // Opening a zoom fits the timeline to it. Selecting something else closes it.
   useEffect(() => {
     if (openId && !(selected?.kind === 'zoom' && selected.id === openId)) setOpenId(null)
   }, [selected, openId])
   useEffect(() => {
     if (!openId) return setFocus(null)
     const z = editRef.current.zooms.find((x) => x.id === openId)
-    setFocus(z ? { id: z.id, ...viewFor(z, defaultsRef.current) } : null)
+    setFocus(z ? { id: z.id, ...viewFor(z, defaultsRef.current, duration) } : null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openId])
 
   const inFocus = !!(openId && focus && selZoom && focus.id === selZoom.id && openId === selZoom.id)
-  const view = inFocus ? { vs: focus!.vs, ve: focus!.ve } : { vs: 0, ve: duration }
-  const viewLen = view.ve - view.vs
-  const lp = (t: number) => `${((t - view.vs) / viewLen) * 100}%`
-  const lw = (a: number, b: number) => `${((b - a) / viewLen) * 100}%`
-  const pct = (t: number) => `${(clamp(t, 0, duration) / duration) * 100}%`
+
+  // Deleted pieces are closed up: the timeline is drawn in "display time", which is
+  // recording time with every cut squeezed out, so the pieces on either side of a
+  // deleted one sit edge to edge.
+  const gaps = mergeCuts(edit.cuts)
+  const toDisp = (t: number) => {
+    let d = t
+    for (const g of gaps) d -= Math.min(Math.max(t - g.start, 0), g.end - g.start)
+    return d
+  }
+  const fromDisp = (d: number) => {
+    let t = d
+    for (const g of gaps) {
+      if (t >= g.start - 1e-9) t += g.end - g.start
+      else break
+    }
+    return t
+  }
+  const inGap = (t: number) => gaps.some((g) => t > g.start + 1e-6 && t < g.end - 1e-6)
+  // Everything on the timeline (ruler, filmstrip, lanes, handles) shares this window:
+  // the whole recording, a stretch you zoomed into, or the zoom you opened.
+  const view = inFocus
+    ? { vs: focus!.vs, ve: focus!.ve }
+    : zw
+      ? { vs: fromDisp(zw.ds), ve: Math.min(duration, fromDisp(zw.ds + zw.len)) }
+      : { vs: 0, ve: duration }
+  const dvs = inFocus ? toDisp(view.vs) : zw ? zw.ds : 0
+  // The scale never changes when you edit: one second is always the same width, so
+  // lengthening one clip can't squeeze the others. Closed-up gaps leave empty room at
+  // the end of the timeline instead.
+  const viewLen = inFocus ? Math.max(view.ve - view.vs, 0.01) : zw ? zw.len : duration
+  const lp = (t: number) => `${((toDisp(t) - dvs) / viewLen) * 100}%`
+  const lw = (a: number, b: number) => `${((toDisp(b) - toDisp(a)) / viewLen) * 100}%`
+  const pct = (t: number) => lp(clamp(t, 0, duration))
+  const inV = (t: number) => t >= view.vs - 1e-6 && t <= view.ve + 1e-6
+  // A range clipped to the window, or null if it is entirely outside it (or deleted).
+  const seg = (a: number, b: number) => {
+    const l = Math.max(a, view.vs)
+    const r = Math.min(b, view.ve)
+    return r > l && toDisp(r) - toDisp(l) > 1e-6 ? { left: lp(l), width: lw(l, r) } : null
+  }
+  // Moves a recording time by dt seconds of what is on screen, hopping over cuts.
+  const shift = (t: number, dt: number) => fromDisp(toDisp(t) + dt)
+  // Pulls a clipped range in by px on each side, so neighbouring clips show a gap.
+  const inset = (s: { left: string; width: string }, px: number) => ({
+    left: `calc(${s.left} + ${px}px)`,
+    width: `max(0px, calc(${s.width} - ${px * 2}px))`,
+  })
+
+  const baseThumbs = useThumbs(p.src, 0, duration, THUMBS, 160, true)
+  // Sharper frames for the stretch on screen once the window has settled.
+  useEffect(() => {
+    if (!inFocus && !zw) {
+      setThumbWin(null)
+      return
+    }
+    const id = window.setTimeout(() => setThumbWin({ from: round(view.vs), to: round(view.ve) }), inFocus ? 0 : 250)
+    return () => window.clearTimeout(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inFocus, zw?.ds, zw?.len, view.vs, view.ve])
+  const focusThumbs = useThumbs(p.src, thumbWin?.from ?? 0, thumbWin?.to ?? 0, FOCUS_THUMBS, 240, false, !!thumbWin)
+  const thumbImgs = (set: ThumbSet | null, layer: string) =>
+    set?.urls.map((u, i) => {
+      const step = (set.to - set.from) / set.count
+      const a = set.from + i * step
+      return (
+        <img
+          key={`${layer}${i}`}
+          src={u}
+          alt=""
+          draggable={false}
+          style={{ left: lp(a), width: `calc(${lw(a, a + step)} + 1px)` }}
+        />
+      )
+    })
 
   // Window-level listeners so a drag keeps working when the pointer leaves the
   // element, and always ends on pointer-up, cancel, or a released button.
@@ -159,15 +256,8 @@ export function Timeline(p: TimelineProps) {
     window.addEventListener('pointercancel', end)
   }
 
-  // dt is in seconds of the whole recording.
+  // dt is in seconds of whatever the timeline is currently showing.
   const startDrag = (e: React.PointerEvent, onMove: (dt: number) => void, onEnd?: () => void) => {
-    const rect = trackRef.current!.getBoundingClientRect()
-    const x0 = e.clientX
-    track(e, (x) => onMove(((x - x0) / rect.width) * duration), onEnd)
-  }
-
-  // dt is in seconds of whatever the zoom lane is currently showing.
-  const startLaneDrag = (e: React.PointerEvent, onMove: (dt: number) => void, onEnd?: () => void) => {
     const rect = trackRef.current!.getBoundingClientRect()
     const x0 = e.clientX
     track(e, (x) => onMove(((x - x0) / rect.width) * viewLen), onEnd)
@@ -175,16 +265,13 @@ export function Timeline(p: TimelineProps) {
 
   const timeAt = (clientX: number) => {
     const rect = trackRef.current!.getBoundingClientRect()
-    return clamp(((clientX - rect.left) / rect.width) * duration, 0, duration)
+    return clamp(fromDisp(dvs + ((clientX - rect.left) / rect.width) * viewLen), 0, duration)
   }
 
-  const laneTimeAt = (clientX: number) => {
-    const rect = trackRef.current!.getBoundingClientRect()
-    return clamp(view.vs + ((clientX - rect.left) / rect.width) * viewLen, 0, duration)
-  }
-
+  // Seeks to where the pointer is and keeps following it. Inside an open zoom it
+  // leaves the selection alone so the zoomed view stays put.
   const scrub = (e: React.PointerEvent) => {
-    setSelected(null)
+    if (!inFocus) setSelected(null)
     p.onSeek(timeAt(e.clientX))
     track(e, (x) => p.onSeek(timeAt(x)))
   }
@@ -192,16 +279,84 @@ export function Timeline(p: TimelineProps) {
   // Pressing the filmstrip jumps there and selects the piece under the pointer.
   const pressStrip = (e: React.PointerEvent) => {
     const t = timeAt(e.clientX)
-    const piece = pieces.find((x) => t >= x.start && t < x.end)
-    setSelected(piece ? { kind: 'piece', id: piece.id } : null)
+    if (!inFocus) {
+      const piece = pieces.find((x) => t >= x.start && t < x.end)
+      setSelected(piece ? { kind: 'piece', id: piece.id } : null)
+    }
     p.onSeek(t)
     track(e, (x) => p.onSeek(timeAt(x)))
   }
 
-  const scrubLane = (e: React.PointerEvent) => {
-    p.onSeek(laneTimeAt(e.clientX))
-    track(e, (x) => p.onSeek(laneTimeAt(x)))
+  const dragPlayhead = (e: React.PointerEvent) => {
+    p.onSeek(timeAt(e.clientX))
+    track(e, (x) => p.onSeek(timeAt(x)))
   }
+
+  // Zooming the timeline. `anchor` is where, across the timeline (0 to 1), to keep fixed.
+  const zoomBy = (factor: number, anchor = 0.5) => {
+    if (inFocus) return
+    const cur = zw ?? { ds: 0, len: duration }
+    const len = clamp(cur.len / factor, MIN_WIN, duration)
+    if (len >= duration - 1e-6) return setZw(null)
+    const at = cur.ds + anchor * cur.len
+    setZw({ ds: clamp(at - anchor * len, 0, Math.max(0, duration - len)), len })
+  }
+  const panBy = (dSec: number) => {
+    if (zw && !inFocus) setZw({ ds: clamp(zw.ds + dSec, 0, Math.max(0, duration - zw.len)), len: zw.len })
+  }
+  const playAnchor = () => {
+    const f = (toDisp(getTimeRef.current()) - dvs) / viewLen
+    return f >= 0 && f <= 1 ? f : 0.5
+  }
+  // Moves the playhead a frame (or a second with Shift), hopping over deleted footage.
+  const nudge = (dir: 1 | -1, big: boolean) => {
+    const { trim } = editRef.current
+    let t = clamp(getTimeRef.current() + dir * (big ? 1 : 1 / 30), trim.start, trim.end)
+    const g = gaps.find((x) => t > x.start + 1e-6 && t < x.end - 1e-6)
+    if (g) {
+      // hop over deleted footage, but never past the ends of what's left
+      if (dir < 0 && g.start <= trim.start + 1e-3) return
+      if (dir > 0 && g.end >= trim.end - 1e-3) return
+      t = dir > 0 ? g.end : g.start
+    }
+    p.onSeek(t)
+    if (zw && !inFocus) {
+      const d = toDisp(t)
+      if (d < zw.ds || d > zw.ds + zw.len) setZw({ ds: clamp(d - zw.len * 0.5, 0, Math.max(0, duration - zw.len)), len: zw.len })
+    }
+  }
+  const api = useRef({ zoomBy, panBy, nudge, playAnchor, zoomed: false, inFocus: false, viewLen: 1 })
+  api.current = { zoomBy, panBy, nudge, playAnchor, zoomed: !!zw, inFocus, viewLen }
+
+  // ⌘/Ctrl + scroll (or a trackpad pinch) zooms around the pointer; sideways scroll pans.
+  useEffect(() => {
+    const el = trackRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      const a = api.current
+      if (a.inFocus) return
+      const rect = el.getBoundingClientRect()
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault()
+        const frac = clamp((e.clientX - rect.left) / rect.width, 0, 1)
+        a.zoomBy(Math.exp(clamp(-e.deltaY * 0.02, -0.25, 0.25)), frac)
+      } else if (a.zoomed && (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey)) {
+        e.preventDefault()
+        const d = e.shiftKey && Math.abs(e.deltaX) < Math.abs(e.deltaY) ? e.deltaY : e.deltaX
+        a.panBy((d / rect.width) * a.viewLen)
+      }
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+
+  // While playing, a zoomed timeline turns the page to follow the playhead.
+  useEffect(() => {
+    if (!zw || inFocus || dragging) return
+    const d = toDisp(p.time)
+    if (d < zw.ds - 1e-6 || d > zw.ds + zw.len) setZw({ ds: clamp(d - zw.len * 0.15, 0, Math.max(0, duration - zw.len)), len: zw.len })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.time])
 
   const cutHere = () => setEdit((s) => addSplit(s, getTimeRef.current(), duration))
 
@@ -210,9 +365,20 @@ export function Timeline(p: TimelineProps) {
     if (selected.kind === 'piece') {
       const piece = piecesOf(editRef.current, duration).find((x) => x.id === selected.id)
       if (!piece) return
+      const { trim } = editRef.current
+      const trailing = piece.end >= trim.end - 0.001 && piece.start > trim.start + 0.001
       setEdit((s) => deletePiece(s, piece))
+      // If the playhead was in it, move it to where the footage carries on (or ends).
       const now = getTimeRef.current()
-      if (now >= piece.start && now < piece.end) p.onSeek(Math.min(piece.end, duration))
+      if (now >= piece.start && now < piece.end) {
+        let to = trailing ? piece.start : Math.min(piece.end, duration)
+        if (!trailing) for (let i = 0; i < 20; i++) {
+          const c = editRef.current.cuts.find((x) => x.start <= to + 0.001 && x.end > to + 0.001)
+          if (!c) break
+          to = c.end
+        }
+        p.onSeek(to, true)
+      }
     } else {
       removeSelected(setEdit, selected)
     }
@@ -231,6 +397,25 @@ export function Timeline(p: TimelineProps) {
         e.preventDefault()
         cutRef.current()
         return
+      }
+      if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault()
+          api.current.nudge(e.key === 'ArrowRight' ? 1 : -1, e.shiftKey)
+          return
+        }
+        if (e.key === '+' || e.key === '=') {
+          api.current.zoomBy(1.6, api.current.playAnchor())
+          return
+        }
+        if (e.key === '-' || e.key === '_') {
+          api.current.zoomBy(1 / 1.6, api.current.playAnchor())
+          return
+        }
+        if (e.key === '0') {
+          setZw(null)
+          return
+        }
       }
       if (e.key === 'Escape' && selected) {
         setSelected(null)
@@ -258,7 +443,7 @@ export function Timeline(p: TimelineProps) {
   // within about 10px of it.
   const snapper = () => {
     const at = p.time
-    const threshold = (10 / trackRef.current!.getBoundingClientRect().width) * duration
+    const threshold = (10 / trackRef.current!.getBoundingClientRect().width) * viewLen
     return (t: number) => {
       const hit = Math.abs(t - at) < threshold
       setSnap({ t: at, hit })
@@ -266,9 +451,10 @@ export function Timeline(p: TimelineProps) {
     }
   }
 
-  const labelStep = [1, 2, 5, 10, 15, 30, 60].find((s) => duration / s <= 10) ?? 60
+  const steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60]
+  const labelStep = steps.find((s) => (view.ve - view.vs) / s <= 10) ?? 60
   const labels: number[] = []
-  for (let t = 0; t <= duration; t += labelStep) labels.push(t)
+  for (let t = Math.ceil(view.vs / labelStep - 1e-9) * labelStep; t <= view.ve + 1e-6; t += labelStep) if (!inGap(t)) labels.push(round(t))
 
   const dragSpeed = (s: SpeedSection, mode: 'move' | 'l' | 'r') => (e: React.PointerEvent) => {
     setSelected({ kind: 'speed', id: s.id })
@@ -281,12 +467,12 @@ export function Timeline(p: TimelineProps) {
         let start = orig.start
         let end = orig.end
         if (mode === 'move') {
-          start = clamp(orig.start + dt, 0, duration - len)
+          start = clamp(shift(orig.start, dt), 0, duration - len)
           end = start + len
         } else if (mode === 'l') {
-          start = clamp(snapTo(orig.start + dt), 0, orig.end - MIN_LEN)
+          start = clamp(snapTo(shift(orig.start, dt)), 0, orig.end - MIN_LEN)
         } else {
-          end = clamp(snapTo(orig.end + dt), orig.start + MIN_LEN, duration)
+          end = clamp(snapTo(shift(orig.end, dt)), orig.start + MIN_LEN, duration)
         }
         patchSpeed(setEdit, s.id, { start, end })
       },
@@ -301,16 +487,17 @@ export function Timeline(p: TimelineProps) {
     startDrag(
       e,
       (dt) => {
-        const t = snapTo(t0 + dt)
+        const t = snapTo(shift(t0, dt))
         const next = which === 'start' ? clamp(t, 0, end - 0.5) : clamp(t, start + 0.5, duration)
         setEdit((s) => ({ ...s, trim: { ...s.trim, [which]: next } }))
-        p.onSeek(next)
+        p.onSeek(next, true)
       },
       () => setSnap(null),
     )
   }
 
-  // A zoom block: press and release to open it, press and drag to move it.
+  // A zoom block: press and release to select it, press and drag to move it,
+  // press twice quickly to open it.
   const pressZoom = (z: Zoom) => (e: React.PointerEvent) => {
     const rect = trackRef.current!.getBoundingClientRect()
     const x0 = e.clientX
@@ -322,7 +509,7 @@ export function Timeline(p: TimelineProps) {
         if (Math.abs(x - x0) > 3) moved = true
         if (moved) {
           setSelected({ kind: 'zoom', id: z.id })
-          patchZoom(setEdit, z.id, { t: clamp(t0 + ((x - x0) / rect.width) * duration, 0, duration) })
+          patchZoom(setEdit, z.id, { t: clamp(shift(t0, ((x - x0) / rect.width) * viewLen), 0, duration) })
         }
       },
       () => {
@@ -342,6 +529,39 @@ export function Timeline(p: TimelineProps) {
     )
   }
 
+  // The edges of a selected clip. Only that clip changes: pulling an edge in cuts the
+  // footage off (a gap opens, the clips after it slide along), and pulling it out
+  // brings back footage you cut, up to the next clip. The neighbour never changes.
+  const dragPieceEdge = (piece: Piece, which: 'l' | 'r') => (e: React.PointerEvent) => {
+    const base = editRef.current
+    const t0 = which === 'l' ? piece.start : piece.end
+    startDrag(e, (dt) => {
+      // Footage on either side of the edge is contiguous, so seconds on screen are seconds of footage.
+      const { edit: next, at } = moveEdge(base, piece, which, t0 + dt, duration)
+      setEdit(() => next)
+      if (which === 'l') setSelected({ kind: 'piece', id: `piece-${Math.round(at * 1000)}` })
+    })
+  }
+
+  // The edges of a selected zoom make the whole thing longer or shorter. The
+  // zoom-in and zoom-out times stay as they are; the hold takes up the change.
+  const dragZoomEdge = (which: 'l' | 'r', z: Zoom) => (e: React.PointerEvent) => {
+    const r = resolveZoom(z, defaults)
+    const t0 = z.t
+    const holdEnd0 = t0 + r.hold
+    const MIN_HOLD = Math.max(0, MIN_TOTAL - r.easeIn - r.easeOut)
+    startDrag(e, (dt) => {
+      if (which === 'l') {
+        const start = clamp(shift(t0 - r.easeIn, dt), 0, Math.max(0, holdEnd0 - MIN_HOLD - r.easeIn))
+        const t = start + r.easeIn
+        patchZoom(setEdit, z.id, { t: round(t), hold: round(holdEnd0 - t) })
+      } else {
+        const end = clamp(shift(holdEnd0 + r.easeOut, dt), t0 + MIN_HOLD + r.easeOut, duration)
+        patchZoom(setEdit, z.id, { hold: round(end - r.easeOut - t0) })
+      }
+    })
+  }
+
   // The four dividers of an open zoom: outer edges change how long the zoom
   // in / out takes, inner dividers trade time between neighbouring sections.
   const dragDivider = (which: 0 | 1 | 2 | 3, z: Zoom) => (e: React.PointerEvent) => {
@@ -350,32 +570,33 @@ export function Timeline(p: TimelineProps) {
     const start0 = t0 - r.easeIn
     const holdEnd0 = t0 + r.hold
     const end0 = holdEnd0 + r.easeOut
-    startLaneDrag(
+    startDrag(
       e,
       (dt) => {
         let t = t0
         let easeIn = r.easeIn
         let hold = r.hold
         let easeOut = r.easeOut
+        // Any part can shrink to nothing: a zoom can be all hold, all zoom-in, and so on.
         if (which === 0) {
-          easeIn = t0 - clamp(start0 + dt, view.vs, t0 - 0.1)
+          easeIn = t0 - clamp(start0 + dt, view.vs, t0 - Math.max(0, MIN_TOTAL - r.hold - r.easeOut))
         } else if (which === 1) {
-          t = clamp(t0 + dt, start0 + 0.1, holdEnd0)
+          t = clamp(t0 + dt, start0, holdEnd0)
           easeIn = t - start0
           hold = holdEnd0 - t
         } else if (which === 2) {
-          const b = clamp(holdEnd0 + dt, t0, end0 - 0.1)
+          const b = clamp(holdEnd0 + dt, t0, end0)
           hold = b - t0
           easeOut = end0 - b
         } else {
-          easeOut = clamp(end0 + dt, holdEnd0 + 0.1, view.ve) - holdEnd0
+          easeOut = clamp(end0 + dt, holdEnd0 + Math.max(0, MIN_TOTAL - r.easeIn - r.hold), view.ve) - holdEnd0
         }
         patchZoom(setEdit, z.id, { t: round(t), easeIn: round(easeIn), hold: round(hold), easeOut: round(easeOut) })
       },
       () =>
         setFocus((f) => {
           const latest = f && editRef.current.zooms.find((x) => x.id === f.id)
-          return latest ? { id: latest.id, ...viewFor(latest, defaultsRef.current) } : f
+          return latest ? { id: latest.id, ...viewFor(latest, defaultsRef.current, duration) } : f
         }),
     )
   }
@@ -393,85 +614,112 @@ export function Timeline(p: TimelineProps) {
     return { left, top: laneBottom + 8, width: popW, ['--caret' as string]: `${clamp(center - left, 16, popW - 16)}px` }
   }
 
+  // The filmstrip is cut into one rounded shape per kept clip, with a little gap
+  // between neighbours.
+  const stripClip = (() => {
+    if (trackW <= 0) return undefined
+    const px = (t: number) => ((toDisp(t) - dvs) / viewLen) * trackW
+    let d = ''
+    for (const x of pieces) {
+      if (x.deleted) continue
+      const a = px(Math.max(x.start, view.vs))
+      const b = px(Math.min(x.end, view.ve))
+      if (b - a < 2) continue
+      const x0 = b - a > 10 ? a + 3 : a
+      const x1 = b - a > 10 ? b - 3 : b
+      const r = Math.min(10, (x1 - x0) / 2)
+      const h = STRIP_H
+      d += `M${x0 + r} 0H${x1 - r}A${r} ${r} 0 0 1 ${x1} ${r}V${h - r}A${r} ${r} 0 0 1 ${x1 - r} ${h}H${x0 + r}A${r} ${r} 0 0 1 ${x0} ${h - r}V${r}A${r} ${r} 0 0 1 ${x0 + r} 0Z`
+    }
+    return `path('${d || 'M0 0Z'}')`
+  })()
+
   const zoomSpanSel = selZoom ? zoomSpan(selZoom, defaults) : null
-  const inView = (t: number) => t >= view.vs && t <= view.ve
+  const trimS = edit.trim.start
+  const trimE = edit.trim.end
+  const bandSeg = inFocus && zoomSpanSel ? seg(zoomSpanSel.start, zoomSpanSel.end) : null
 
   return (
     <div className="timeline">
-      <div className="tl-toolbar">
-        <button onClick={p.onAddZoom}>+ Zoom</button>
-        <button onClick={p.onAddSpeed}>+ Speed</button>
-        <button onClick={cutHere} title="Cut the video at the playhead (⌘B)">
-          Cut <kbd>⌘B</kbd>
-        </button>
-        <span className="muted small">
-          Click a zoom or piece and press Delete to remove it, double-click a zoom to edit it. Drag the purple handles to trim.
-        </span>
-      </div>
-
       <div className={`tl ${dragging ? 'dragging' : ''}`} ref={trackRef}>
+        {!inFocus && (
+          <div className="tl-zoomctl" onPointerDown={(e) => e.stopPropagation()}>
+            {zw && (
+              <button onClick={() => setZw(null)} title="Show the whole timeline (0)">
+                Fit
+              </button>
+            )}
+            <button onClick={() => zoomBy(1 / 1.6, playAnchor())} disabled={!zw} title="Zoom the timeline out (-)" aria-label="Zoom timeline out">
+              −
+            </button>
+            <button onClick={() => zoomBy(1.6, playAnchor())} title="Zoom the timeline in (+, or ⌘-scroll)" aria-label="Zoom timeline in">
+              +
+            </button>
+          </div>
+        )}
         <div className="tl-ruler" onPointerDown={scrub}>
           {labels.map((t) => (
-            <span key={t} className="tl-label" style={{ left: pct(t) }}>
+            <span key={t} className="tl-label" style={{ left: lp(t) }}>
               {fmt(t)}
             </span>
           ))}
         </div>
 
-        <div className="tl-strip" onPointerDown={pressStrip}>
-          {thumbs.map((u, i) => (
-            <img key={i} src={u} alt="" draggable={false} />
-          ))}
-          {p.clicks.map((t, i) => (
-            <span key={i} className="tl-click" style={{ left: pct(t) }} />
-          ))}
+        <div className="tl-strip" onPointerDown={pressStrip} style={{ clipPath: stripClip }}>
+          {thumbImgs(baseThumbs, 'b')}
+          {thumbImgs(focusThumbs, 'f')}
+          {p.clicks
+            .filter((t) => inV(t) && !inGap(t))
+            .map((t, i) => (
+              <span key={i} className="tl-click" style={{ left: lp(t) }} />
+            ))}
         </div>
 
-        {pieces
-          .filter((x) => x.deleted)
-          .map((x) => (
-            <div
-              key={x.id}
-              className="tl-deleted"
-              style={{ left: pct(x.start), width: `${((x.end - x.start) / duration) * 100}%` }}
-            />
-          ))}
-        {edit.splits.map((t) => (
-          <div key={t} className="tl-split" style={{ left: pct(t) }} />
-        ))}
-        {selPiece && (
+        {selPiece &&
+          (() => {
+            const s = seg(selPiece.start, selPiece.end)
+            return s && <div className="tl-piecesel" style={inset(s, 3)} />
+          })()}
+        {selPiece && !selPiece.deleted && (
           <>
-            <div
-              className="tl-piecesel"
-              style={{ left: pct(selPiece.start), width: `${((selPiece.end - selPiece.start) / duration) * 100}%` }}
-            />
-            {selPiece.deleted && (
-              <button
-                className="tl-restore"
-                style={{ left: pct((selPiece.start + selPiece.end) / 2) }}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => {
-                  setEdit((s) => restorePiece(s, selPiece))
-                  setSelected(null)
-                }}
-              >
-                Restore
-              </button>
+            {selPiece.start > 0.05 && inV(selPiece.start) && (
+              <div className="tl-pgrip" style={{ left: `calc(${lp(selPiece.start)} + 3px)` }} title="Drag to change where this clip starts" onPointerDown={dragPieceEdge(selPiece, 'l')} />
+            )}
+            {selPiece.end < duration - 0.05 && inV(selPiece.end) && (
+              <div className="tl-pgrip r" style={{ left: `calc(${lp(selPiece.end)} - 3px)` }} title="Drag to change where this clip ends" onPointerDown={dragPieceEdge(selPiece, 'r')} />
             )}
           </>
         )}
+        {gaps
+          .filter((g) => inV(g.start))
+          .map((g) => (
+            <button
+              key={`${g.start}-${g.end}`}
+              className="tl-seam"
+              style={{ left: lp(g.start) }}
+              title={`Bring back the ${(g.end - g.start).toFixed(1)}s you deleted here`}
+              aria-label="Restore deleted section"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() =>
+                setEdit((s) => {
+                  const r = restorePiece(s, { id: 'gap', start: g.start, end: g.end, deleted: true })
+                  return {
+                    ...r,
+                    trim: {
+                      start: g.start <= 0.001 + 0 || Math.abs(g.end - s.trim.start) < 0.001 ? Math.min(r.trim.start, g.start) : r.trim.start,
+                      end: g.end >= duration - 0.001 || Math.abs(g.start - s.trim.end) < 0.001 ? Math.max(r.trim.end, g.end) : r.trim.end,
+                    },
+                  }
+                })
+              }
+            >
+              ↺
+            </button>
+          ))}
 
-        {inFocus && zoomSpanSel && (
-          <div
-            className="tl-focusband"
-            style={{ left: pct(zoomSpanSel.start), width: `${((Math.min(zoomSpanSel.end, duration) - Math.max(zoomSpanSel.start, 0)) / duration) * 100}%` }}
-          />
-        )}
+        {bandSeg && <div className="tl-focusband" style={bandSeg} />}
 
-        <div
-          className={`tl-lane ${inFocus ? 'focus' : ''}`}
-          onPointerDown={(e) => (inFocus ? scrubLane(e) : setSelected(null))}
-        >
+        <div className={`tl-lane ${inFocus ? 'focus' : ''}`} onPointerDown={(e) => (inFocus ? scrub(e) : setSelected(null))}>
           {inFocus ? (
             <button className="tl-back" onPointerDown={(e) => e.stopPropagation()} onClick={() => setSelected(null)}>
               ‹ All zooms
@@ -492,7 +740,7 @@ export function Timeline(p: TimelineProps) {
                 key={z.id}
                 className={`tl-block zoom ${on ? 'on' : ''} ${open ? 'focused' : ''} ${inFocus && !on ? 'hidden' : ''}`}
                 style={{ left: lp(left), width: lw(left, right) }}
-                onPointerDown={open ? scrubLane : pressZoom(z)}
+                onPointerDown={open ? scrub : pressZoom(z)}
               >
                 <span className="tl-text">{r.level.toFixed(1)}×</span>
                 <span className="segs">
@@ -506,16 +754,11 @@ export function Timeline(p: TimelineProps) {
                     Zoom out {r.easeOut.toFixed(1)}s
                   </span>
                 </span>
-                {on && (
-                  <button
-                    className="tl-x"
-                    title="Delete zoom"
-                    aria-label="Delete zoom"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={() => deleteRef.current()}
-                  >
-                    ×
-                  </button>
+                {on && !open && (
+                  <>
+                    <span className="edge l grip" onPointerDown={dragZoomEdge('l', z)} />
+                    <span className="edge r grip" onPointerDown={dragZoomEdge('r', z)} />
+                  </>
                 )}
               </div>
             )
@@ -526,16 +769,16 @@ export function Timeline(p: TimelineProps) {
               {(() => {
                 const r = resolveZoom(selZoom, defaults)
                 const marks = [zoomSpanSel.start, selZoom.t, selZoom.t + r.hold, zoomSpanSel.end]
-                return marks.map((t, i) => (
+                return [1, 2, 0, 3].map((i) => (
                   <span
                     key={i}
                     className={`tl-h ${i === 0 || i === 3 ? 'outer' : ''}`}
-                    style={{ left: lp(t) }}
+                    style={{ left: lp(marks[i]) }}
                     onPointerDown={dragDivider(i as 0 | 1 | 2 | 3, selZoom)}
                   />
                 ))
               })()}
-              {inView(p.time) && <span className="tl-lp" style={{ left: lp(p.time) }} />}
+              {inV(p.time) && <span className="tl-lp" style={{ left: lp(p.time) }} />}
             </>
           )}
         </div>
@@ -558,46 +801,44 @@ export function Timeline(p: TimelineProps) {
           </div>
         )}
 
-        <div className="tl-lane" onPointerDown={() => setSelected(null)}>
+        <div className={`tl-lane ${inFocus ? 'dim' : ''}`} onPointerDown={() => setSelected(null)}>
           <span className="tl-lanename">Speed</span>
           {edit.speeds.map((s) => {
             const on = selected?.kind === 'speed' && selected.id === s.id
+            const box = seg(s.start, s.end)
+            if (!box) return null
             return (
               <div
                 key={s.id}
                 className={`tl-block speed ${s.rate < 1 ? 'slow' : ''} ${on ? 'on' : ''}`}
-                style={{ left: pct(s.start), width: `${((s.end - s.start) / duration) * 100}%` }}
+                style={box}
                 onPointerDown={dragSpeed(s, 'move')}
               >
                 <span className="edge l" onPointerDown={dragSpeed(s, 'l')} />
                 <span className="tl-text">{s.rate}×</span>
                 <span className="edge r" onPointerDown={dragSpeed(s, 'r')} />
-                {on && (
-                  <button
-                    className="tl-x"
-                    title="Delete speed change"
-                    aria-label="Delete speed change"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={() => deleteRef.current()}
-                  >
-                    ×
-                  </button>
-                )}
               </div>
             )
           })}
         </div>
 
-        <div className="tl-wash" style={{ left: 0, width: pct(edit.trim.start) }} />
-        <div className="tl-wash" style={{ left: pct(edit.trim.end), right: 0 }} />
-        <div
-          className="tl-range"
-          style={{ left: pct(edit.trim.start), width: `${((edit.trim.end - edit.trim.start) / duration) * 100}%` }}
-        />
-        <div className="tl-trim" style={{ left: pct(edit.trim.start) }} title="Trim start" onPointerDown={dragTrim('start')} />
-        <div className="tl-trim end" style={{ left: pct(edit.trim.end) }} title="Trim end" onPointerDown={dragTrim('end')} />
-        {snap && <div className={`tl-snap ${snap.hit ? 'hit' : ''}`} style={{ left: pct(snap.t) }} />}
-        <div className={`tl-playhead ${inFocus ? 'short' : ''}`} style={{ left: pct(p.time) }} />
+        {view.vs < trimS && <div className="tl-wash" style={{ left: 0, width: lp(Math.min(trimS, view.ve)) }} />}
+        {view.ve > trimE && <div className="tl-wash" style={{ left: lp(Math.max(trimE, view.vs)), right: 0 }} />}
+        {pieces
+          .filter((x) => !x.deleted)
+          .map((x) => {
+            const s = seg(Math.max(x.start, trimS), Math.min(x.end, trimE))
+            return s && <div key={x.id} className="tl-range" style={inset(s, 3)} />
+          })}
+        {inV(trimS) && <div className="tl-trim" style={{ left: lp(trimS) }} title="Trim start" onPointerDown={dragTrim('start')} />}
+        {inV(trimE) && <div className="tl-trim end" style={{ left: lp(trimE) }} title="Trim end" onPointerDown={dragTrim('end')} />}
+        {snap && inV(snap.t) && <div className={`tl-snap ${snap.hit ? 'hit' : ''}`} style={{ left: lp(snap.t) }} />}
+        {inV(p.time) && (
+          <>
+            <div className={`tl-playhead ${inFocus ? 'short' : ''}`} style={{ left: lp(p.time) }} />
+            <div className="tl-ph-grip" style={{ left: lp(p.time) }} title="Drag to move the playhead" onPointerDown={dragPlayhead} />
+          </>
+        )}
 
         {selZoom && inFocus && zoomSpanSel && trackW > 0 && (
           <ZoomPopover
@@ -606,13 +847,17 @@ export function Timeline(p: TimelineProps) {
             defaults={defaults}
             style={popPlace((((zoomSpanSel.start + zoomSpanSel.end) / 2 - view.vs) / viewLen) || 0.5, zoomLaneBottom)}
             onChange={(patch) => patchZoom(setEdit, selZoom.id, patch)}
+            onParts={(patch) => {
+              patchZoom(setEdit, selZoom.id, patch)
+              setFocus({ id: selZoom.id, ...viewFor({ ...selZoom, ...patch }, defaults, duration) })
+            }}
           />
         )}
         {selSpeed && trackW > 0 && (
           <SpeedPopover
             key={selSpeed.id}
             rate={selSpeed.rate}
-            style={popPlace((selSpeed.start + selSpeed.end) / 2 / duration, speedLaneBottom)}
+            style={popPlace(((selSpeed.start + selSpeed.end) / 2 - view.vs) / viewLen, speedLaneBottom)}
             onChange={(rate) => patchSpeed(setEdit, selSpeed.id, { rate })}
           />
         )}
@@ -621,17 +866,31 @@ export function Timeline(p: TimelineProps) {
   )
 }
 
+// Scrolls the pop-up fully into view once it has finished appearing.
+function useReveal() {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const id = window.setTimeout(() => ref.current?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }), 340)
+    return () => window.clearTimeout(id)
+  }, [])
+  return ref
+}
+
+const PART_DEFAULTS = { easeIn: 0.6, hold: 1, easeOut: 0.7 }
+
 function ZoomPopover(props: {
   zoom: Zoom
   defaults: ZoomSettings
   style: React.CSSProperties
   onChange: (patch: Partial<Zoom>) => void
+  onParts: (patch: Partial<Zoom>) => void
 }) {
-  const { zoom, defaults, onChange } = props
+  const { zoom, defaults, onChange, onParts } = props
   const r = resolveZoom(zoom, defaults)
   const edited = zoom.level !== undefined || zoom.easeIn !== undefined || zoom.hold !== undefined || zoom.easeOut !== undefined
+  const ref = useReveal()
   return (
-    <div className="tl-pop" style={props.style}>
+    <div className="tl-pop" style={props.style} ref={ref}>
       <div className="pop-head">
         <strong>Zoom at {fmt(zoom.t)}</strong>
         {edited && (
@@ -642,12 +901,37 @@ function ZoomPopover(props: {
           </span>
         )}
       </div>
+      <div className="pop-parts">
+        <span className="muted small">Parts</span>
+        {(
+          [
+            ['easeIn', 'Zoom in'],
+            ['hold', 'Hold'],
+            ['easeOut', 'Zoom out'],
+          ] as const
+        ).map(([k, label]) => {
+          const on = r[k] > 0.001
+          const total = r.easeIn + r.hold + r.easeOut
+          const lastOne = on && total - r[k] < MIN_TOTAL
+          return (
+            <button
+              key={k}
+              className={on ? 'on' : ''}
+              disabled={lastOne}
+              title={lastOne ? 'A zoom needs at least one part' : on ? `Remove the ${label.toLowerCase()} part` : `Add a ${label.toLowerCase()} part`}
+              onClick={() => onParts({ [k]: on ? 0 : (defaults[k] || PART_DEFAULTS[k]) })}
+            >
+              {label}
+            </button>
+          )
+        })}
+      </div>
       <div className="pop-fields">
         <Slider label="Zoom level" value={r.level} min={1.2} max={3} step={0.1} unit="×" onChange={(v) => onChange({ level: v })} />
         <Slider label="Focus left to right" value={zoom.x} min={0} max={1} step={0.01} unit="" onChange={(v) => onChange({ x: v })} />
         <Slider label="Focus top to bottom" value={zoom.y} min={0} max={1} step={0.01} unit="" onChange={(v) => onChange({ y: v })} />
       </div>
-      <p className="muted small pop-hint">Drag the dividers above to change how long each part lasts.</p>
+      <p className="muted small pop-hint">Drag the dividers above to change where each part starts and ends. Turn a part off to drop it.</p>
     </div>
   )
 }
@@ -655,8 +939,9 @@ function ZoomPopover(props: {
 const SPEED_CHIPS = [0.25, 0.5, 2, 4, 8]
 
 function SpeedPopover(props: { rate: number; style: React.CSSProperties; onChange: (rate: number) => void }) {
+  const ref = useReveal()
   return (
-    <div className="tl-pop" style={props.style}>
+    <div className="tl-pop" style={props.style} ref={ref}>
       <div className="pop-head">
         <strong>Speed</strong>
         <span className="muted small">{props.rate < 1 ? 'Slower' : props.rate > 1 ? 'Faster' : 'Normal'}</span>
@@ -672,6 +957,69 @@ function SpeedPopover(props: { rate: number; style: React.CSSProperties; onChang
       <p className="muted small pop-hint">Drag the block's edges to choose where it starts and ends.</p>
     </div>
   )
+}
+
+const EPS = 0.001
+const MIN_CLIP = 0.3
+
+function subtractRange(cuts: Section[], s: number, e: number): Section[] {
+  const out: Section[] = []
+  for (const c of cuts) {
+    if (c.end <= s + EPS || c.start >= e - EPS) {
+      out.push(c)
+      continue
+    }
+    if (s - c.start > EPS) out.push({ id: newId(), start: c.start, end: s })
+    if (c.end - e > EPS) out.push({ id: newId(), start: e, end: c.end })
+  }
+  return out
+}
+
+// Moves one edge of one clip to `target`, from the edit as it was before the drag.
+// Shortening a clip cuts the end off; lengthening it only reaches into footage that
+// was cut, and stops at the next clip. Split points follow the edge so the clips and
+// the cut stay lined up.
+function moveEdge(base: EditState, p: Piece, which: 'l' | 'r', target: number, duration: number): { edit: EditState; at: number } {
+  let cuts = base.cuts.map((c) => ({ ...c }))
+  let splits = [...base.splits]
+  const edge = which === 'r' ? p.end : p.start
+  let at = edge
+  const mark = (x: number) => {
+    if (x > 0.05 && x < duration - 0.05) splits.push(x)
+  }
+  const shortening = which === 'r' ? target < edge : target > edge
+  if (shortening) {
+    at = which === 'r' ? Math.max(target, p.start + MIN_CLIP) : Math.min(target, p.end - MIN_CLIP)
+    if (Math.abs(at - edge) > EPS) {
+      cuts.push(which === 'r' ? { id: newId(), start: at, end: edge } : { id: newId(), start: edge, end: at })
+      mark(at)
+    } else at = edge
+  } else if (target !== edge) {
+    const gap = mergeCuts(cuts).find((g) => (which === 'r' ? Math.abs(g.start - edge) < EPS : Math.abs(g.end - edge) < EPS))
+    const room = gap ? (which === 'r' ? gap.end : gap.start) : edge
+    at = which === 'r' ? Math.min(target, room) : Math.max(target, room)
+    if (Math.abs(at - edge) > EPS) {
+      cuts = which === 'r' ? subtractRange(cuts, edge, at) : subtractRange(cuts, at, edge)
+      // Split points inside the footage that was just given back are stale: that part
+      // now belongs to this clip.
+      const lo = Math.min(edge, at) - EPS
+      const hi = Math.max(edge, at) + EPS
+      splits = splits.filter((x) => x < lo || x > hi)
+      mark(at)
+    } else at = edge
+  }
+  return { edit: normalizeTrim({ ...base, cuts, splits: [...new Set(splits)].sort((a, b) => a - b) }), at }
+}
+
+// The deleted sections, sorted and with overlaps joined.
+function mergeCuts(cuts: { start: number; end: number }[]) {
+  const out: { start: number; end: number }[] = []
+  for (const c of [...cuts].sort((a, b) => a.start - b.start)) {
+    const last = out[out.length - 1]
+    if (last && c.start <= last.end + 1e-6) last.end = Math.max(last.end, c.end)
+    else out.push({ start: c.start, end: c.end })
+  }
+  return out
 }
 
 function patchZoom(setEdit: SetEdit, id: string, patch: Partial<Zoom>) {
