@@ -2244,6 +2244,92 @@ details.fold > summary .small {
   outline-offset: -2px;
   background: #fff;
 }
+/* ---- Text overlays -------------------------------------------------------- */
+/* Drawn over the recording area (not inside the zoom), so a zoom moves the recording
+   under the text but never the text. Sizes are in cqw of the recording area. */
+.ov-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+}
+.ov {
+  position: absolute;
+  visibility: hidden; /* the paint loop shows each one at its moment */
+  white-space: pre;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+.ov:active {
+  cursor: grabbing;
+}
+.ov-layer.passive .ov {
+  pointer-events: none;
+}
+.ov.on {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 4px;
+}
+.ov.editing {
+  cursor: text;
+  user-select: text;
+  outline-style: dashed;
+}
+.ov.editing:focus {
+  outline: 2px dashed #5b5bf0;
+}
+
+/* Text lane: a muted slate block per overlay. */
+.tl-block.text {
+  min-width: 0;
+  padding: 0 16px;
+  justify-content: flex-start;
+  overflow: hidden;
+  background: rgba(84, 98, 122, 0.2);
+  color: #2f3a4d;
+}
+.tl-block.text .tl-text {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tl-block.text.on {
+  z-index: 3; /* above a neighbour it overlaps */
+  background: rgba(84, 98, 122, 0.28);
+  box-shadow: 0 0 0 2px #5b5bf0;
+}
+
+/* Text pop-up */
+.text-pop {
+  scroll-margin: 12px;
+}
+.text-pop .pop-head .small {
+  margin: 0;
+}
+.text-pop .pop-text {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: #f1f1f3;
+  color: #1a1a1f;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.35;
+  resize: none;
+}
+.text-pop .pop-text:focus {
+  outline: 2px solid #5b5bf0;
+  outline-offset: -2px;
+  background: #fff;
+}
 .versions-pop .v-confirm {
   display: flex;
   flex: none;
@@ -2284,4 +2370,25 @@ details.fold > summary .small {
 .audio-meta .small,
 .audio-list .small {
   margin: 0;
+}
+.text-pop .chips {
+  flex-wrap: wrap;
+}
+.text-pop .chip-gap {
+  margin-left: 8px;
+}
+.pop-trio {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  justify-content: space-between;
+  margin-top: 10px;
+}
+.pop-trio .stepper button {
+  width: 24px;
+}
+.pop-trio .stepper input {
+  width: 2.3em;
+}
+.pop-trio .stepper label {
+  padding: 0 6px;
 }

@@ -42,7 +42,7 @@ Pick a recording in the sidebar, edit it, then press **Export MP4**. Exports lan
 | Part | What | Status |
 |---|---|---|
 | **Recorder** | A macOS command-line tool that records the screen or one window and logs every click and cursor position | Working |
-| **Editor** | React + Vite app on localhost: auto zoom, smoothed cursor, backgrounds, aspect ratios, timeline, MP4 export | Working |
+| **Editor** | React + Vite app on localhost: auto zoom, smoothed cursor, backgrounds, aspect ratios, timeline, text overlays, MP4 export | Working |
 | **Agent review loop** | Pin comments on the video, send them to Claude Code, and it changes the edit for you, saving a version you can roll back | Working: see [Review loop](#review-loop) |
 
 ```
@@ -73,6 +73,17 @@ In the **Edit** tab:
 
 Music and sounds you add are kept in `audio/` (not in git) and are mixed into the MP4 on export. Tracks whose license needs a credit get a `-credits.txt` file next to the export.
 
+## Text
+
+In the **Edit** tab, **+ Text** (or **T**) puts a label in the middle of the video at the playhead, ready to type into. Press Enter to keep it.
+
+- Drag the text on the video to move it. Double-click it to change the words there.
+- Drag its block along the **Text** lane to move it in time, or drag the block's edges to choose when it shows and goes.
+- Click the block (or the text) for its pop-up: the words, a look (Plain, Dark label, Light label), alignment, bold, size and fades.
+- Delete removes it; ⌘Z undoes any of these.
+
+Text stays put on the frame when the video zooms, and keeps its place when you change the shape or padding. It's drawn into the MP4 exactly as you see it.
+
 ## Review loop
 
 Leave notes on the video and let Claude Code make the changes. It uses your normal Claude Code login, so no API key is needed.
@@ -84,7 +95,7 @@ Leave notes on the video and let Claude Code make the changes. It uses your norm
    - in a Claude Code session in this folder, run `/apply-comments`.
 4. The open editor loads the new edit by itself. Each comment shows what the agent did, or why it couldn't. The status goes back to **In review**, and the edit from before is saved in the **Versions** menu, so you can undo or restore it.
 
-The agent only changes the edit through `scripts/review.mjs`, which checks the change, refuses to overwrite edits it didn't see, and snapshots the old edit first. It can add music and sound effects too, including finding free ones online. Things the editor can't do yet (text overlays, new footage) are left open with a note.
+The agent only changes the edit through `scripts/review.mjs`, which checks the change, refuses to overwrite edits it didn't see, and snapshots the old edit first. It can add music and sound effects too, including finding free ones online, and text: a comment like "add a label here saying Upload your photo" becomes a text overlay at that moment and spot. Things the editor can't do yet (new footage) are left open with a note.
 
 ## Contributing
 

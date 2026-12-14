@@ -15,6 +15,8 @@ import {
   type LookSettings,
 } from './look'
 import { Timeline, type Sel } from './Timeline'
+import { normalizeOverlay, overlayOpacity, type TextOverlay } from './overlay'
+import { TextLayer } from './TextLayer'
 import { migrateProject, type EventsFile, type ProjectFile, type ReviewComment, type ReviewStatus, type StudioEvent } from './types'
 import { Versions } from './Versions'
 import { Slider, Toggle } from './ui'
@@ -157,6 +159,8 @@ export function Preview({
     const fresh = emptyEdit(duration, candidates)
     if (!from) return fresh
     const e = { ...fresh, ...from.edit }
+    // Files from before text overlays have none; hand-written ones may leave style out.
+    e.overlays = Array.isArray(e.overlays) ? e.overlays.map(normalizeOverlay) : []
     return { ...e, trim: { start: Math.max(0, e.trim.start), end: Math.min(duration, e.trim.end) } }
   }
   const [edit, setEditState] = useState<EditState>(() => loadEdit(saved))
@@ -433,8 +437,16 @@ export function Preview({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const live = useRef({ clicks, edit, zoom })
-  live.current = { clicks, edit, zoom }
+  // Text overlays: the one being typed into on the video, if any.
+  const [editingText, setEditingText] = useState<string | null>(null)
+  const textEls = useRef(new Map<string, HTMLElement>())
+  const textRef = (id: string) => (el: HTMLElement | null) => {
+    if (el) textEls.current.set(id, el)
+    else textEls.current.delete(id)
+  }
+
+  const live = useRef({ clicks, edit, zoom, selected, playing, editingText })
+  live.current = { clicks, edit, zoom, selected, playing, editingText }
 
   // Audio: music and sound effects play along with the preview, from the same plan the
   // export uses, so what you hear is what ends up in the MP4.
@@ -480,8 +492,19 @@ export function Preview({
     const canvas = canvasRef.current
     const stage = zoomRef.current
     if (!canvas || !stage) return
-    const { clicks, edit, zoom } = live.current
+    const { clicks, edit, zoom, selected, playing, editingText } = live.current
     stage.style.transform = cameraTransform(cameraAt(edit.zooms, t, zoom, edit.trim.end))
+
+    // Text overlays show between their start and end and fade at the edges. The one you
+    // are working on shows fully while paused, so you can see what you're changing.
+    for (const o of edit.overlays) {
+      const el = textEls.current.get(o.id)
+      if (!el) continue
+      let a = overlayOpacity(edit, o, t)
+      if (o.id === editingText || (!playing && selected?.kind === 'text' && selected.id === o.id && t >= o.start && t < o.end)) a = 1
+      el.style.opacity = String(a)
+      el.style.visibility = a > 0.001 ? 'visible' : 'hidden'
+    }
 
     const ctx = canvas.getContext('2d')!
     ctx.clearRect(0, 0, canvas.width, canvas.height)
@@ -661,6 +684,11 @@ export function Preview({
       }
       const tag = (e.target as HTMLElement).tagName
       const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+      if (!typing && !(e.target as HTMLElement).isContentEditable && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 't') {
+        e.preventDefault()
+        addTextRef.current()
+        return
+      }
       if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'c') {
         e.preventDefault()
         startCommentingRef.current()
@@ -725,6 +753,27 @@ export function Preview({
     setSelected({ kind: 'sound', id: cue.id })
     engine.current!.preview(cue.sound, cue.volume)
   }
+
+  // + Text: a 2-second label in the middle of the frame at the playhead, ready to type into.
+  const addText = () => {
+    const v = videoRef.current
+    v?.pause()
+    const { trim, cuts } = live.current.edit
+    let start = Math.min(Math.max(v?.currentTime ?? time, trim.start), Math.max(trim.start, trim.end - 0.5))
+    const cut = inSection(cuts, start)
+    if (cut) start = Math.min(cut.end, Math.max(trim.start, trim.end - 0.5))
+    const end = Math.min(start + 2, trim.end)
+    const o: TextOverlay = normalizeOverlay({ id: newId(), start, end, text: 'Your text', x: 0.5, y: 0.5 })
+    setEdit((e) => ({ ...e, overlays: [...e.overlays, o] }))
+    setMode('edit') // T works from the Style tab too; the Text lane is in Edit
+    setSelected({ kind: 'text', id: o.id })
+    setEditingText(o.id)
+    if (v && Math.abs(v.currentTime - start) > 1e-3) seek(start)
+  }
+  const addTextRef = useRef(addText)
+  addTextRef.current = addText
+  const patchText = (id: string, patch: Partial<TextOverlay>) =>
+    setEdit((e) => ({ ...e, overlays: e.overlays.map((o) => (o.id === id ? { ...o, ...patch } : o)) }))
 
   const setL = <K extends keyof LookSettings>(key: K, value: LookSettings[K]) =>
     setLook((l) => ({ ...l, [key]: value }))
@@ -928,6 +977,17 @@ export function Preview({
             </div>
           )}
         </div>
+        <TextLayer
+          overlays={edit.overlays}
+          selectedId={selected?.kind === 'text' ? selected.id : null}
+          editingId={exportMode ? null : editingText}
+          interactive={!exportMode && !commenting}
+          register={textRef}
+          onSelect={(id) => setSelected({ kind: 'text', id })}
+          onMove={(id, x, y) => patchText(id, { x, y })}
+          onEdit={setEditingText}
+          onText={(id, text) => patchText(id, { text })}
+        />
       </div>
     </div>
   )
@@ -1047,6 +1107,9 @@ export function Preview({
             <button onClick={addZoom}>+ Zoom</button>
             <button onClick={addSpeed}>+ Speed</button>
             <button onClick={addSound} title="Put a sound effect at the playhead">+ Sound</button>
+            <button onClick={addText} title="Put text on the video at the playhead (T)">
+              + Text <kbd>T</kbd>
+            </button>
             <button onClick={cutAtPlayhead} title="Cut the video at the playhead (⌘B)">
               Cut <kbd>⌘B</kbd>
             </button>

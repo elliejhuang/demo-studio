@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { BUILTIN_SOUNDS, soundTitle, type LibraryItem, type MusicTrack, type SoundCue } from './audio'
 import { PlayButton } from './AudioPanel'
 import { addSplit, deletePiece, fmt, normalizeTrim, piecesOf, type EditState, type Piece, type Section, type SpeedSection } from './edit'
+import { TEXT_PRESETS, type TextAlign, type TextOverlay } from './overlay'
 import { Slider } from './ui'
 import { newId, resolveZoom, zoomSpan, type Zoom, type ZoomSettings } from './zoom'
 
-export type Sel = { kind: 'zoom' | 'speed' | 'piece' | 'sound' | 'music'; id: string }
+export type Sel = { kind: 'zoom' | 'speed' | 'piece' | 'sound' | 'music' | 'text'; id: string }
 type SetEdit = (f: (e: EditState) => EditState) => void
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
@@ -483,7 +484,8 @@ export function Timeline(p: TimelineProps) {
   useEffect(() => {
     if (!selected) return
     const onDown = (e: PointerEvent) => {
-      if (!(e.target as Element).closest('.timeline')) setSelected(null)
+      // Text overlays on the video belong to the timeline's selection too.
+      if (!(e.target as Element).closest('.timeline, .ov')) setSelected(null)
     }
     document.addEventListener('pointerdown', onDown)
     return () => document.removeEventListener('pointerdown', onDown)
@@ -543,6 +545,34 @@ export function Timeline(p: TimelineProps) {
         const t = clamp(snapTo(shift(orig, dt)), editRef.current.trim.start, editRef.current.trim.end - 0.05)
         setEdit((x) => ({ ...x, sounds: x.sounds.map((s) => (s.id === c.id ? { ...s, t } : s)) }))
         p.onSeek(t, true)
+      },
+      () => setSnap(null),
+    )
+  }
+
+  // A text block: drag it along the Text lane, or drag an edge to change when the text
+  // shows or goes. The playhead follows, just inside the block so the text stays in view.
+  const dragText = (o: TextOverlay, mode: 'move' | 'l' | 'r') => (e: React.PointerEvent) => {
+    setSelected({ kind: 'text', id: o.id })
+    const orig = { start: o.start, end: o.end }
+    const len = orig.end - orig.start
+    const { trim } = editRef.current
+    const snapTo = mode === 'move' ? (t: number) => t : snapper()
+    startDrag(
+      e,
+      (dt) => {
+        let start = orig.start
+        let end = orig.end
+        if (mode === 'move') {
+          start = clamp(shift(orig.start, dt), Math.min(trim.start, orig.start), Math.max(trim.start, trim.end - len))
+          end = start + len
+        } else if (mode === 'l') {
+          start = clamp(snapTo(shift(orig.start, dt)), Math.min(trim.start, orig.start), orig.end - MIN_LEN)
+        } else {
+          end = clamp(snapTo(shift(orig.end, dt)), orig.start + MIN_LEN, Math.max(trim.end, orig.end))
+        }
+        patchText(setEdit, o.id, { start: round(start), end: round(end) })
+        p.onSeek(mode === 'r' ? Math.max(start, end - 0.02) : start, true)
       },
       () => setSnap(null),
     )
@@ -689,12 +719,14 @@ export function Timeline(p: TimelineProps) {
   const selSpeed = selected?.kind === 'speed' ? edit.speeds.find((s) => s.id === selected.id) : undefined
   const selSound = selected?.kind === 'sound' ? edit.sounds.find((s) => s.id === selected.id) : undefined
   const selMusic = selected?.kind === 'music' ? edit.music : null
+  const selText = selected?.kind === 'text' ? edit.overlays.find((o) => o.id === selected.id) : undefined
 
   const ghosts = p.candidates.filter((c) => !edit.zooms.some((z) => z.id === c.id) && c.t >= edit.trim.start && c.t <= edit.trim.end && !inGap(c.t))
   const ghostRow = ghosts.length > 0 ? GHOST_ROW : 0
   const zoomLaneBottom = STRIP_TOP + STRIP_H + LANE_GAP + (inFocus ? FOCUS_H : LANE_H)
   const speedLaneBottom = STRIP_TOP + STRIP_H + LANE_GAP + LANE_H + ghostRow + LANE_GAP + LANE_H
-  const soundLaneBottom = speedLaneBottom + LANE_GAP + LANE_H
+  const textLaneBottom = speedLaneBottom + LANE_GAP + LANE_H
+  const soundLaneBottom = textLaneBottom + LANE_GAP + LANE_H
   const popW = Math.min(POP_W, trackW || POP_W)
   // Where a recording time sits across the timeline, 0 to 1, in the same display time as
   // everything else (so cuts before it don't push its pop-up off to one side).
@@ -702,10 +734,10 @@ export function Timeline(p: TimelineProps) {
     const f = (toDisp(t) - dvs) / viewLen
     return Number.isFinite(f) ? f : 0.5
   }
-  const popPlace = (centerFrac: number, laneBottom: number) => {
+  const popPlace = (centerFrac: number, laneBottom: number, w = popW) => {
     const center = centerFrac * trackW
-    const left = clamp(center - popW / 2, 0, Math.max(0, trackW - popW))
-    return { left, top: laneBottom + 8, width: popW, ['--caret' as string]: `${clamp(center - left, 16, popW - 16)}px` }
+    const left = clamp(center - w / 2, 0, Math.max(0, trackW - w))
+    return { left, top: laneBottom + 8, width: w, ['--caret' as string]: `${clamp(center - left, 16, w - 16)}px` }
   }
 
   // The filmstrip is cut into one rounded shape per kept clip, with a little gap
@@ -905,6 +937,22 @@ export function Timeline(p: TimelineProps) {
           })}
         </div>
 
+        <div className={`tl-lane text ${inFocus ? 'dim' : ''}`} onPointerDown={() => setSelected(null)}>
+          <span className="tl-lanename">Text</span>
+          {edit.overlays.map((o) => {
+            const on = selected?.kind === 'text' && selected.id === o.id
+            const box = seg(o.start, o.end)
+            if (!box) return null
+            return (
+              <div key={o.id} className={`tl-block text ${on ? 'on' : ''}`} style={box} onPointerDown={dragText(o, 'move')} title="Drag to move it. Click to change the text and look.">
+                <span className={`edge l ${on ? 'bar' : ''}`} title="Drag to change when the text appears" onPointerDown={dragText(o, 'l')} />
+                <span className="tl-text">{o.text}</span>
+                <span className={`edge r ${on ? 'bar' : ''}`} title="Drag to change when the text goes" onPointerDown={dragText(o, 'r')} />
+              </div>
+            )
+          })}
+        </div>
+
         <div className={`tl-lane sound ${inFocus ? 'dim' : ''}`} onPointerDown={() => setSelected(null)}>
           <span className="tl-lanename">Sound</span>
           {edit.music &&
@@ -979,6 +1027,14 @@ export function Timeline(p: TimelineProps) {
             style={popPlace(frac(selSound.t), soundLaneBottom)}
             onChange={(patch) => setEdit((x) => ({ ...x, sounds: x.sounds.map((s) => (s.id === selSound.id ? { ...s, ...patch } : s)) }))}
             onListen={p.onListen}
+          />
+        )}
+        {selText && trackW > 0 && (
+          <TextPopover
+            key={selText.id}
+            overlay={selText}
+            style={popPlace(frac((selText.start + selText.end) / 2), textLaneBottom, Math.min(TEXT_POP_W, trackW || TEXT_POP_W))}
+            onChange={(patch) => patchText(setEdit, selText.id, patch)}
           />
         )}
         {selMusic && trackW > 0 && (
@@ -1163,6 +1219,77 @@ function MusicPopover(props: {
   )
 }
 
+const TEXT_POP_W = 372
+const ALIGNS: { id: TextAlign; title: string }[] = [
+  { id: 'left', title: 'Left' },
+  { id: 'center', title: 'Centre' },
+  { id: 'right', title: 'Right' },
+]
+
+function TextPopover(props: { overlay: TextOverlay; style: React.CSSProperties; onChange: (patch: Partial<TextOverlay>) => void }) {
+  const { overlay: o, onChange } = props
+  const ref = useReveal()
+  // Clearing the box doesn't leave empty text on the video; it keeps the last words until you type new ones.
+  const [draft, setDraft] = useState<string | null>(null)
+  return (
+    <div className="tl-pop text-pop" style={props.style} ref={ref}>
+      <div className="pop-head">
+        <strong>Text at {fmt(o.start)}</strong>
+        <span className="muted small">{(o.end - o.start).toFixed(1)}s</span>
+      </div>
+      <textarea
+        className="pop-text"
+        rows={Math.min(4, Math.max(1, (draft ?? o.text).split('\n').length))}
+        value={draft ?? o.text}
+        aria-label="Text"
+        placeholder="Type the text"
+        onChange={(e) => {
+          setDraft(e.target.value)
+          if (e.target.value.trim()) onChange({ text: e.target.value })
+        }}
+        onBlur={() => setDraft(null)}
+        onKeyDown={(e) => e.stopPropagation()}
+      />
+      <div className="chips">
+        {TEXT_PRESETS.map((x) => (
+          <button key={x.id} className={o.preset === x.id ? 'on' : ''} onClick={() => onChange({ preset: x.id })}>
+            {x.title}
+          </button>
+        ))}
+      </div>
+      <div className="chips">
+        {ALIGNS.map((x) => (
+          <button key={x.id} className={o.align === x.id ? 'on' : ''} onClick={() => onChange(alignTo(o, x.id))} title={`Line up the text on its ${x.title.toLowerCase()}`}>
+            {x.title}
+          </button>
+        ))}
+        <button className={`chip-gap ${o.weight === 'bold' ? 'on' : ''}`} onClick={() => onChange({ weight: o.weight === 'bold' ? 'regular' : 'bold' })}>
+          Bold
+        </button>
+      </div>
+      <div className="pop-trio">
+        <Slider label="Size" value={o.size} min={1} max={15} step={0.5} unit="" onChange={(size) => onChange({ size })} />
+        <Slider label="Fade in" value={o.fadeIn} min={0} max={3} step={0.1} unit="s" onChange={(fadeIn) => onChange({ fadeIn })} />
+        <Slider label="Fade out" value={o.fadeOut} min={0} max={3} step={0.1} unit="s" onChange={(fadeOut) => onChange({ fadeOut })} />
+      </div>
+      <p className="muted small pop-hint">Drag the text on the video to move it, or double-click it to type there. Drag the block's edges to choose when it shows.</p>
+    </div>
+  )
+}
+
+// Changing the alignment keeps the text where it is on screen: the anchor moves to the
+// edge (or middle) it now lines up on, by the text's current width.
+function alignTo(o: TextOverlay, align: TextAlign): Partial<TextOverlay> {
+  if (align === o.align) return {}
+  const el = document.querySelector<HTMLElement>(`.ov-layer [data-id="${o.id}"]`)
+  const layer = el?.parentElement
+  if (!el || !layer || !layer.offsetWidth) return { align }
+  const w = el.offsetWidth / layer.offsetWidth
+  const left = o.align === 'left' ? o.x : o.align === 'right' ? o.x - w : o.x - w / 2
+  const x = align === 'left' ? left : align === 'right' ? left + w : left + w / 2
+  return { align, x: Math.round(clamp(x, 0, 1) * 1000) / 1000 }
+}
+
 const EPS = 0.001
 const MIN_CLIP = 0.3
 
@@ -1234,6 +1361,10 @@ function patchSpeed(setEdit: SetEdit, id: string, patch: Partial<SpeedSection>) 
   setEdit((e) => ({ ...e, speeds: e.speeds.map((s) => (s.id === id ? { ...s, ...patch } : s)) }))
 }
 
+function patchText(setEdit: SetEdit, id: string, patch: Partial<TextOverlay>) {
+  setEdit((e) => ({ ...e, overlays: e.overlays.map((o) => (o.id === id ? { ...o, ...patch } : o)) }))
+}
+
 function removeSelected(setEdit: SetEdit, sel: Sel) {
   setEdit((e) => ({
     ...e,
@@ -1241,5 +1372,6 @@ function removeSelected(setEdit: SetEdit, sel: Sel) {
     speeds: sel.kind === 'speed' ? e.speeds.filter((s) => s.id !== sel.id) : e.speeds,
     sounds: sel.kind === 'sound' ? e.sounds.filter((s) => s.id !== sel.id) : e.sounds,
     music: sel.kind === 'music' ? null : e.music,
+    overlays: sel.kind === 'text' ? e.overlays.filter((o) => o.id !== sel.id) : e.overlays,
   }))
 }

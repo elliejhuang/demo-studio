@@ -1,4 +1,5 @@
 import { DEFAULT_CLICK_SOUND, type ClickSound, type MusicTrack, type SoundCue } from './audio'
+import type { TextOverlay } from './overlay'
 import { newId, type Zoom } from './zoom'
 
 export interface Section {
@@ -24,10 +25,12 @@ export interface EditState {
   sounds: SoundCue[]
   music: MusicTrack | null
   clickSound: ClickSound
+  // Text on the video, shown between two moments of the recording.
+  overlays: TextOverlay[]
 }
 
 export function emptyEdit(duration: number, zooms: Zoom[]): EditState {
-  return { trim: { start: 0, end: duration }, splits: [], cuts: [], speeds: [], zooms, sounds: [], music: null, clickSound: { ...DEFAULT_CLICK_SOUND } }
+  return { trim: { start: 0, end: duration }, splits: [], cuts: [], speeds: [], zooms, sounds: [], music: null, clickSound: { ...DEFAULT_CLICK_SOUND }, overlays: [] }
 }
 
 export const inSection = (list: Section[], t: number) => list.find((s) => t >= s.start && t < s.end)
