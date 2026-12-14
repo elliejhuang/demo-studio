@@ -17,6 +17,7 @@ const STRIP_H = 64
 const LANE_GAP = 10
 const LANE_H = 42
 const FOCUS_H = 66
+const GHOST_ROW = 26 // the row of dotted "add back" buttons under the zoom lane
 const POP_W = 340
 
 function useThumbs(src: string, duration: number) {
@@ -92,6 +93,9 @@ export function Timeline(p: TimelineProps) {
   const thumbs = useThumbs(p.src, duration)
   const [snap, setSnap] = useState<{ t: number; hit: boolean } | null>(null)
   const [focus, setFocus] = useState<{ id: string; vs: number; ve: number } | null>(null)
+  // A zoom is selected with one click; double-clicking opens it (focus lane + controls).
+  const [openId, setOpenId] = useState<string | null>(null)
+  const lastTap = useRef<{ id: string; at: number } | null>(null)
   const [dragging, setDragging] = useState(false)
   const [trackW, setTrackW] = useState(0)
 
@@ -116,14 +120,17 @@ export function Timeline(p: TimelineProps) {
   const selZoom = selected?.kind === 'zoom' ? edit.zooms.find((z) => z.id === selected.id) : undefined
   const selPiece = selected?.kind === 'piece' ? pieces.find((x) => x.id === selected.id) : undefined
 
-  // Opening a zoom fits the lane to it.
+  // Opening a zoom fits the lane to it. Selecting something else closes it.
   useEffect(() => {
-    if (!selected || selected.kind !== 'zoom') return setFocus(null)
-    const z = editRef.current.zooms.find((x) => x.id === selected.id)
+    if (openId && !(selected?.kind === 'zoom' && selected.id === openId)) setOpenId(null)
+  }, [selected, openId])
+  useEffect(() => {
+    if (!openId) return setFocus(null)
+    const z = editRef.current.zooms.find((x) => x.id === openId)
     setFocus(z ? { id: z.id, ...viewFor(z, defaultsRef.current) } : null)
-  }, [selected?.kind, selected?.id])
+  }, [openId])
 
-  const inFocus = !!(focus && selZoom && focus.id === selZoom.id)
+  const inFocus = !!(openId && focus && selZoom && focus.id === selZoom.id && openId === selZoom.id)
   const view = inFocus ? { vs: focus!.vs, ve: focus!.ve } : { vs: 0, ve: duration }
   const viewLen = view.ve - view.vs
   const lp = (t: number) => `${((t - view.vs) / viewLen) * 100}%`
@@ -313,10 +320,21 @@ export function Timeline(p: TimelineProps) {
       e,
       (x) => {
         if (Math.abs(x - x0) > 3) moved = true
-        if (moved) patchZoom(setEdit, z.id, { t: clamp(t0 + ((x - x0) / rect.width) * duration, 0, duration) })
+        if (moved) {
+          setSelected({ kind: 'zoom', id: z.id })
+          patchZoom(setEdit, z.id, { t: clamp(t0 + ((x - x0) / rect.width) * duration, 0, duration) })
+        }
       },
       () => {
-        if (!moved) {
+        if (moved) return
+        const now = Date.now()
+        const prev = lastTap.current
+        if (prev && prev.id === z.id && now - prev.at < 400) {
+          lastTap.current = null
+          setSelected({ kind: 'zoom', id: z.id })
+          setOpenId(z.id)
+        } else {
+          lastTap.current = { id: z.id, at: now }
           p.onSeek(z.t)
           setSelected({ kind: 'zoom', id: z.id })
         }
@@ -364,8 +382,10 @@ export function Timeline(p: TimelineProps) {
 
   const selSpeed = selected?.kind === 'speed' ? edit.speeds.find((s) => s.id === selected.id) : undefined
 
+  const ghosts = p.candidates.filter((c) => !edit.zooms.some((z) => z.id === c.id))
+  const ghostRow = ghosts.length > 0 ? GHOST_ROW : 0
   const zoomLaneBottom = STRIP_TOP + STRIP_H + LANE_GAP + (inFocus ? FOCUS_H : LANE_H)
-  const speedLaneBottom = STRIP_TOP + STRIP_H + LANE_GAP + LANE_H + LANE_GAP + LANE_H
+  const speedLaneBottom = STRIP_TOP + STRIP_H + LANE_GAP + LANE_H + ghostRow + LANE_GAP + LANE_H
   const popW = Math.min(POP_W, trackW || POP_W)
   const popPlace = (centerFrac: number, laneBottom: number) => {
     const center = centerFrac * trackW
@@ -385,7 +405,7 @@ export function Timeline(p: TimelineProps) {
           Cut <kbd>⌘B</kbd>
         </button>
         <span className="muted small">
-          Click a piece and press Delete to remove it. Drag the purple handles to trim.
+          Click a zoom or piece and press Delete to remove it, double-click a zoom to edit it. Drag the purple handles to trim.
         </span>
       </div>
 
@@ -460,22 +480,6 @@ export function Timeline(p: TimelineProps) {
             <span className="tl-lanename">Zoom</span>
           )}
 
-          {p.candidates
-            .filter((c) => !edit.zooms.some((z) => z.id === c.id))
-            .map((c) => (
-              <button
-                key={c.id}
-                className={`tl-ghost ${inFocus ? 'hidden' : ''}`}
-                style={{ left: pct(c.t) }}
-                title="Add this zoom back"
-                aria-label={`Add zoom at ${fmt(c.t)} back`}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => p.onRestoreZoom(c)}
-              >
-                +
-              </button>
-            ))}
-
           {edit.zooms.map((z) => {
             const span = zoomSpan(z, defaults)
             const r = resolveZoom(z, defaults)
@@ -535,6 +539,24 @@ export function Timeline(p: TimelineProps) {
             </>
           )}
         </div>
+
+        {ghosts.length > 0 && (
+          <div className="tl-ghostrow" onPointerDown={() => setSelected(null)}>
+            {ghosts.map((c) => (
+              <button
+                key={c.id}
+                className={`tl-ghost ${inFocus ? 'hidden' : ''}`}
+                style={{ left: pct(c.t) }}
+                title="Add this zoom back"
+                aria-label={`Add zoom at ${fmt(c.t)} back`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => p.onRestoreZoom(c)}
+              >
+                +
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="tl-lane" onPointerDown={() => setSelected(null)}>
           <span className="tl-lanename">Speed</span>

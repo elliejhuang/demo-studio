@@ -339,7 +339,7 @@ export function Preview({
           </button>
         </div>
         <span className="muted small">
-          {mode === 'edit' ? 'Timeline, zooms, trim and speed' : 'Background, frame and browser header'}
+          {mode === 'edit' ? 'Timeline, zooms, trim and speed' : 'Background, frame, browser header and auto zoom defaults'}
         </span>
         <span className="save-status">
           <span className={`muted small ${saveState === 'error' ? 'bad' : ''}`}>
@@ -421,49 +421,6 @@ export function Preview({
             onAddSpeed={addSpeed}
           />
 
-      <section className="panel">
-        <div className="panel-head">
-          <h3>Auto zoom defaults</h3>
-          <div className="row-actions">
-            <button onClick={() => regenerate()}>Regenerate from clicks</button>
-            <label className="check">
-              <input type="checkbox" checked={zoom.enabled} onChange={(e) => set('enabled', e.target.checked)} />
-              On
-            </label>
-          </div>
-        </div>
-        <div className="fields" data-disabled={!zoom.enabled}>
-          <Slider label="Zoom level" value={zoom.level} min={1.2} max={3} step={0.1} unit="×" onChange={(v) => set('level', v)} />
-          <Slider label="Zoom in" value={zoom.easeIn} min={0.2} max={1.5} step={0.1} unit="s" onChange={(v) => set('easeIn', v)} />
-          <Slider label="Hold after click" value={zoom.hold} min={0} max={3} step={0.1} unit="s" onChange={(v) => set('hold', v)} />
-          <Slider label="Zoom out" value={zoom.easeOut} min={0.2} max={1.5} step={0.1} unit="s" onChange={(v) => set('easeOut', v)} />
-          <label className="field">
-            <span>Easing</span>
-            <select value={zoom.easing} onChange={(e) => set('easing', e.target.value as EasingName)}>
-              <option value="smooth">Smooth</option>
-              <option value="snappy">Snappy</option>
-              <option value="linear">Linear</option>
-            </select>
-          </label>
-        </div>
-        <p className="muted small">
-          These apply to every zoom you haven't edited individually. {realClicks.length} logged click
-          {realClicks.length === 1 ? '' : 's'} in this take.
-          {testClicks.length > 0 && (
-            <label className="check inline">
-              <input
-                type="checkbox"
-                checked={useTest}
-                onChange={(e) => {
-                  setUseTest(e.target.checked)
-                  regenerate(e.target.checked)
-                }}
-              />
-              Use test clicks (4 made-up clicks on the cursor path, for trying the zoom)
-            </label>
-          )}
-        </p>
-      </section>
         </>
       )}
 
@@ -555,6 +512,50 @@ export function Preview({
             </select>
           </label>
         </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-head">
+          <h3>Auto zoom defaults</h3>
+          <div className="row-actions">
+            <button onClick={() => regenerate()}>Regenerate from clicks</button>
+            <label className="check">
+              <input type="checkbox" checked={zoom.enabled} onChange={(e) => set('enabled', e.target.checked)} />
+              On
+            </label>
+          </div>
+        </div>
+        <div className="fields" data-disabled={!zoom.enabled}>
+          <Slider label="Zoom level" value={zoom.level} min={1.2} max={3} step={0.1} unit="×" onChange={(v) => set('level', v)} />
+          <Slider label="Zoom in" value={zoom.easeIn} min={0.2} max={1.5} step={0.1} unit="s" onChange={(v) => set('easeIn', v)} />
+          <Slider label="Hold after click" value={zoom.hold} min={0} max={3} step={0.1} unit="s" onChange={(v) => set('hold', v)} />
+          <Slider label="Zoom out" value={zoom.easeOut} min={0.2} max={1.5} step={0.1} unit="s" onChange={(v) => set('easeOut', v)} />
+          <label className="field">
+            <span>Easing</span>
+            <select value={zoom.easing} onChange={(e) => set('easing', e.target.value as EasingName)}>
+              <option value="smooth">Smooth</option>
+              <option value="snappy">Snappy</option>
+              <option value="linear">Linear</option>
+            </select>
+          </label>
+        </div>
+        <p className="muted small">
+          These apply to every zoom you haven't edited individually. {realClicks.length} logged click
+          {realClicks.length === 1 ? '' : 's'} in this take.
+          {testClicks.length > 0 && (
+            <label className="check inline">
+              <input
+                type="checkbox"
+                checked={useTest}
+                onChange={(e) => {
+                  setUseTest(e.target.checked)
+                  regenerate(e.target.checked)
+                }}
+              />
+              Use test clicks (4 made-up clicks on the cursor path, for trying the zoom)
+            </label>
+          )}
+        </p>
       </section>
         </>
       )}
