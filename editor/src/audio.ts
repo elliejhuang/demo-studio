@@ -1,11 +1,13 @@
-import { inSection, keptRuns, outputTime, type EditState } from './edit'
+import type { EditState } from './edit'
+import { inSection, keptRuns, outputTime, type Layout, type Run } from './sequence.js'
+import type { ProjectEdit } from './types'
 
 // Sounds are named by where they come from:
 //   builtin/<name>  one of the four sounds that ship with the editor (editor/public/sounds)
 //   library/<file>  a file in your sound library (the audio/ folder), imported or found online
 export type SoundId = string
 
-// A sound effect at one moment of the recording (recording time, like everything in the edit).
+// A sound effect at one moment of the finished video (project time).
 export interface SoundCue {
   id: string
   t: number
@@ -23,7 +25,7 @@ export interface MusicTrack {
   offset: number // seconds into the track to start from
 }
 
-// A sound on every click of the recording.
+// A sound on every click of a clip's recording.
 export interface ClickSound {
   on: boolean
   sound: SoundId
@@ -37,7 +39,7 @@ export const BUILTIN_SOUNDS: { id: SoundId; title: string }[] = [
   { id: 'builtin/ding', title: 'Ding' },
 ]
 
-export const DEFAULT_CLICK_SOUND: ClickSound = { on: false, sound: 'builtin/click', volume: 0.6 }
+export { DEFAULT_CLICK_SOUND } from './sequence.js'
 export const DEFAULT_MUSIC = { volume: 0.35, fadeIn: 1, fadeOut: 2, offset: 0 }
 
 // An entry in the sound library (audio/library.json).
@@ -78,29 +80,42 @@ export interface AudioTrack {
 export interface AudioPlan {
   total: number
   tracks: AudioTrack[]
-  // The recording's own sound, as the stretches of it that play, in order and at what speed.
-  // Only the export uses this; the preview hears it straight from the video element.
-  source?: { volume: number; runs: { a: number; b: number; rate: number }[] }
+  // Each clip's own sound, as the stretches of it that play, in order and at what speed,
+  // starting `at` seconds into the finished video. Only the export uses this; the preview
+  // hears it straight from the video element.
+  sources?: { media: string; at: number; volume: number; runs: Run[] }[]
 }
 
-export function audioPlan(edit: EditState, clicks: number[], hasSound = false): AudioPlan {
-  const total = outputTime(edit)
+// One clip, as the audio plan needs it.
+export interface PlanClip {
+  media: string
+  edit: EditState
+  clicks: number[] // recording time
+  hasSound: boolean
+}
+
+export function audioPlan(clips: PlanClip[], project: ProjectEdit, lay: Layout): AudioPlan {
+  const total = lay.total
   const tracks: AudioTrack[] = []
-  const m = edit.music
+  const m = project.music
   if (m && m.volume > 0) {
     tracks.push({ sound: m.sound, at: 0, volume: m.volume, offset: m.offset, loop: true, fadeIn: m.fadeIn, fadeOut: m.fadeOut, music: true })
   }
-  const kept = (t: number) => t >= edit.trim.start && t < edit.trim.end && !inSection(edit.cuts, t)
-  const cues: { t: number; sound: SoundId; volume: number }[] = [...(edit.sounds ?? [])]
-  const cs = edit.clickSound
-  if (cs?.on) for (const t of clicks) cues.push({ t, sound: cs.sound, volume: cs.volume })
-  for (const c of cues) {
-    if (!kept(c.t) || c.volume <= 0) continue
-    tracks.push({ sound: c.sound, at: outputTime(edit, c.t), volume: c.volume })
+  for (const c of project.sounds ?? []) {
+    if (!(c.t >= 0 && c.t < total) || c.volume <= 0) continue
+    tracks.push({ sound: c.sound, at: c.t, volume: c.volume })
   }
-  const vs = edit.videoSound
-  const source = hasSound && vs?.on && vs.volume > 0 ? { volume: vs.volume, runs: keptRuns(edit) } : undefined
-  return { total, tracks, source }
+  const sources: NonNullable<AudioPlan['sources']> = []
+  clips.forEach((clip, i) => {
+    const edit = clip.edit
+    const at = lay.slots[i]?.start ?? 0
+    const kept = (t: number) => t >= edit.trim.start && t < edit.trim.end && !inSection(edit.cuts, t)
+    const cs = edit.clickSound
+    if (cs?.on && cs.volume > 0) for (const t of clip.clicks) if (kept(t)) tracks.push({ sound: cs.sound, at: at + outputTime(edit, t), volume: cs.volume })
+    const vs = edit.videoSound
+    if (clip.hasSound && vs?.on && vs.volume > 0) sources.push({ media: clip.media, at, volume: vs.volume, runs: keptRuns(edit) })
+  })
+  return { total, tracks, sources }
 }
 
 // Plays an AudioPlan in the browser in step with the preview.

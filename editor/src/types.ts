@@ -14,10 +14,13 @@ export interface EventsFile {
   events: StudioEvent[]
 }
 
+import type { MusicTrack, SoundCue } from './audio'
 import type { EditState } from './edit'
 import type { Cover } from './Chrome'
 import type { LookSettings } from './look'
+import type { TextOverlay } from './overlay'
 import type { ZoomSettings } from './zoom'
+import { migrateProject as migrate } from './sequence.js'
 
 // Where a video is in review. The Phase 3 agent loop moves it between these.
 export type ReviewStatus = 'draft' | 'in_review' | 'changes_requested' | 'approved'
@@ -29,29 +32,60 @@ export const STATUS_LABEL: Record<ReviewStatus, string> = {
   approved: 'Approved',
 }
 
-// The edit spec: everything about a video's edit, saved to projects/<recording>.json.
+// How a clip whose shape isn't the frame's is fitted into it: on a blurred, enlarged copy
+// of itself, on black bars, or cropped to fill the frame.
+export type ClipFit = 'blur' | 'bars' | 'crop'
+
+// One clip of a project: a recording (a recorder take, an imported video or an image)
+// with its own edit, in its own recording time.
+export interface Clip {
+  id: string
+  media: string // the folder in recordings/
+  edit?: EditState // left out: untrimmed, with an auto zoom on each click
+  fit?: ClipFit // default blur
+  useTest?: boolean // use made-up sample clicks when the take has none
+  cover?: Cover // fake browser header over this clip
+}
+
+// What spans the whole project, in project time (seconds into the finished video).
+export interface ProjectEdit {
+  overlays: TextOverlay[]
+  sounds: SoundCue[]
+  music: MusicTrack | null
+}
+
+// Phase 2 (not built yet): a clip placed over the main sequence, from project time `start`,
+// inside a rectangle of the frame. Files may carry them; the editor keeps them as they are.
+export interface Layer {
+  id: string
+  clip: Clip
+  start: number
+  rect: { x: number; y: number; w: number; h: number }
+}
+
+// The edit spec: everything about a project, saved to projects/<name>.json.
 // Format is documented in docs/edit-spec.md. `revision` and `updatedAt` are stamped by the
 // server on every save that changes something; the editor never sets them.
 export interface ProjectFile {
-  version: 2
+  version: 3
   status: ReviewStatus
   revision?: number
   updatedAt?: string
-  edit: EditState
+  clips: Clip[]
+  edit: ProjectEdit
   zoom: ZoomSettings
   look: LookSettings
-  cover: Cover
-  useTest: boolean
-  // Notes pinned to a moment and a spot in the video. The review agent reads the open
-  // ones, changes the edit, then marks each one resolved and says what it did.
+  // Notes pinned to a moment (project time) and a spot in the frame. The review agent reads
+  // the open ones, changes the edit, then marks each one resolved and says what it did.
   comments?: ReviewComment[]
+  layers?: Layer[]
 }
 
 export interface ReviewComment {
   id: string
-  t: number // recording time, seconds
-  x: number // 0 to 1 across the recording
-  y: number // 0 to 1 down the recording
+  t: number // project time, seconds
+  x: number // 0 to 1 across the frame's recording area
+  y: number // 0 to 1 down it
   text: string
   createdAt: string
   resolved: boolean
@@ -59,14 +93,10 @@ export interface ReviewComment {
   resolvedAt?: string
 }
 
-// Older files on disk (version 1 had no status) are upgraded on load.
-export function migrateProject(raw: unknown): ProjectFile | null {
-  if (!raw || typeof raw !== 'object') return null
-  const f = raw as Partial<Omit<ProjectFile, 'version'>> & { version?: number }
-  if (f.version !== 1 && f.version !== 2) return null
-  const status: ReviewStatus = f.status && f.status in STATUS_LABEL ? f.status : 'draft'
-  const comments = Array.isArray(f.comments) ? f.comments : []
-  return { ...(f as Omit<ProjectFile, 'version'>), version: 2, status, comments }
+// Any saved file (version 1, 2 or 3) as version 3. Version 1 and 2 files edit the one
+// recording named like the project. See sequence.js.
+export function migrateProject(raw: unknown, name: string, duration?: number): ProjectFile | null {
+  return migrate(raw, name, duration)
 }
 
 // One saved snapshot in a recording's version history.

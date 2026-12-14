@@ -1,0 +1,294 @@
+// The timing core of a project: how clips play one after another, and how a version 1 or 2
+// edit (one recording) becomes a version 3 project (a list of clips). Plain JavaScript so
+// the editor, the dev server and scripts/review.mjs all share one copy. Types: sequence.d.ts.
+//
+// Two clocks:
+//   recording time  seconds into one clip's recording.mp4. A clip's own edit (trim, cuts,
+//                   speeds, zooms) is in this time.
+//   project time    seconds into the finished video, after every clip's cuts and speed
+//                   changes, with the clips end to end. Text, sound effects, music and
+//                   comments are in this time.
+
+export const inSection = (list, t) => list.find((s) => t >= s.start && t < s.end)
+
+export function rateAt(edit, t) {
+  return edit.speeds.find((s) => t >= s.start && t < s.end)?.rate ?? 1
+}
+
+// The kept part of a recording as stretches that each play at one speed, in order.
+export function keptRuns(edit) {
+  const stops = new Set([edit.trim.start, edit.trim.end])
+  for (const s of [...edit.cuts, ...edit.speeds]) {
+    stops.add(s.start)
+    stops.add(s.end)
+  }
+  const points = [...stops].filter((p) => p >= edit.trim.start && p <= edit.trim.end).sort((a, b) => a - b)
+  const runs = []
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i]
+    const b = points[i + 1]
+    const mid = (a + b) / 2
+    if (b <= a || inSection(edit.cuts, mid)) continue
+    runs.push({ a, b, rate: rateAt(edit, mid) })
+  }
+  return runs
+}
+
+// How long the kept part of a recording plays once cuts are removed and speed changes
+// applied. `upTo` (recording time) stops the walk early.
+export function outputTime(edit, upTo = Infinity) {
+  let total = 0
+  for (const r of keptRuns(edit)) {
+    const b = Math.min(r.b, upTo)
+    if (b <= r.a) break
+    total += (b - r.a) / r.rate
+  }
+  return total
+}
+
+// The recording time that plays `u` seconds into a clip's kept footage (the inverse of
+// outputTime). Exactly on the join of two runs, it is the start of the later one.
+export function recordingTimeAt(edit, u) {
+  const runs = keptRuns(edit)
+  let start = 0
+  for (const r of runs) {
+    const len = (r.b - r.a) / r.rate
+    if (u < start + len) return r.a + Math.max(0, u - start) * r.rate
+    start += len
+  }
+  return runs.length ? runs[runs.length - 1].b : edit.trim.start
+}
+
+// Where each clip sits in the finished video. Clips need a full edit (see fillClip).
+export function layout(clips) {
+  const slots = []
+  let start = 0
+  clips.forEach((c, index) => {
+    const len = outputTime(c.edit)
+    slots.push({ index, id: c.id, start, end: start + len })
+    start += len
+  })
+  return { slots, total: start }
+}
+
+// The clip and recording time playing at project time T. Exactly on the join of two clips
+// it is the later one; at (or past) the very end, the last frame of the last clip.
+export function locate(lay, clips, T) {
+  const { slots } = lay
+  if (!slots.length) return { index: -1, r: 0 }
+  let i = slots.findIndex((s) => T < s.end && s.end > s.start)
+  if (i < 0) {
+    i = slots.length - 1
+    while (i > 0 && slots[i].end <= slots[i].start) i--
+    return { index: i, r: clips[i].edit.trim.end }
+  }
+  return { index: i, r: recordingTimeAt(clips[i].edit, Math.max(0, T - slots[i].start)) }
+}
+
+// The project time at which clip `index` shows recording time r (clamped into its kept footage).
+export function projectTime(lay, clips, index, r) {
+  const s = lay.slots[index]
+  if (!s) return 0
+  return s.start + outputTime(clips[index].edit, r)
+}
+
+// Auto zooms from a recording's clicks: one per click, skipping clicks less than 0.6 s apart.
+export function zoomsFromClicks(clicks) {
+  const sorted = clicks.filter((c) => c.x >= 0 && c.x <= 1 && c.y >= 0 && c.y <= 1).sort((a, b) => a.t - b.t)
+  const zooms = []
+  for (const c of sorted) {
+    const last = zooms[zooms.length - 1]
+    if (last && c.t - last.t < 0.6) continue
+    zooms.push({ id: `auto-${Math.round(c.t * 1000)}`, t: c.t, x: c.x, y: c.y })
+  }
+  return zooms
+}
+
+export const DEFAULT_CLICK_SOUND = { on: false, sound: 'builtin/click', volume: 0.6 }
+export const DEFAULT_VIDEO_SOUND = { on: true, volume: 1 }
+
+// A clip's edit with every field filled in. A clip saved without an edit (a project made by
+// importing several files) starts untrimmed, with an auto zoom on each click if it has any.
+export function fillClipEdit(edit, duration, clicks = []) {
+  const e = edit && typeof edit === 'object' ? edit : {}
+  const trim = e.trim && typeof e.trim === 'object' ? e.trim : { start: 0, end: duration }
+  return {
+    trim: { start: Math.max(0, trim.start ?? 0), end: Math.min(duration, trim.end ?? duration) },
+    splits: Array.isArray(e.splits) ? e.splits : [],
+    cuts: Array.isArray(e.cuts) ? e.cuts : [],
+    speeds: Array.isArray(e.speeds) ? e.speeds : [],
+    zooms: Array.isArray(e.zooms) ? e.zooms : zoomsFromClicks(clicks),
+    clickSound: { ...DEFAULT_CLICK_SOUND, ...(e.clickSound ?? {}) },
+    videoSound: { ...DEFAULT_VIDEO_SOUND, ...(e.videoSound ?? {}) },
+  }
+}
+
+// A recording's clicks (from events.json). Takes with no logged clicks can still try the
+// zoom: "test" clicks are a few moments where the cursor is over the recorded area.
+export function clicksIn(events) {
+  const pointer = (events?.events ?? []).filter((e) => e.type === 'move' || e.type === 'down' || e.type === 'up')
+  const real = pointer.filter((e) => e.type === 'down').map((e) => ({ t: e.t, x: e.x, y: e.y }))
+  const inside = pointer.filter((e) => e.type === 'move' && e.x >= 0 && e.x <= 1 && e.y >= 0 && e.y <= 1)
+  const test =
+    inside.length < 8
+      ? []
+      : [0.15, 0.4, 0.55, 0.8].map((f) => {
+          const p = inside[Math.floor(inside.length * f)]
+          return { t: p.t, x: p.x, y: p.y }
+        })
+  return { real, test }
+}
+
+// A clip's full edit, as the editor opens it: a clip saved without an edit (just added to a
+// project) starts untrimmed, with zooms from its clicks (or test clicks if it has none).
+export function openClip(clip, events) {
+  const duration = events.video.duration
+  const { real, test } = clicksIn(events)
+  const useTest = clip.useTest ?? (clip.edit ? false : real.length === 0)
+  const fresh = fillClipEdit(undefined, duration, useTest ? test : real)
+  const e = clip.edit ? { ...fresh, ...clip.edit } : fresh
+  return {
+    useTest,
+    edit: {
+      trim: { start: Math.max(0, e.trim.start), end: Math.min(duration, e.trim.end) },
+      splits: e.splits,
+      cuts: e.cuts,
+      speeds: e.speeds,
+      zooms: e.zooms,
+      clickSound: e.clickSound,
+      videoSound: e.videoSound,
+    },
+  }
+}
+
+// Where a clip's picture sits in the frame (which has the first clip's shape), as fractions
+// of the frame: a clip of another shape is fitted inside it (blur, bars) or fills it (crop).
+export function clipRect(screenAspect, clipAspect, fit) {
+  if (Math.abs(clipAspect / screenAspect - 1) < 0.01) return { x: 0, y: 0, w: 1, h: 1, full: true }
+  const wider = clipAspect > screenAspect
+  const cover = fit === 'crop'
+  let w = 1
+  let h = 1
+  if (wider !== cover) h = screenAspect / clipAspect
+  else w = clipAspect / screenAspect
+  return { x: (1 - w) / 2, y: (1 - h) / 2, w, h, full: false }
+}
+
+const STATUSES = ['draft', 'in_review', 'changes_requested', 'approved']
+export const CLIP_FITS = ['blur', 'bars', 'crop']
+const round6 = (v) => Math.round(v * 1e6) / 1e6
+
+// Reads any saved project (version 1, 2 or 3) as version 3. `name` is the project's name:
+// for version 1 and 2 files it is also the one recording they edit. `duration` (that
+// recording's length) keeps the trim inside the recording, as the editor always has.
+// Returns null for something that isn't a project. Nothing is written back: the file on
+// disk only becomes version 3 the next time it is saved.
+export function migrateProject(raw, name, duration) {
+  if (!raw || typeof raw !== 'object') return null
+  const status = STATUSES.includes(raw.status) ? raw.status : 'draft'
+  const comments = Array.isArray(raw.comments) ? raw.comments : []
+  if (raw.version === 3) {
+    if (!Array.isArray(raw.clips)) return null
+    const e = raw.edit && typeof raw.edit === 'object' ? raw.edit : {}
+    return {
+      ...raw,
+      status,
+      comments,
+      clips: raw.clips.filter((c) => c && typeof c.media === 'string').map((c, i) => ({ ...c, id: typeof c.id === 'string' && c.id ? c.id : `c${i + 1}` })),
+      edit: { overlays: Array.isArray(e.overlays) ? e.overlays : [], sounds: Array.isArray(e.sounds) ? e.sounds : [], music: e.music ?? null },
+    }
+  }
+  if (raw.version !== 1 && raw.version !== 2) return null
+  const old = raw.edit && typeof raw.edit === 'object' ? raw.edit : {}
+  // The clip's own part of the old edit, kept field for field.
+  const clipEdit = {}
+  for (const k of ['trim', 'splits', 'cuts', 'speeds', 'zooms', 'clickSound', 'videoSound']) if (old[k] !== undefined) clipEdit[k] = old[k]
+  const clip = { id: 'c1', media: name, edit: clipEdit }
+  if (raw.cover !== undefined) clip.cover = raw.cover
+  if (raw.useTest !== undefined) clip.useTest = raw.useTest
+  // Text, sounds and comments move from recording time to project time. With one clip,
+  // project time is outputTime, so each lands on exactly the frame it was on before.
+  let overlays = Array.isArray(old.overlays) ? old.overlays : []
+  let sounds = Array.isArray(old.sounds) ? old.sounds : []
+  let moved = comments
+  if (old.trim && Array.isArray(old.cuts) && Array.isArray(old.speeds)) {
+    const t0 = Math.max(0, old.trim.start)
+    const t1 = duration !== undefined ? Math.min(duration, old.trim.end) : old.trim.end
+    const e = { trim: { start: t0, end: t1 }, cuts: old.cuts, speeds: old.speeds }
+    const at = (t) => outputTime(e, Math.min(Math.max(t, t0), t1))
+    // Text that was all in cut or trimmed footage never showed, and a sound there never
+    // played: they're left out. (The old file is kept as a version when this is first saved.)
+    overlays = overlays
+      .map((o) => ({ ...o, start: at(o.start), end: at(o.end) }))
+      .filter((o) => o.end - o.start > 1e-6)
+    sounds = sounds.filter((c) => c.t >= t0 && c.t < t1 && !inSection(old.cuts, c.t)).map((c) => ({ ...c, t: at(c.t) }))
+    moved = comments.map((c) => ({ ...c, t: typeof c.t === 'number' ? at(c.t) : c.t }))
+  }
+  const out = {
+    version: 3,
+    status,
+    clips: [clip],
+    edit: { overlays, sounds, music: old.music ?? null },
+    zoom: raw.zoom,
+    look: raw.look,
+    comments: moved,
+  }
+  if (typeof raw.revision === 'number') out.revision = raw.revision
+  if (raw.updatedAt) out.updatedAt = raw.updatedAt
+  return out
+}
+
+// After clips change (trimmed, cut, sped up, reordered, added or removed), moves the
+// project's text, sounds and comments so each stays on the footage it was on.
+// `from` and `to` are { clips, edit, comments } with full clip edits. Things in a clip that
+// was removed stay where that clip was. Returns { edit, comments } for `to`.
+export function followFootage(from, to, opts = {}) {
+  const la = layout(from.clips)
+  const lb = layout(to.clips)
+  const keep = opts.keep ?? (() => false)
+  const where = new Map(to.clips.map((c, i) => [c.id, i]))
+  const map = (T) => {
+    if (!(T >= 0)) return T
+    // A time that didn't move keeps its exact value, so nothing drifts by rounding.
+    const out = (v) => (Math.abs(v - T) < 1e-6 ? T : round6(v))
+    const { index, r } = locate(la, from.clips, T)
+    if (index < 0) return T
+    const j = where.get(from.clips[index].id)
+    if (j !== undefined) return out(projectTime(lb, to.clips, j, r))
+    // The clip is gone: stay where it was, which is now where the next surviving clip starts.
+    for (let k = index + 1; k < from.clips.length; k++) {
+      const n = where.get(from.clips[k].id)
+      if (n !== undefined) return out(lb.slots[n].start)
+    }
+    return out(lb.total)
+  }
+  const overlays = to.edit.overlays.map((o) => {
+    if (keep('overlay', o)) return o
+    const was = from.edit.overlays.find((x) => x.id === o.id) ?? o
+    const len = was.end - was.start
+    let start = map(was.start)
+    let end = map(was.end)
+    // Text that runs across clips follows them only while those clips still play in a row,
+    // in the same order. Otherwise (a clip moved away or in between) it keeps its length.
+    const a = locate(la, from.clips, was.start).index
+    const b = locate(la, from.clips, Math.max(was.start, was.end - 1e-6)).index
+    const spans = from.clips.slice(a, b + 1).map((c) => where.get(c.id))
+    const together = spans.every((j, k) => j !== undefined && (k === 0 || j === spans[k - 1] + 1))
+    if (!together || !(end - start >= Math.min(0.1, len))) end = round6(start + len)
+    if (end > lb.total && lb.total > 0) {
+      start = round6(Math.max(0, start - (end - lb.total)))
+      end = round6(Math.max(start + Math.min(len, 0.1), lb.total))
+    }
+    return { ...o, start, end }
+  })
+  const sounds = to.edit.sounds.map((c) => {
+    if (keep('sound', c)) return c
+    const was = from.edit.sounds.find((x) => x.id === c.id) ?? c
+    return { ...c, t: map(was.t) }
+  })
+  const comments = to.comments.map((c) => {
+    const was = from.comments.find((x) => x.id === c.id) ?? c
+    return { ...c, t: map(was.t) }
+  })
+  return { edit: { ...to.edit, overlays, sounds }, comments }
+}

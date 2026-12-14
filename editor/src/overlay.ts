@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
-import { inSection, outputTime, type EditState } from './edit'
 
-// A line (or a few lines) of text on the video, from `start` to `end` in recording time.
+// A line (or a few lines) of text on the video, from `start` to `end` in project time
+// (seconds into the finished video, across every clip).
 // x, y say where it sits, as fractions of the recording area (0 to 1 from the top left),
 // so it stays put when the shape or padding changes. Overlays are pinned to the frame:
 // a zoom moves the recording under them but not the text itself.
@@ -59,14 +59,14 @@ export function normalizeOverlay(o: Partial<TextOverlay> & { id: string; start: 
   }
 }
 
-// How visible an overlay is at recording time t: 0 outside it (or in cut footage), and
-// fading in and out over finished-video seconds, so a fade inside a speed-up isn't rushed.
-export function overlayOpacity(edit: EditState, o: TextOverlay, t: number): number {
-  if (t < o.start || t >= o.end || t < edit.trim.start || t >= edit.trim.end || inSection(edit.cuts, t)) return 0
+// How visible an overlay is at project time T: 0 outside it (or past the end of the
+// video), fading in and out at its ends.
+export function overlayOpacity(o: TextOverlay, T: number, total: number): number {
+  const end = Math.min(o.end, total)
+  if (T < o.start || T >= end) return 0
   if (o.fadeIn <= 0 && o.fadeOut <= 0) return 1
-  const now = outputTime(edit, t)
-  const a = o.fadeIn > 0 ? (now - outputTime(edit, Math.max(o.start, edit.trim.start))) / o.fadeIn : 1
-  const b = o.fadeOut > 0 ? (outputTime(edit, Math.min(o.end, edit.trim.end)) - now) / o.fadeOut : 1
+  const a = o.fadeIn > 0 ? (T - Math.max(o.start, 0)) / o.fadeIn : 1
+  const b = o.fadeOut > 0 ? (end - T) / o.fadeOut : 1
   return Math.max(0, Math.min(1, a, b))
 }
 

@@ -76,18 +76,8 @@ export function zoomSpan(z: Zoom, d: ZoomSettings) {
   return { start: z.t - r.easeIn, end: z.t + r.hold + r.easeOut }
 }
 
-export function zoomsFromClicks(clicks: ClickPoint[]): Zoom[] {
-  const sorted = clicks
-    .filter((c) => c.x >= 0 && c.x <= 1 && c.y >= 0 && c.y <= 1)
-    .sort((a, b) => a.t - b.t)
-  const zooms: Zoom[] = []
-  for (const c of sorted) {
-    const last = zooms[zooms.length - 1]
-    if (last && c.t - last.t < 0.6) continue
-    zooms.push({ id: `auto-${Math.round(c.t * 1000)}`, t: c.t, x: c.x, y: c.y })
-  }
-  return zooms
-}
+// One auto zoom per click (shared with the review tool).
+export { zoomsFromClicks } from './sequence.js'
 
 // Overlapping zooms blend: the scale follows the strongest one, and the focus
 // point glides between them weighted by how far into each zoom we are.

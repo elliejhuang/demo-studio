@@ -1,19 +1,44 @@
 import { useEffect, useRef, useState } from 'react'
+import { importFile, MEDIA_ACCEPT, MEDIA_HINT, pickMedia } from './importing'
 import { Preview } from './Preview'
 import { migrateProject, type EventsFile, type ProjectFile } from './types'
 import './App.css'
 
-// "?export=<recording>" is what headless Chrome loads to render frames for the MP4.
+interface Loaded {
+  saved: ProjectFile | null
+  media: Record<string, EventsFile>
+}
+
+// A project and every recording its clips use. A project with no saved file yet (a fresh
+// recording) and a version 1 or 2 file both edit the one recording with the project's name.
+async function loadProject(name: string): Promise<Loaded> {
+  const raw = await fetch(`/api/projects/${encodeURIComponent(name)}`).then((r) => (r.ok ? r.json() : null))
+  const names: string[] =
+    raw && raw.version === 3 && Array.isArray(raw.clips) ? [...new Set<string>(raw.clips.map((c: { media: string }) => c.media))] : [name]
+  if (!names.length) throw new Error('it has no clips')
+  const media: Record<string, EventsFile> = {}
+  await Promise.all(
+    names.map(async (m) => {
+      const r = await fetch(`/recordings/${encodeURIComponent(m)}/events.json`)
+      if (!r.ok) throw new Error(`its clip "${m}" is missing from recordings/`)
+      media[m] = await r.json()
+    }),
+  )
+  return { saved: raw ? migrateProject(raw, name, media[name]?.video.duration) : null, media }
+}
+
+// "?export=<project>" is what headless Chrome loads to render frames for the MP4.
 function ExportView({ name }: { name: string }) {
-  const [state, setState] = useState<{ data: EventsFile; saved: ProjectFile | null } | null>(null)
+  const [state, setState] = useState<Loaded | null>(null)
   useEffect(() => {
-    const n = encodeURIComponent(name)
-    Promise.all([
-      fetch(`/recordings/${n}/events.json`).then((r) => r.json()),
-      fetch(`/api/projects/${n}`).then((r) => (r.ok ? r.json().then(migrateProject) : null)),
-    ]).then(([data, saved]) => setState({ data, saved }))
+    void loadProject(name).then(setState)
   }, [name])
-  return state ? <Preview name={name} data={state.data} saved={state.saved} exportMode /> : null
+  return state ? <Preview name={name} media={state.media} saved={state.saved} exportMode /> : null
+}
+
+interface ProjectEntry {
+  name: string
+  clips: number
 }
 
 export default function App() {
@@ -23,12 +48,11 @@ export default function App() {
 }
 
 function Studio() {
-  const [names, setNames] = useState<string[]>([])
+  const [projects, setProjects] = useState<ProjectEntry[]>([])
   const [selected, setSelected] = useState<string | null>(null)
-  const [data, setData] = useState<EventsFile | null>(null)
-  // undefined while loading, null when this recording has nothing saved yet
-  const [saved, setSaved] = useState<ProjectFile | null | undefined>(undefined)
-  // Which recording data and saved belong to, so a new pick never renders with the last one's edit.
+  // undefined while loading
+  const [loaded, setLoaded] = useState<Loaded | undefined>(undefined)
+  // Which project `loaded` belongs to, so a new pick never renders with the last one's edit.
   const [loadedFor, setLoadedFor] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -41,57 +65,72 @@ function Studio() {
   const [dropping, setDropping] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
-  // Brings video and image files in as new recordings (an image becomes a still clip). The server converts anything the browser
-  // can't play smoothly, so a long file can take a little while.
+  const refresh = () =>
+    fetch('/api/projects')
+      .then((r) => r.json())
+      .then((list: ProjectEntry[]) => {
+        setProjects(list)
+        return list
+      })
+
+  // Brings video and image files in. One file becomes a project of its own; several (up to
+  // 50) become one project with a clip for each, in file-name order.
   const importVideos = async (files: FileList | File[]) => {
-    const list = [...files].filter((f) => f.type.startsWith('video/') || f.type.startsWith('image/') || /\.(mp4|mov|m4v|webm|mkv|avi|png|jpe?g|heic|heif|webp|tiff?|bmp)$/i.test(f.name))
+    const { list, skipped } = pickMedia(files)
     if (!list.length) {
-      setRenameError('Drop a video (mp4, mov, m4v, webm, mkv, avi) or an image (png, jpg, heic, webp, tiff, bmp).')
+      setRenameError(MEDIA_HINT)
       return
     }
     setRenameError(null)
-    let last: string | null = null
-    for (const f of list) {
-      setImporting(f.name)
-      const res = await fetch(`/api/recordings/import?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f }).catch(() => null)
-      const body = res ? ((await res.json().catch(() => null)) as { name?: string; error?: string } | null) : null
-      if (!res || !res.ok || !body?.name) {
-        setRenameError(`Couldn't import "${f.name}". ${body?.error ?? 'Is the editor still running?'}`)
-        continue
-      }
-      last = body.name
-      setNames((ns) => [...ns.filter((n) => n !== body.name), body.name!].sort().reverse())
+    const made: string[] = []
+    const errors: string[] = []
+    for (let k = 0; k < list.length; k++) {
+      setImporting(list.length > 1 ? `${k + 1} of ${list.length}` : list[k].name)
+      const r = await importFile(list[k], list.length > 1)
+      if ('error' in r) errors.push(r.error)
+      else made.push(r.name)
     }
+    let open: string | null = made[0] ?? null
+    if (made.length > 1) {
+      const res = await fetch('/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: `${made[0]} and ${made.length - 1} more`, clips: made }),
+      }).catch(() => null)
+      const body = res ? ((await res.json().catch(() => null)) as { name?: string; error?: string } | null) : null
+      if (body?.name) open = body.name
+      else errors.push(`The clips were imported, but the project couldn't be made: ${body?.error ?? 'is the editor still running?'}`)
+    }
+    if (skipped) errors.push(`Only the first 50 files were imported (${skipped} left out).`)
     setImporting(null)
-    if (last) {
+    if (errors.length) setRenameError(errors.join(' '))
+    await refresh().catch(() => null)
+    if (open) {
       if (selected && (await window.__studioSave?.()) === false) return
-      setSelected(last)
+      setSelected(open)
     }
   }
 
   useEffect(() => {
-    fetch('/api/recordings')
-      .then((r) => r.json())
-      .then((list: string[]) => {
-        setNames(list)
-        if (list.length) setSelected(list[0])
+    refresh()
+      .then((list) => {
+        if (list.length) setSelected(list[0].name)
       })
       .catch((e) => setError(String(e)))
   }, [])
 
   const remove = async (name: string) => {
     setConfirming(null)
-    const res = await fetch(`/api/recordings/${encodeURIComponent(name)}`, { method: 'DELETE' }).catch(() => null)
+    const res = await fetch(`/api/projects/${encodeURIComponent(name)}/trash`, { method: 'POST' }).catch(() => null)
     if (!res || !res.ok) {
-      setRenameError(`Couldn't delete "${name}". Try again.`)
+      setRenameError(`Couldn't delete "${name}". ${((await res?.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Try again.'}`)
       return
     }
     setRenameError(null)
-    const rest = names.filter((n) => n !== name)
-    setNames(rest)
+    const list = await refresh().catch(() => projects.filter((p) => p.name !== name))
     if (selected === name) {
-      setSelected(rest[0] ?? null)
-      if (!rest.length) setData(null)
+      setSelected(list[0]?.name ?? null)
+      if (!list.length) setLoaded(undefined)
     }
   }
 
@@ -102,12 +141,12 @@ function Studio() {
       setRenameError(null)
       return
     }
-    // Pending edits go to disk under the old name first, so they move with the folder.
+    // Pending edits go to disk under the old name first, so they move with it.
     if (from === selected && (await window.__studioSave?.()) === false) {
-      setRenameError("Your edits couldn't be saved, so the recording wasn't renamed. Save them first.")
+      setRenameError("Your edits couldn't be saved, so the project wasn't renamed. Save them first.")
       return
     }
-    const res = await fetch(`/api/recordings/${encodeURIComponent(from)}`, {
+    const res = await fetch(`/api/projects/${encodeURIComponent(from)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ to }),
@@ -118,27 +157,21 @@ function Studio() {
     }
     setRenaming(null)
     setRenameError(null)
-    setNames((list) => list.map((n) => (n === from ? to : n)).sort().reverse())
+    await refresh().catch(() => null)
     if (selected === from) setSelected(to)
   }
 
   useEffect(() => {
     if (!selected) return
-    setData(null)
-    setSaved(undefined)
+    setLoaded(undefined)
     setError(null)
-    const name = encodeURIComponent(selected)
-    // A slow load for a recording you've already clicked away from must not land on the
+    // A slow load for a project you've already clicked away from must not land on the
     // next one: its edit would then be saved under the wrong name.
     let stale = false
-    Promise.all([
-      fetch(`/recordings/${name}/events.json`).then((r) => r.json()),
-      fetch(`/api/projects/${name}`).then((r) => (r.ok ? r.json().then(migrateProject) : null)),
-    ])
-      .then(([events, project]) => {
+    loadProject(selected)
+      .then((l) => {
         if (stale) return
-        setData(events)
-        setSaved(project)
+        setLoaded(l)
         setLoadedFor(selected)
       })
       .catch((e) => !stale && setError(`Couldn't open "${selected}": ${e instanceof Error ? e.message : String(e)}`))
@@ -166,14 +199,19 @@ function Studio() {
         }}
       >
         <h1>Demo Studio</h1>
-        <h2>Recordings</h2>
-        <button className="import-btn" disabled={!!importing} onClick={() => fileInput.current?.click()} title="Bring in a video, or an image as a 10-second still you can zoom and trim. You can also drop files here.">
+        <h2>Projects</h2>
+        <button
+          className="import-btn"
+          disabled={!!importing}
+          onClick={() => fileInput.current?.click()}
+          title="Bring in videos, or images as 10-second stills you can zoom and trim. Pick several (up to 50) to make one project with a clip for each. You can also drop files here."
+        >
           {importing ? `Importing ${importing}…` : '+ Import video or image'}
         </button>
         <input
           ref={fileInput}
           type="file"
-          accept="video/*,image/*,.mp4,.mov,.m4v,.webm,.mkv,.avi,.heic,.heif"
+          accept={MEDIA_ACCEPT}
           multiple
           hidden
           onChange={(e) => {
@@ -181,9 +219,9 @@ function Studio() {
             e.target.value = ''
           }}
         />
-        {names.length === 0 && <p className="muted">No recordings yet. Make one with the recorder, or import a video or image.</p>}
+        {projects.length === 0 && <p className="muted">No projects yet. Make a recording with the recorder, or import videos or images.</p>}
         <ul>
-          {names.map((n) => (
+          {projects.map(({ name: n, clips }) => (
             <li key={n} className={n === selected ? 'active' : ''}>
               {renaming === n ? (
                 <input
@@ -208,7 +246,7 @@ function Studio() {
               ) : (
                 confirming === n ? (
                   <div className="confirm-row" onKeyDown={(e) => e.key === 'Escape' && setConfirming(null)}>
-                    <span>Move to Trash?</span>
+                    <span>{clips > 1 ? 'Move to Trash? Clips other projects use stay.' : 'Move to Trash?'}</span>
                     <button className="danger" autoFocus onClick={() => void remove(n)}>
                       Delete
                     </button>
@@ -225,6 +263,7 @@ function Studio() {
                       }}
                     >
                       {n}
+                      {clips > 1 && <span className="clip-count">{clips} clips</span>}
                     </button>
                     <button className="del" title="Move to Trash" aria-label={`Delete ${n}`} onClick={() => setConfirming(n)}>
                       ×
@@ -239,13 +278,14 @@ function Studio() {
       </aside>
       <main>
         {error && <p className="error">{error}</p>}
-        {data && selected && loadedFor === selected && saved !== undefined && (
+        {loaded && selected && loadedFor === selected && (
           <>
             <Preview
               key={selected}
               name={selected}
-              data={data}
-              saved={saved}
+              media={loaded.media}
+              saved={loaded.saved}
+              onProjectsChanged={() => void refresh().catch(() => null)}
               title={
                 titleEditing ? (
                   <input
@@ -259,7 +299,7 @@ function Studio() {
                       if (e.key === 'Enter') void rename(selected, titleDraft).then(() => setTitleEditing(false))
                       if (e.key === 'Escape') setTitleEditing(false)
                     }}
-                    aria-label="Recording name"
+                    aria-label="Project name"
                   />
                 ) : (
                   <button

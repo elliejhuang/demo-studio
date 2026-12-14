@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { BUILTIN_SOUNDS, DEFAULT_MUSIC, type AudioEngine, type LibraryItem, type SoundId } from './audio'
 import type { EditState } from './edit'
+import type { ProjectEdit } from './types'
 import { Toggle } from './ui'
 
 interface SearchResult {
@@ -18,9 +19,15 @@ type Kind = 'music' | 'sound'
 
 // Music under the whole video, a sound on every click, and a place to find and keep
 // sounds: free Creative Commons audio from the web, or files from your Mac.
+// Music and sound effects belong to the whole project; the click sound and the video's own
+// sound belong to one clip (the one open on the timeline), so `edit` is both together.
+export type AudioEdit = EditState & ProjectEdit
+
 export function AudioPanel(props: {
-  edit: EditState
-  setEdit: (f: (e: EditState) => EditState) => void
+  edit: AudioEdit
+  setEdit: (f: (e: AudioEdit) => AudioEdit) => void
+  // Set when the project has several clips: which clip the Video and Clicks rows are for.
+  clipLabel?: string
   library: LibraryItem[]
   refreshLibrary: () => Promise<LibraryItem[]>
   engine: AudioEngine
@@ -177,6 +184,7 @@ export function AudioPanel(props: {
       {props.hasSound && (
         <div className="audio-row">
           <span className="audio-label">Video</span>
+          {props.clipLabel && <span className="muted small">{props.clipLabel}</span>}
           <Toggle
             on={edit.videoSound.on}
             label={edit.videoSound.on ? "The video's own sound" : 'Video muted'}
@@ -217,6 +225,7 @@ export function AudioPanel(props: {
       {props.hasClicks && (
       <div className="audio-row">
         <span className="audio-label">Clicks</span>
+        {props.clipLabel && <span className="muted small">{props.clipLabel}</span>}
         <Toggle
           on={cs.on}
           label={cs.on ? 'A sound on every click' : 'No click sounds'}

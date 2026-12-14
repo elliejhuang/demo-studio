@@ -35,7 +35,7 @@ npm --prefix editor install
 npm --prefix editor run dev
 ```
 
-Pick a recording in the sidebar, edit it, then press **Export MP4**. Exports land in `outputs/`.
+Pick a project in the sidebar (every recording shows up as one), edit it, then press **Export MP4**. Exports land in `outputs/`.
 
 ## What's here
 
@@ -55,7 +55,7 @@ demo-studio/
   docs/edit-spec.md    the format of a saved edit
   bin/demo-recorder    the built recorder (created by the build script)
   recordings/          one folder per recording: recording.mp4 + events.json (not in git)
-  projects/            your saved edits, one JSON file per recording (not in git)
+  projects/            your saved edits, one JSON file per project (not in git)
   outputs/             exported MP4s (not in git)
   audio/               your music and sound effects library (not in git)
 ```
@@ -81,12 +81,26 @@ Imported videos have no cursor or click data, so there are no auto zooms, click 
 
 Images (png, jpg, heic, webp, tiff or bmp) become a 10-second still clip, up to 3840 px on the long side. Add zooms to pan around a screenshot, trim it shorter, or slow it down with a speed section to hold it longer.
 
+## Projects with several clips
+
+A project can be a sequence of up to 50 clips (recordings, imported videos and images), played one after another.
+
+- **Make one:** pick several files at once with **+ Import video or image** (or drop them on the sidebar). They become one project, with a clip per file in file-name order ("Step 2" before "Step 10"). One file still makes a project of its own.
+- **Add to one:** **+ Add clips** in the Edit tab, or drop files on the timeline, adds them to the end.
+- **The project timeline** shows the clips in order, then the Text and Sound lanes, all along the finished video. Drag a clip to move it (the others make room and the viewer shows it); click one and press Delete, or **Remove clip**, to take it out (⌘Z brings it back). Drag the purple bars on the selected clip's edges to trim it.
+- **Editing a clip:** click it, and its own timeline opens below with the usual filmstrip, cuts, zoom and speed lanes, in that clip's time. **+ Zoom**, **+ Speed** and **Cut** act on the clip under the playhead.
+- **Text, sound effects, music and comments** belong to the project, so a label or a sound can run across a join. When you trim, cut, speed up or reorder clips, they stay on the footage they were on.
+- **Mixed shapes:** the frame takes the first clip's shape (the Style tab's shape still sets the outer frame). A clip of another shape gets a blurred copy of itself behind it; its **Fit** buttons switch to black bars or crop.
+- **Export** renders the whole sequence, with each clip's own sound in its place.
+
+The sidebar lists projects; a file brought in as a clip doesn't show up on its own. Deleting a project moves it to the Trash with the clips no other project uses. Projects saved before multi-clip support open as one-clip projects and look and export exactly as they did; the first save keeps the old file as a version.
+
 ## Text
 
 In the **Edit** tab, **+ Text** (or **T**) puts a label in the middle of the video at the playhead, ready to type into. Press Enter to keep it.
 
 - Drag the text on the video to move it. Double-click it to change the words there.
-- Drag its block along the **Text** lane to move it in time, or drag the block's edges to choose when it shows and goes.
+- Drag its block along the **Text** lane to move it in time (across clips too), or drag the block's edges to choose when it shows and goes.
 - Click the block (or the text) for its pop-up: the words, a look (Plain, Dark label, Light label), alignment, bold, size and fades.
 - Delete removes it; ⌘Z undoes any of these.
 
