@@ -10,7 +10,8 @@ Every recording's edit lives in one JSON file, `projects/<recording>.json` (giti
   "status": "draft",          // draft | in_review | changes_requested | approved
   "revision": 7,              // stamped by the server; +1 on every save that changes something
   "updatedAt": "2026-12-13T…", // stamped by the server
-  "edit":  { "trim", "splits", "cuts", "speeds", "zooms" },  // recording time, seconds
+  "edit":  { "trim", "splits", "cuts", "speeds", "zooms",   // recording time, seconds
+             "sounds", "music", "clickSound" },               // audio, see below
   "zoom":  { … },             // auto-zoom defaults
   "look":  { … },             // background, padding, corners, shadow, aspect ratio
   "cover": { … },             // fake browser header
@@ -28,6 +29,20 @@ Every recording's edit lives in one JSON file, `projects/<recording>.json` (giti
 Times in `edit` are always **recording time** (seconds into `recording.mp4`), never output time, so speed changes and cuts don't shift anything else.
 
 `version` 1 files (no `status`) are upgraded when loaded: they come up as `draft`.
+
+## Audio
+
+Inside `edit`:
+
+- `sounds[]`: `{ id, t, sound, volume }`. A sound effect at recording time `t`. `volume` runs 0 to 2, where 1 is the file as recorded.
+- `music`: `null`, or `{ sound, volume, fadeIn, fadeOut, offset }`. One track under the whole finished video. It loops if it's shorter, fades in from the start and out at the end (seconds), and starts `offset` seconds into the file.
+- `clickSound`: `{ on, sound, volume }`. A sound on every click of the recording (the same clicks that make zooms).
+
+A `sound` is `builtin/<click|pop|whoosh|ding>` (files in `editor/public/sounds/`) or `library/<file>`, a file in the sound library: the `audio/` folder at the repo root, kept out of git and listed in `audio/library.json` (`{ file, title, kind, duration, license?, creator?, credit?, sourceUrl? }`).
+
+Sound effects and clicks are placed in recording time, so they move with cuts and speed changes; a sound inside a cut or outside the trim doesn't play. Music runs in finished-video time. The editor turns all of this into one plan (`audioPlan` in `editor/src/audio.ts`) that both the preview and the export use. The export renders the video first, then mixes the plan under it with ffmpeg. When a library track's license asks for a credit, the export writes `outputs/<name>-credits.txt` next to the MP4.
+
+Library routes: `GET /api/audio` (the list), `GET`/`DELETE /api/audio/file/<file>`, `POST /api/audio/upload?name=&kind=music|sound` (raw file body), `POST /api/audio/fetch` (`{ url, title, kind, license?, creator?, credit?, sourceUrl? }`, https only), and `GET /api/audio/search?q=&kind=` (free CC0 and CC BY audio from Openverse).
 
 ## Versions
 

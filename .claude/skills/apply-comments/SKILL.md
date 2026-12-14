@@ -12,11 +12,11 @@ Only ever change the edit through `node scripts/review.mjs`. Never edit `project
 ## Steps
 
 1. **Pick the videos.** If you were given a name, use it. Otherwise run `node scripts/review.mjs list` and take every video whose status is `changes_requested` and has open comments.
-2. **Read the context:** `node scripts/review.mjs show "<name>"`. It prints the recording's length and size, every click (`t`, `x`, `y`), the open comments, and the current spec.
+2. **Read the context:** `node scripts/review.mjs show "<name>"`. It prints the recording's length and size, every click (`t`, `x`, `y`), the sounds the edit can use (`sounds`), the open comments, and the current spec.
 3. **Make a draft:** `node scripts/review.mjs draft "<name>"`. It prints the draft's path, `projects/.review/<name>.json`. Read it, then edit it with the Edit tool. Keep `revision` exactly as it is.
 4. **Apply each open comment** (`"resolved": false`), using the guide below. Then, on that comment:
    - if you made the change: set `"resolved": true` and a short `"reply"` saying what you changed, in plain words ("Zoomed in to 2.2× on the Buy button").
-   - if you can't (it needs new footage, text overlays, music, or it's unclear): leave `"resolved": false` and set `"reply"` to why, briefly.
+   - if you can't (it needs new footage, text overlays, or it's unclear): leave `"resolved": false` and set `"reply"` to why, briefly.
    Never delete a comment, add one, or change its `text`, `t`, `x` or `y`.
 5. **Save it:** `node scripts/review.mjs apply "<name>"`. It checks the draft, saves the old edit as a version (so it can be restored from the Versions menu), writes the new one and sets the status to **In review**. If it lists problems, fix the draft and run `apply` again. If it says the edit changed since the draft, start again from step 2.
 6. **Report** in two or three lines per video: what you changed, and any comments you left open and why.
@@ -31,6 +31,10 @@ All times are **recording time**: seconds into the original recording, the same 
 - `edit.speeds[]`: `{ id, start, end, rate }`, where `rate` 2 is twice as fast and 0.5 half speed.
 - `look`: `ratio` (`auto`, `16:9`, `1:1`, `4:5`, `9:16`), `kind` (`gradient`, `solid`, `image`), `colorA`, `colorB`, `angle`, `solid`, `padding` (% of the frame), `radius`, `shadow` (0 to 1), `blur`. If `look.image` reads `__image_kept__`, leave it: it stands in for the uploaded image.
 - `cover`: the fake browser header: `enabled`, `height` (% of the recording), `label` (tab title), `url`, `theme` (`light` or `dark`).
+- `edit.sounds[]`: `{ id, t, sound, volume }`, a sound effect at recording time `t`. `volume` runs 0 to 2 (1 is as recorded; 0.6 to 0.8 sits well under a demo).
+- `edit.music`: `null`, or `{ sound, volume, fadeIn, fadeOut, offset }`: one track under the whole video, looping if it's shorter. Music should sit low, around `volume` 0.3. `offset` is where in the track to start.
+- `edit.clickSound`: `{ on, sound, volume }`, a sound on every click of the recording.
+- A `sound` is an id from the `sounds` list that `show` prints: `builtin/click`, `builtin/pop`, `builtin/whoosh`, `builtin/ding`, or `library/<file>` for something in the sound library.
 
 ## Turning comments into changes
 
@@ -41,5 +45,9 @@ All times are **recording time**: seconds into the original recording, the same 
 - **"Cut this" / "remove this pause"**: a cut around the comment's `t`. Use the clicks and cursor timing to find a sensible start and end, and keep cuts short unless the comment says otherwise. At the very start or end, move `trim` instead.
 - **"Too slow" / "speed this up"**: a speed section at `rate` 2 around the comment's `t`, ending before the next click so the click itself plays at normal speed.
 - **Background, frame or header requests**: change `look` or `cover`.
+- **"Add a sound here"**: a cue in `edit.sounds` at the comment's `t`. Pick the built-in that fits: `pop` for something appearing, `whoosh` for a transition or swipe, `ding` for success, `click` for a tap.
+- **"Click sounds"**: turn on `edit.clickSound`.
+- **"Add music" / "use different music"**: use a track already in `sounds` if one fits. Otherwise find one: `node scripts/review.mjs search-audio music "<a few mood words>"`, pick the best match by title and length, then `node scripts/review.mjs add-audio music "<same words>" <n>`, which prints the id to use. For a sound effect, the same with `sound`. Do this before making the draft, so `apply` knows the new sound. Mention in the reply when a track needs a credit (the export saves it automatically).
+- **"Music too loud / quiet"**: change `edit.music.volume`; "fade out sooner" is a longer `fadeOut`.
 
 When a comment is ambiguous, make the smallest change that clearly answers it and say what you assumed in the reply.

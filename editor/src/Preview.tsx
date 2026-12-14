@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { BrowserHeader, type Cover } from './Chrome'
-import { addSplit, emptyEdit, fmt, frameTimes, inSection, rateAt, type EditState, type SpeedSection } from './edit'
+import { AudioEngine, audioPlan, type AudioPlan, type LibraryItem, type SoundCue } from './audio'
+import { AudioPanel } from './AudioPanel'
+import { addSplit, emptyEdit, fmt, frameTimes, inSection, outputTime, rateAt, type EditState, type SpeedSection } from './edit'
 import {
   DEFAULT_LOOK,
   GRADIENT_PRESETS,
@@ -65,6 +67,7 @@ declare global {
       aspect: number
       frameTimes: (fps: number) => number[]
       renderAt: (t: number) => Promise<void>
+      audioPlan: () => AudioPlan
     }
   }
 }
@@ -76,6 +79,8 @@ interface ExportState {
   total?: number
   file?: string
   error?: string
+  phase?: 'audio'
+  credits?: string[]
 }
 
 export function Preview({
@@ -418,6 +423,45 @@ export function Preview({
   const live = useRef({ clicks, edit, zoom })
   live.current = { clicks, edit, zoom }
 
+  // Audio: music and sound effects play along with the preview, from the same plan the
+  // export uses, so what you hear is what ends up in the MP4.
+  const engine = useRef<AudioEngine | null>(null)
+  if (!engine.current) engine.current = new AudioEngine()
+  const [library, setLibrary] = useState<LibraryItem[]>([])
+  const refreshLibrary = async () => {
+    const l: LibraryItem[] = await fetch('/api/audio')
+      .then((r) => (r.ok ? r.json() : []))
+      .catch(() => [])
+    setLibrary(l)
+    return l
+  }
+  useEffect(() => {
+    if (!exportMode) void refreshLibrary()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exportMode])
+  const plan = useMemo(() => audioPlan(edit, clicks.map((c) => c.t)), [edit, clicks])
+  useEffect(() => {
+    const eng = engine.current!
+    const v = videoRef.current
+    if (exportMode || !v) return
+    if (!playing) {
+      eng.stop()
+      return
+    }
+    const start = () => void eng.start(plan, outputTime(live.current.edit, v.currentTime))
+    start()
+    // Jumps over cuts keep the music going; a jump anywhere else starts it from there.
+    const onSeeked = () => {
+      const want = eng.position()
+      if (want === null || Math.abs(want - outputTime(live.current.edit, v.currentTime)) > 0.25) start()
+    }
+    v.addEventListener('seeked', onSeeked)
+    return () => {
+      v.removeEventListener('seeked', onSeeked)
+      eng.stop()
+    }
+  }, [playing, plan, exportMode])
+
   // Draws the camera and the cursor layer for recording time t.
   const paint = (t: number) => {
     const canvas = canvasRef.current
@@ -518,6 +562,7 @@ export function Preview({
       ready,
       aspect: layout.aspect,
       frameTimes: (fps) => frameTimes(live.current.edit, fps),
+      audioPlan: () => audioPlan(live.current.edit, live.current.clicks.map((c) => c.t)),
       renderAt: async (t) => {
         if (Math.abs(video.currentTime - t) > 1e-4) {
           await new Promise<void>((resolve) => {
@@ -623,6 +668,17 @@ export function Preview({
     const sp: SpeedSection = { id: newId(), start, end, rate: 2 }
     setEdit((e) => ({ ...e, speeds: [...e.speeds, sp] }))
     setSelected({ kind: 'speed', id: sp.id })
+  }
+
+  const addSound = () => {
+    const { trim } = edit
+    let t = Math.min(Math.max(videoRef.current?.currentTime ?? time, trim.start), trim.end - 0.05)
+    const cut = inSection(edit.cuts, t)
+    if (cut) t = Math.min(cut.end, trim.end - 0.05)
+    const cue: SoundCue = { id: newId(), t, sound: 'builtin/pop', volume: 0.8 }
+    setEdit((e) => ({ ...e, sounds: [...e.sounds, cue] }))
+    setSelected({ kind: 'sound', id: cue.id })
+    engine.current!.preview(cue.sound, cue.volume)
   }
 
   const setL = <K extends keyof LookSettings>(key: K, value: LookSettings[K]) =>
@@ -819,7 +875,9 @@ export function Preview({
             {exp.state === 'running' ? (
               <>
                 <span className="muted small">
-                  {exp.name === name ? 'Exporting' : `Exporting ${exp.name}`} {exp.total ? Math.round(((exp.done ?? 0) / exp.total) * 100) : 0}%
+                  {exp.phase === 'audio'
+                    ? 'Adding audio…'
+                    : `${exp.name === name ? 'Exporting' : `Exporting ${exp.name}`} ${exp.total ? Math.round(((exp.done ?? 0) / exp.total) * 100) : 0}%`}
                 </span>
                 <span className="progress">
                   <span style={{ width: `${exp.total ? ((exp.done ?? 0) / exp.total) * 100 : 0}%` }} />
@@ -836,6 +894,11 @@ export function Preview({
                     <a className="btn" href={`/outputs/${encodeURIComponent(exp.file)}`} target="_blank" rel="noreferrer">
                       Open
                     </a>
+                    {exp.credits && exp.credits.length > 0 && (
+                      <span className="muted small" title={exp.credits.join('\n')}>
+                        Credits saved next to it
+                      </span>
+                    )}
                   </>
                 )}
                 {exp.state === 'error' && <span className="small bad">{exp.error}</span>}
@@ -915,6 +978,7 @@ export function Preview({
           <div className="tl-toolbar">
             <button onClick={addZoom}>+ Zoom</button>
             <button onClick={addSpeed}>+ Speed</button>
+            <button onClick={addSound} title="Put a sound effect at the playhead">+ Sound</button>
             <button onClick={cutAtPlayhead} title="Cut the video at the playhead (⌘B)">
               Cut <kbd>⌘B</kbd>
             </button>
@@ -976,6 +1040,8 @@ export function Preview({
             }}
             playing={playing}
             markers={openComments.map((c) => c.t)}
+            library={library}
+            onListen={(sound, volume) => engine.current!.preview(sound, volume)}
           />
 
           <section className="panel comments">
@@ -1031,6 +1097,16 @@ export function Preview({
               </ol>
             )}
           </section>
+
+          <AudioPanel
+            edit={edit}
+            setEdit={setEdit}
+            library={library}
+            refreshLibrary={refreshLibrary}
+            engine={engine.current!}
+            hasClicks={clicks.length > 0}
+            onSelectMusic={() => setSelected({ kind: 'music', id: 'music' })}
+          />
 
       <details className="panel fold">
         <summary>
