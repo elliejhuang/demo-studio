@@ -14,7 +14,7 @@ import {
 import { Timeline, type Sel } from './Timeline'
 import type { EventsFile, ProjectFile, ReviewStatus, StudioEvent } from './types'
 import { Versions } from './Versions'
-import { Slider } from './ui'
+import { Slider, Toggle } from './ui'
 import {
   DEFAULT_ZOOM,
   cameraAt,
@@ -81,7 +81,6 @@ export function Preview({
   name,
   data,
   saved,
-  onReset,
   title,
   exportMode = false,
 }: {
@@ -103,7 +102,7 @@ export function Preview({
   const [mode, setMode] = useState<Mode>('edit')
   const { width, height, duration } = data.video
 
-  const [cover, setCover] = useState<Cover>(() => {
+  const defaultCover = (): Cover => {
     const title = data.source.title ?? ''
     return {
       enabled: /chrome|safari|firefox|arc|edge|brave|browser/i.test(data.source.app ?? ''),
@@ -111,9 +110,9 @@ export function Preview({
       theme: 'light',
       label: title,
       url: title ? `${title.toLowerCase().replace(/[^a-z0-9]+/g, '')}.com` : '',
-      ...saved?.cover,
     }
-  })
+  }
+  const [cover, setCover] = useState<Cover>(() => ({ ...defaultCover(), ...saved?.cover }))
 
   const pointer = useMemo(
     () =>
@@ -156,6 +155,43 @@ export function Preview({
     return { ...e, trim: { start: Math.max(0, e.trim.start), end: Math.min(duration, e.trim.end) } }
   })
   const setEdit = (f: (e: EditState) => EditState) => setEditState(f)
+
+  // Undo. Each pause between changes starts a new step, so a whole drag undoes in one go.
+  type Snap = { edit: EditState; zoom: ZoomSettings; look: LookSettings; cover: Cover }
+  const undoStack = useRef<Snap[]>([])
+  const [canUndo, setCanUndo] = useState(false)
+  const lastSnap = useRef<Snap>({ edit, zoom, look, cover })
+  const lastChangeAt = useRef(0)
+  const restoring = useRef(false)
+  useEffect(() => {
+    const prev = lastSnap.current
+    if (prev.edit === edit && prev.zoom === zoom && prev.look === look && prev.cover === cover) return
+    lastSnap.current = { edit, zoom, look, cover }
+    if (restoring.current) {
+      restoring.current = false
+      return
+    }
+    const now = Date.now()
+    if (now - lastChangeAt.current > 700) {
+      undoStack.current = [...undoStack.current.slice(-49), prev]
+      setCanUndo(true)
+    }
+    lastChangeAt.current = now
+  }, [edit, zoom, look, cover])
+  const undo = () => {
+    const snap = undoStack.current.pop()
+    if (!snap) return
+    restoring.current = true
+    lastChangeAt.current = 0
+    setEditState(snap.edit)
+    setZoom(snap.zoom)
+    setLook(snap.look)
+    setCover(snap.cover)
+    setSelected(null)
+    setCanUndo(undoStack.current.length > 0)
+  }
+  const undoRef = useRef(undo)
+  undoRef.current = undo
 
   const regenerate = (fromTest = useTest) => {
     setEditState((e) => ({ ...e, zooms: zoomsFromClicks(fromTest ? testClicks : realClicks) }))
@@ -393,6 +429,11 @@ export function Preview({
         e.preventDefault()
         void saveNowRef.current()
       }
+      const tag = (e.target as HTMLElement).tagName
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && tag !== 'INPUT' && tag !== 'TEXTAREA') {
+        e.preventDefault()
+        undoRef.current()
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => {
@@ -425,6 +466,19 @@ export function Preview({
     setLook((l) => ({ ...l, [key]: value }))
 
   const setC = <K extends keyof Cover>(key: K, value: Cover[K]) => setCover((c) => ({ ...c, [key]: value }))
+
+  // Each style section can go back to its defaults on its own.
+  const SHAPE_KEYS = ['ratio'] as const
+  const BACKGROUND_KEYS = ['kind', 'colorA', 'colorB', 'angle', 'solid', 'image', 'blur', 'padding', 'radius', 'shadow'] as const
+  const lookIsDefault = (keys: readonly (keyof LookSettings)[]) => keys.every((k) => look[k] === DEFAULT_LOOK[k])
+  const resetLook = (keys: readonly (keyof LookSettings)[]) =>
+    setLook((l) => {
+      const next = { ...l }
+      for (const k of keys) (next as Record<string, unknown>)[k] = DEFAULT_LOOK[k]
+      return next
+    })
+  const coverIsDefault = JSON.stringify(cover) === JSON.stringify(defaultCover())
+  const zoomIsDefault = JSON.stringify(zoom) === JSON.stringify(DEFAULT_ZOOM)
 
   const pickImage = (file: File | undefined) => {
     if (!file) return
@@ -534,16 +588,14 @@ export function Preview({
             ) : (
               <>
                 {exp.state === 'done' && exp.file && (
-                  <span className="muted small">
-                    Saved to outputs/{exp.file} ·{' '}
-                    <button className="link-btn" onClick={() => fetch(`/api/export/reveal?file=${encodeURIComponent(exp.file!)}`, { method: 'POST' })}>
+                  <>
+                    <button className="btn" onClick={() => fetch(`/api/export/reveal?file=${encodeURIComponent(exp.file!)}`, { method: 'POST' })}>
                       Show in Finder
-                    </button>{' '}
-                    ·{' '}
-                    <a href={`/outputs/${encodeURIComponent(exp.file)}`} target="_blank" rel="noreferrer">
+                    </button>
+                    <a className="btn" href={`/outputs/${encodeURIComponent(exp.file)}`} target="_blank" rel="noreferrer">
                       Open
                     </a>
-                  </span>
+                  </>
                 )}
                 {exp.state === 'error' && <span className="small bad">{exp.error}</span>}
                 {exp.state === 'cancelled' && <span className="muted small">Export cancelled</span>}
@@ -607,13 +659,8 @@ export function Preview({
               window.location.reload()
             }}
           />
-          <button
-            className="btn"
-            onClick={() => {
-              if (window.confirm('Reset every edit on this video back to the start?')) onReset()
-            }}
-          >
-            Reset edits
+          <button className="btn" disabled={!canUndo} onClick={undo} title="Undo the last change (⌘Z)">
+            Undo
           </button>
           <button
             className={`btn primary${saveState === 'error' ? ' save-error' : ''}`}
@@ -645,8 +692,59 @@ export function Preview({
               setEdit((e) => ({ ...e, zooms: [...e.zooms, z] }))
               setSelected({ kind: 'zoom', id: z.id })
             }}
+            playing={playing}
           />
 
+      <details className="panel fold">
+        <summary>
+          <h3>Auto zoom settings</h3>
+          <span className="muted small">How new zooms look, and zooms at every click</span>
+        </summary>
+        <div className="fold-body">
+          <div className="row-actions">
+            <Toggle on={zoom.enabled} onChange={(on) => set('enabled', on)} label={zoom.enabled ? 'Zooms on' : 'Zooms off'} />
+            <button
+              onClick={() => {
+                if (window.confirm('Replace every zoom with one at each click in the recording? Zooms you added or changed are lost.')) regenerate()
+              }}
+              title="Replaces all zooms with one at each click in the recording"
+            >
+              Put a zoom on every click
+            </button>
+            <button className="reset-btn" disabled={zoomIsDefault} onClick={() => setZoom({ ...DEFAULT_ZOOM })}>
+              Reset
+            </button>
+          </div>
+          <div className="fields" data-disabled={!zoom.enabled}>
+            <Slider label="Zoom level" value={zoom.level} min={1.2} max={3} step={0.1} unit="×" onChange={(v) => set('level', v)} />
+            <Slider label="Zoom in" value={zoom.easeIn} min={0.2} max={1.5} step={0.1} unit="s" onChange={(v) => set('easeIn', v)} />
+            <Slider label="Hold after click" value={zoom.hold} min={0} max={3} step={0.1} unit="s" onChange={(v) => set('hold', v)} />
+            <Slider label="Zoom out" value={zoom.easeOut} min={0.2} max={1.5} step={0.1} unit="s" onChange={(v) => set('easeOut', v)} />
+            <label className="field">
+              <span>Easing</span>
+              <select className="select" value={zoom.easing} onChange={(e) => set('easing', e.target.value as EasingName)}>
+                <option value="smooth">Smooth</option>
+                <option value="snappy">Snappy</option>
+                <option value="linear">Linear</option>
+              </select>
+            </label>
+          </div>
+          <p className="muted small">These apply to every zoom you haven't changed by hand.</p>
+          {realClicks.length === 0 && testClicks.length > 0 && (
+            <label className="check inline">
+              <input
+                type="checkbox"
+                checked={useTest}
+                onChange={(e) => {
+                  setUseTest(e.target.checked)
+                  regenerate(e.target.checked)
+                }}
+              />
+              This recording has no clicks logged. Use 4 sample clicks so you can try zooms.
+            </label>
+          )}
+        </div>
+      </details>
         </>
       )}
 
@@ -666,7 +764,12 @@ export function Preview({
       <section className="panel">
         <div className="panel-head">
           <h3>Shape</h3>
-          <span className="muted small">{RATIOS.find((r) => r.id === look.ratio)?.note}</span>
+          <div className="row-actions">
+            <span className="muted small">{RATIOS.find((r) => r.id === look.ratio)?.note}</span>
+            <button className="reset-btn" disabled={lookIsDefault(SHAPE_KEYS)} onClick={() => resetLook(SHAPE_KEYS)}>
+              Reset
+            </button>
+          </div>
         </div>
         <div className="tabs ratios">
           {RATIOS.map((r) => (
@@ -681,6 +784,9 @@ export function Preview({
       <section className="panel">
         <div className="panel-head">
           <h3>Background and frame</h3>
+          <button className="reset-btn" disabled={lookIsDefault(BACKGROUND_KEYS)} onClick={() => resetLook(BACKGROUND_KEYS)}>
+            Reset
+          </button>
         </div>
         <div className="tabs">
           {(['gradient', 'solid', 'image'] as BackgroundKind[]).map((k) => (
@@ -746,10 +852,15 @@ export function Preview({
       <section className="panel">
         <div className="panel-head">
           <h3>Browser header</h3>
-          <label className="check">
-            <input type="checkbox" checked={cover.enabled} onChange={(e) => setC('enabled', e.target.checked)} />
-            On
-          </label>
+          <div className="row-actions">
+            <label className="check">
+              <input type="checkbox" checked={cover.enabled} onChange={(e) => setC('enabled', e.target.checked)} />
+              On
+            </label>
+            <button className="reset-btn" disabled={coverIsDefault} onClick={() => setCover(defaultCover())}>
+              Reset
+            </button>
+          </div>
         </div>
         <div className="fields" data-disabled={!cover.enabled}>
           <Slider label="Height" value={cover.height} min={4} max={30} step={0.5} unit="%" onChange={(v) => setC('height', v)} note="Raise until your real tabs and bookmarks are fully covered." />
@@ -763,7 +874,7 @@ export function Preview({
           </label>
           <label className="field">
             <span>Style</span>
-            <select value={cover.theme} onChange={(e) => setC('theme', e.target.value as Cover['theme'])}>
+            <select className="select" value={cover.theme} onChange={(e) => setC('theme', e.target.value as Cover['theme'])}>
               <option value="light">Light</option>
               <option value="dark">Dark</option>
             </select>
@@ -771,49 +882,6 @@ export function Preview({
         </div>
       </section>
 
-      <section className="panel">
-        <div className="panel-head">
-          <h3>Auto zoom defaults</h3>
-          <div className="row-actions">
-            <button onClick={() => regenerate()}>Regenerate from clicks</button>
-            <label className="check">
-              <input type="checkbox" checked={zoom.enabled} onChange={(e) => set('enabled', e.target.checked)} />
-              On
-            </label>
-          </div>
-        </div>
-        <div className="fields" data-disabled={!zoom.enabled}>
-          <Slider label="Zoom level" value={zoom.level} min={1.2} max={3} step={0.1} unit="×" onChange={(v) => set('level', v)} />
-          <Slider label="Zoom in" value={zoom.easeIn} min={0.2} max={1.5} step={0.1} unit="s" onChange={(v) => set('easeIn', v)} />
-          <Slider label="Hold after click" value={zoom.hold} min={0} max={3} step={0.1} unit="s" onChange={(v) => set('hold', v)} />
-          <Slider label="Zoom out" value={zoom.easeOut} min={0.2} max={1.5} step={0.1} unit="s" onChange={(v) => set('easeOut', v)} />
-          <label className="field">
-            <span>Easing</span>
-            <select value={zoom.easing} onChange={(e) => set('easing', e.target.value as EasingName)}>
-              <option value="smooth">Smooth</option>
-              <option value="snappy">Snappy</option>
-              <option value="linear">Linear</option>
-            </select>
-          </label>
-        </div>
-        <p className="muted small">
-          These apply to every zoom you haven't edited individually. {realClicks.length} logged click
-          {realClicks.length === 1 ? '' : 's'} in this take.
-          {testClicks.length > 0 && (
-            <label className="check inline">
-              <input
-                type="checkbox"
-                checked={useTest}
-                onChange={(e) => {
-                  setUseTest(e.target.checked)
-                  regenerate(e.target.checked)
-                }}
-              />
-              Use test clicks (4 made-up clicks on the cursor path, for trying the zoom)
-            </label>
-          )}
-        </p>
-      </section>
         </>
       )}
     </div>
