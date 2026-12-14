@@ -30,6 +30,69 @@ function recordingsPlugin(): Plugin {
           res.end(JSON.stringify(names))
           return
         }
+        // Named snapshots of a project's edit spec: projects/<name>.versions/v<N>.json
+        const ver = url.pathname.match(/^\/api\/projects\/([^/]+)\/versions(?:\/(\d+))?$/)
+        if (ver) {
+          const name = decodeURIComponent(ver[1])
+          const file = path.join(PROJECTS, `${name}.json`)
+          const dir = path.join(PROJECTS, `${name}.versions`)
+          if (!file.startsWith(PROJECTS + path.sep)) {
+            res.statusCode = 400
+            res.end('Bad name')
+            return
+          }
+          res.setHeader('Content-Type', 'application/json')
+          const nums = () =>
+            fs.existsSync(dir)
+              ? fs
+                  .readdirSync(dir)
+                  .map((f) => f.match(/^v(\d+)\.json$/)?.[1])
+                  .filter((n): n is string => !!n)
+                  .map(Number)
+                  .sort((a, b) => a - b)
+              : []
+          if (req.method === 'GET' && ver[2]) {
+            const f = path.join(dir, `v${ver[2]}.json`)
+            if (!fs.existsSync(f)) {
+              res.statusCode = 404
+              res.end('null')
+              return
+            }
+            res.end(fs.readFileSync(f))
+            return
+          }
+          if (req.method === 'GET') {
+            const list = nums().map((n) => {
+              const snap = JSON.parse(fs.readFileSync(path.join(dir, `v${n}.json`), 'utf8'))
+              return { n, label: snap.label ?? '', createdAt: snap.createdAt, status: snap.spec?.status, revision: snap.spec?.revision }
+            })
+            res.end(JSON.stringify(list.reverse()))
+            return
+          }
+          if (req.method === 'POST') {
+            const chunks: Buffer[] = []
+            req.on('data', (c: Buffer) => chunks.push(c))
+            req.on('end', () => {
+              if (!fs.existsSync(file)) {
+                res.statusCode = 409
+                res.end('Nothing saved yet')
+                return
+              }
+              let label = ''
+              try {
+                label = String(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}').label ?? '').slice(0, 120)
+              } catch {
+                /* a missing or bad body just means no label */
+              }
+              const n = (nums().pop() ?? 0) + 1
+              fs.mkdirSync(dir, { recursive: true })
+              const snap = { n, label, createdAt: new Date().toISOString(), spec: JSON.parse(fs.readFileSync(file, 'utf8')) }
+              fs.writeFileSync(path.join(dir, `v${n}.json`), JSON.stringify(snap, null, 2))
+              res.end(JSON.stringify({ n, label, createdAt: snap.createdAt, status: snap.spec.status, revision: snap.spec.revision }))
+            })
+            return
+          }
+        }
         const proj = url.pathname.match(/^\/api\/projects\/([^/]+)$/)
         if (proj) {
           const file = path.join(PROJECTS, `${decodeURIComponent(proj[1])}.json`)
@@ -61,15 +124,34 @@ function recordingsPlugin(): Plugin {
                 res.end('Too large')
                 return
               }
+              let spec: Record<string, unknown>
               try {
-                JSON.parse(Buffer.concat(chunks).toString('utf8'))
+                spec = JSON.parse(Buffer.concat(chunks).toString('utf8'))
               } catch {
                 res.statusCode = 400
                 res.end('Bad JSON')
                 return
               }
+              // The server owns revision and updatedAt: a write that changes nothing keeps both.
+              const strip = (o: Record<string, unknown>) => {
+                const { revision: _r, updatedAt: _u, ...rest } = o
+                return JSON.stringify(rest)
+              }
+              let prev: Record<string, unknown> | null = null
+              try {
+                prev = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
+              } catch {
+                prev = null
+              }
+              if (prev && strip(prev) === strip(spec)) {
+                res.statusCode = 204
+                res.end()
+                return
+              }
+              spec.revision = (typeof prev?.revision === 'number' ? prev.revision : 0) + 1
+              spec.updatedAt = new Date().toISOString()
               fs.mkdirSync(PROJECTS, { recursive: true })
-              fs.writeFileSync(`${file}.tmp`, Buffer.concat(chunks))
+              fs.writeFileSync(`${file}.tmp`, JSON.stringify(spec))
               fs.renameSync(`${file}.tmp`, file)
               res.statusCode = 204
               res.end()
@@ -133,6 +215,8 @@ function recordingsPlugin(): Plugin {
             fs.renameSync(src, dest)
             const oldProj = path.join(PROJECTS, `${from}.json`)
             if (fs.existsSync(oldProj)) fs.renameSync(oldProj, path.join(PROJECTS, `${to}.json`))
+            const oldVers = path.join(PROJECTS, `${from}.versions`)
+            if (fs.existsSync(oldVers)) fs.renameSync(oldVers, path.join(PROJECTS, `${to}.versions`))
             res.statusCode = 204
             res.end()
           })

@@ -977,15 +977,6 @@ header {
   }
 }
 
-.save-status {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.save-status .bad {
-  color: #b00020;
-}
 .link-btn {
   border: 0;
   background: transparent;
@@ -1074,27 +1065,6 @@ kbd {
   align-items: center;
   gap: 10px;
 }
-.export-bar select {
-  font: inherit;
-  font-size: 13px;
-  padding: 6px 8px;
-  border: 1px solid #ccc;
-  border-radius: 8px;
-  background: #fff;
-}
-.export-bar button {
-  width: auto;
-  padding: 7px 14px;
-}
-.export-bar button.primary {
-  border-color: #5b5bf0;
-  background: #5b5bf0;
-  color: #fff;
-  font-weight: 600;
-}
-.export-bar button.primary:hover {
-  background: #4a4adf;
-}
 .export-bar .link-btn {
   padding: 0;
 }
@@ -1115,56 +1085,6 @@ kbd {
   color: #c0292d;
 }
 
-.save-status button {
-  font: inherit;
-  font-size: 13px;
-  padding: 7px 14px;
-  border: 1px solid #ccc;
-  border-radius: 8px;
-  background: #fff;
-  cursor: pointer;
-}
-.save-status button:hover:not(:disabled) {
-  background: #f4f4f6;
-}
-.save-status .save-btn.dirty,
-.save-status .save-btn.error {
-  border-color: #5b5bf0;
-  background: #5b5bf0;
-  color: #fff;
-  font-weight: 600;
-}
-.save-status .save-btn.dirty:hover,
-.save-status .save-btn.error:hover {
-  background: #4a4adf;
-}
-.save-status .save-btn.error {
-  border-color: #b00020;
-  background: #b00020;
-}
-.save-status .save-btn:disabled {
-  color: #8a8a94;
-  background: transparent;
-  border-color: #d4d4d9;
-  cursor: default;
-}
-aside li .rename {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  font-size: 14px;
-  line-height: 1;
-  color: #888;
-  opacity: 0;
-}
-aside li:hover .rename,
-aside li .rename:focus-visible {
-  opacity: 1;
-}
-aside li .rename:hover {
-  background: #cfcfd6;
-  color: #333;
-}
 aside li .name-input {
   flex: 1;
   min-width: 0;
@@ -1382,9 +1302,6 @@ aside li .name-input {
   align-items: center;
   gap: 14px;
 }
-.top-actions .save-status {
-  margin-left: 0;
-}
 .top-actions .export-bar {
   margin-left: 0;
 }
@@ -1467,4 +1384,230 @@ aside li .name-input {
 .pop-parts button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* Review status and version history */
+.versions {
+  position: relative;
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+.versions-pop {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  width: 320px;
+  max-height: 340px;
+  overflow: auto;
+  padding: 10px;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.16), 0 0 0 1px rgba(0, 0, 0, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.versions-pop ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.versions-pop li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  padding: 6px 4px;
+  border-radius: 8px;
+}
+.versions-pop li:hover {
+  background: #f1f1f2;
+}
+.versions-pop .v-main {
+  min-width: 0;
+}
+.versions-pop p {
+  margin: 0;
+}
+
+/* One button family: every control shares the Edit / Style toggle's height, radius and type. */
+:root {
+  --ctl-h: 32px;
+  --ctl-r: 9px;
+}
+.controls .btn,
+.top-actions .btn,
+.top-actions select,
+.versions .btn,
+.versions .status-pick {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--ctl-h);
+  width: auto;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--ctl-r);
+  background: #e8e8ea;
+  color: #1a1a1f;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.controls .btn:hover:not(:disabled),
+.top-actions .btn:hover:not(:disabled),
+.top-actions select:hover,
+.versions .btn:hover:not(:disabled),
+.versions .status-pick:hover {
+  background: #dcdce0;
+}
+.btn.primary,
+.export-bar button.primary {
+  background: #5b5bf0;
+  color: #fff;
+  font-weight: 600;
+}
+.controls .btn.primary:hover:not(:disabled),
+.top-actions .btn.primary:hover:not(:disabled) {
+  background: #4a4adf;
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.btn.primary:disabled {
+  background: #e8e8ea;
+  color: #8a8a94;
+  font-weight: 400;
+  opacity: 1;
+}
+.btn.save-error {
+  box-shadow: 0 0 0 2px #d92d3a;
+}
+
+/* Selects: same shape as the toggle, native arrow replaced with a chevron. */
+.top-actions select,
+.versions .status-pick {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6' fill='none' stroke='%23555' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+}
+.versions .status-pick.in_review {
+  background-color: #fff1cc;
+  color: #8a5a00;
+}
+.versions .status-pick.in_review:hover {
+  background-color: #fde9b0;
+}
+.versions .status-pick.changes_requested {
+  background-color: #fde0e3;
+  color: #a3202f;
+}
+.versions .status-pick.changes_requested:hover {
+  background-color: #fbcdd2;
+}
+.versions .status-pick.approved {
+  background-color: #d9f2e2;
+  color: #17703a;
+}
+.versions .status-pick.approved:hover {
+  background-color: #c6ebd4;
+}
+
+/* Right-hand group in the controls row. */
+.controls-right {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.controls-right .versions {
+  gap: 8px;
+}
+.versions-pop .btn {
+  height: 30px;
+}
+.versions-pop li .btn {
+  height: 26px;
+  padding: 0 10px;
+}
+
+/* Match the toggle's overall height (3px frame + 26px buttons + 3px frame). */
+.controls .tabs button,
+.controls .tl-toolbar button {
+  height: 26px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* Recording title, top left above the screen */
+.title-btn,
+.title-input {
+  box-sizing: border-box;
+  height: 32px;
+  max-width: 360px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: #222;
+  border-radius: 9px;
+}
+.title-btn {
+  padding: 0 10px;
+  margin-left: -10px;
+  border: 0;
+  background: transparent;
+  cursor: text;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.title-btn:hover {
+  background: #e8e8ea;
+}
+.title-input {
+  padding: 0 10px;
+  border: 1px solid #5b5bf0;
+  background: #fff;
+  outline: none;
+  width: 320px;
+}
+
+/* Inline "move to Trash?" in the sidebar, no system dialog */
+aside li .confirm-row {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  font-size: 13px;
+  animation: fade-in 0.12s ease-out;
+}
+aside li .confirm-row span {
+  flex: 1;
+  color: #555;
+}
+aside li .confirm-row button {
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: #e8e8ea;
+}
+aside li .confirm-row button.danger {
+  background: #c0292d;
+  color: #fff;
+  font-weight: 600;
 }

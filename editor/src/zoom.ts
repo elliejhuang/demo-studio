@@ -58,6 +58,7 @@ const EASINGS: Record<EasingName, (k: number) => number> = {
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+const MIN_SQUEEZE = 0.2
 
 export const newId = () => Math.random().toString(36).slice(2, 10)
 
@@ -90,7 +91,10 @@ export function zoomsFromClicks(clicks: ClickPoint[]): Zoom[] {
 
 // Overlapping zooms blend: the scale follows the strongest one, and the focus
 // point glides between them weighted by how far into each zoom we are.
-export function cameraAt(zooms: Zoom[], t: number, d: ZoomSettings): Camera {
+//
+// `limit` is where the video ends (the trim end). A zoom that would still be zoomed in
+// at that point is squeezed, keeping its shape, so it always finishes fully zoomed out.
+export function cameraAt(zooms: Zoom[], t: number, d: ZoomSettings, limit?: number): Camera {
   const rest: Camera = { scale: 1, cx: 0.5, cy: 0.5 }
   if (!d.enabled) return rest
   const ease = EASINGS[d.easing]
@@ -100,11 +104,17 @@ export function cameraAt(zooms: Zoom[], t: number, d: ZoomSettings): Camera {
   let wx = 0
   let wy = 0
   for (const z of zooms) {
-    const r = resolveZoom(z, d)
+    let r = resolveZoom(z, d)
     const start = z.t - r.easeIn
-    const end = z.t + r.hold + r.easeOut
-    if (t < start || t > end) continue
-    const into = ease(clamp((t - start) / Math.max(r.easeIn, 1e-6), 0, 1))
+    let end = z.t + r.hold + r.easeOut
+    if (limit !== undefined && end > limit && start < limit) {
+      const k = Math.max(limit - start, MIN_SQUEEZE) / (end - start)
+      r = { ...r, easeIn: r.easeIn * k, hold: r.hold * k, easeOut: r.easeOut * k }
+      end = start + (end - start) * k
+    }
+    const zStart = end - (r.easeIn + r.hold + r.easeOut)
+    if (t < zStart || t > end) continue
+    const into = ease(clamp((t - zStart) / Math.max(r.easeIn, 1e-6), 0, 1))
     const out = 1 - ease(clamp((t - (end - r.easeOut)) / Math.max(r.easeOut, 1e-6), 0, 1))
     const p = Math.min(into, out)
     if (p <= 0) continue
