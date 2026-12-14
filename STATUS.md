@@ -1,15 +1,15 @@
 # Demo Studio: status, usage and next steps
 
-_Last updated 2026-12-13. The README has the full reference for the recorder; this file is the short version of where things stand._
+_Last updated 2026-12-14. The README has the full reference for the recorder; this file is the short version of where things stand._
 
 ## Where things are
 
-**Phase 1 (Recorder): built, mostly tested.** Phases 2 and 3 are not started.
+**All three phases are built:** the recorder, the editor (with audio and MP4 export) and the agent review loop. What's left is mostly testing with real takes.
 
 | Phase | What | State |
 |---|---|---|
 | 1 | Recorder: records a screen or one window, logs clicks and cursor | Working. One real take made (video + cursor OK). Click logging still needs a clean test |
-| 2 | Editor in the browser: auto zoom, tap indicators, smooth cursor, backgrounds, aspect ratios, timeline, MP4 export | Done. `editor/` (Vite + React), run with `./scripts/setup.sh` or `npm --prefix editor run dev`. Edit tab: full-width filmstrip timeline (trim from the first or last clip's edge bars, ⌘B to cut, Delete to remove a clip), zoom and speed lanes (drag to move, drag edges to resize, click for a pop-up), hover to preview, ← / → to nudge, + / - / 0 to zoom the timeline, Undo and ⌘Z. Style tab: shape (aspect ratio), background and frame, fake Chrome header, each with its own Reset. Edits save to `projects/<recording>.json` (Save, ⌘S, or after a few quiet seconds). Export MP4 renders the editor page in headless Chrome into ffmpeg; files land in `outputs/`. |
+| 2 | Editor in the browser: auto zoom, tap indicators, smooth cursor, backgrounds, aspect ratios, timeline, MP4 export | Done. `editor/` (Vite + React), run with `./scripts/setup.sh` or `npm --prefix editor run dev`. Edit tab: full-width filmstrip timeline (trim from the first or last clip's edge bars, ⌘B to cut, Delete to remove a clip), zoom and speed lanes (drag to move, drag edges to resize, click for a pop-up), hover to preview, ← / → to nudge, + / - / 0 to zoom the timeline, Undo and ⌘Z. Style tab: shape (aspect ratio), background and frame, fake Chrome header, each with its own Reset. Edit tab also has an Audio panel: music under the whole video, a sound on every click, sound effects on a Sound lane, and free Creative Commons music and sounds from Openverse. Edits save to `projects/<recording>.json` (Save, ⌘S, or after a few quiet seconds). Export MP4 renders the editor page in headless Chrome into ffmpeg, then mixes in the audio; files land in `outputs/`. |
 | 3 | Agent review loop: versions, statuses, pinned comments, JSON edit spec, watcher | Done. Status picker and Versions menu; comments pinned to a time and spot (Comment button, Comments panel, markers on the ruler); Send to the agent sets Changes requested. `scripts/review.mjs` is the agent's checked edit tool (show, draft, apply, status), the `apply-comments` skill in `.claude/skills/` tells Claude Code how to turn comments into edits, and `scripts/watch-reviews.mjs` runs it headless when a video is waiting. The editor picks up the agent's revision live and asks before overwriting if you had unsaved changes. Spec: `docs/edit-spec.md`. |
 
 Code is on GitHub (private): https://github.com/elliejhuang/demo-studio
@@ -26,7 +26,7 @@ Code is on GitHub (private): https://github.com/elliejhuang/demo-studio
 
 - **Accessibility is not granted yet.** Without it macOS silently drops click events from the listener, so the recorder uses a polling fallback. That catches normal clicks but can miss very quick trackpad taps. Fix: turn on Accessibility for the app you record from, then quit and reopen that app.
 - **Clicks in a real take are untested.** The one real take had 0 clicks, because of the Accessibility problem above. Next take should include clicks, so we can check each click time against the video.
-- **Window resize mid-take.** If the recorded window is resized during a take, cursor positions after that point may not match the video pixels. The Phase 2 editor will need to handle this. For now, don't resize the window while recording.
+- **Window resize mid-take.** If the recorded window is resized during a take, cursor positions after that point may not match the video pixels. The editor doesn't handle this yet, so don't resize the window while recording.
 - **Command Line Tools are old (macOS 13 era).** `swift build` doesn't work, so the build script calls `swiftc` directly. It works fine. Updating the tools in Software Update is worth doing eventually.
 - **Mac-only, local-only.** Nothing leaves your Mac. `bin/` and `recordings/` are not in git.
 
@@ -91,7 +91,7 @@ Recordings always land in this project's `recordings/` folder.
 - **Timeline**: trim the start and end, cut sections, drag, edit or delete any auto zoom.
 - **Export** MP4 at 1080p or higher.
 
-I'll build it in chunks and stop for testing along the way: import and preview first, then zoom and cursor, then background and aspect ratios, then the timeline, then export (all done). Export used headless Chrome rendering the editor itself instead of Remotion, so it matches the preview exactly.
+Built in chunks, in that order, with a test stop after each. Two things differ from the plan: recordings show up in the editor by themselves (no import step), and tap indicators are a fixed white ripple, with no style or color settings yet. Export uses headless Chrome rendering the editor itself instead of Remotion, so it matches the preview exactly. Audio (music, click sounds, sound effects) was added after the plan.
 
 ### Phase 3: agent review loop
 
@@ -102,7 +102,7 @@ I'll build it in chunks and stop for testing along the way: import and preview f
 
 Built as planned, with Claude Code as the agent (no API key): see "Review loop" in the README. Tested end to end with a real headless run: it resolved a "speed this up" comment with a 2× section and left a "add music" comment open with an explanation.
 
-### Decisions to make before Phase 2
+### Open decisions
 
 - **Window resizing mid-take:** is it something you'll do while recording? If yes, the editor has to follow the window's movement, which is more work. If no, I'll warn about it and keep it simple.
-- **Where projects live:** a `projects/` folder next to `recordings/` is the plan (plain files, easy to read). Say so if you'd rather keep them elsewhere.
+- **Where projects live:** settled. Edits are plain JSON files in `projects/`, next to `recordings/`.
