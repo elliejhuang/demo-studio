@@ -99,56 +99,48 @@ export function normalizeTrim(e: EditState): EditState {
   return { ...e, trim: { start, end: Math.max(end, start + 0.1) } }
 }
 
-// Brings a deleted piece back by trimming its range out of every cut.
-export function restorePiece(edit: EditState, piece: Piece): EditState {
-  const cuts: Section[] = []
-  for (const c of edit.cuts) {
-    if (c.end <= piece.start || c.start >= piece.end) {
-      cuts.push(c)
-      continue
-    }
-    if (c.start < piece.start - 0.001) cuts.push({ id: newId(), start: c.start, end: piece.start })
-    if (c.end > piece.end + 0.001) cuts.push({ id: newId(), start: piece.end, end: c.end })
-  }
-  return { ...edit, cuts }
-}
-
-// Walks the kept part of the recording and returns how long it plays for once
-// cuts are removed and speed-ups are applied. `upTo` stops the walk early.
-export function outputTime(edit: EditState, upTo = Infinity): number {
+// The kept part of the recording as stretches that each play at one speed, in order.
+function keptRuns(edit: EditState): { a: number; b: number; rate: number }[] {
   const stops = new Set<number>([edit.trim.start, edit.trim.end])
   for (const s of [...edit.cuts, ...edit.speeds]) {
     stops.add(s.start)
     stops.add(s.end)
   }
   const points = [...stops].filter((p) => p >= edit.trim.start && p <= edit.trim.end).sort((a, b) => a - b)
-  let total = 0
+  const runs: { a: number; b: number; rate: number }[] = []
   for (let i = 0; i < points.length - 1; i++) {
     const a = points[i]
-    const b = Math.min(points[i + 1], upTo)
-    if (b <= a) break
+    const b = points[i + 1]
     const mid = (a + b) / 2
-    if (inSection(edit.cuts, mid)) continue
-    total += (b - a) / rateAt(edit, mid)
+    if (b <= a || inSection(edit.cuts, mid)) continue
+    runs.push({ a, b, rate: rateAt(edit, mid) })
+  }
+  return runs
+}
+
+// Walks the kept part of the recording and returns how long it plays for once
+// cuts are removed and speed-ups are applied. `upTo` stops the walk early.
+export function outputTime(edit: EditState, upTo = Infinity): number {
+  let total = 0
+  for (const r of keptRuns(edit)) {
+    const b = Math.min(r.b, upTo)
+    if (b <= r.a) break
+    total += (b - r.a) / r.rate
   }
   return total
 }
 
-// The recording time shown in each frame of the exported video: walks the kept
-// part of the recording, jumping over cuts and stepping faster or slower in
-// speed sections.
+// The recording time shown in each frame of the exported video: frame i shows the moment
+// that plays i/fps seconds into the finished video, jumping over cuts and stepping faster
+// or slower in speed sections. It uses the same clock as outputTime, so the video is as
+// long as the audio plan says and sounds land on their frames.
 export function frameTimes(edit: EditState, fps: number): number[] {
   const out: number[] = []
-  const dt = 1 / fps
-  let t = edit.trim.start
-  while (t < edit.trim.end - 1e-6) {
-    const cut = inSection(edit.cuts, t)
-    if (cut) {
-      t = cut.end
-      continue
-    }
-    out.push(t)
-    t += rateAt(edit, t) * dt
+  let start = 0 // output time where the current run begins
+  for (const r of keptRuns(edit)) {
+    const len = (r.b - r.a) / r.rate
+    for (let i = Math.ceil(start * fps - 1e-6); i / fps < start + len - 1e-9; i++) out.push(r.a + (i / fps - start) * r.rate)
+    start += len
   }
   return out
 }

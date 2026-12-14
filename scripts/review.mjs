@@ -295,6 +295,6 @@ if (cmd === 'list') {
   writeAtomic(specPath(name), spec)
   console.log(`"${name}" is now ${arg} (revision ${spec.revision}).`)
 } else {
-  console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 11).join('\n').replace(/^\/\/ ?/gm, ''))
+  console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 12).join('\n').replace(/^\/\/ ?/gm, ''))
   process.exit(cmd ? 1 : 0)
 }

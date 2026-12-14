@@ -24,6 +24,10 @@ const LANE_H = 42
 const FOCUS_H = 66
 const GHOST_ROW = 26 // the row of dotted "add back" buttons under the zoom lane
 const POP_W = 340
+// Room a ruler label needs to the left of the timeline zoom buttons (label + buttons), with
+// and without the extra Fit button.
+const ZOOMCTL_W = 96
+const ZOOMCTL_W_FIT = 132
 
 // Frames sampled evenly across [from, to]. Each frame fills one slot of the range,
 // so the strip can place them by time whatever window it is showing.
@@ -692,6 +696,12 @@ export function Timeline(p: TimelineProps) {
   const speedLaneBottom = STRIP_TOP + STRIP_H + LANE_GAP + LANE_H + ghostRow + LANE_GAP + LANE_H
   const soundLaneBottom = speedLaneBottom + LANE_GAP + LANE_H
   const popW = Math.min(POP_W, trackW || POP_W)
+  // Where a recording time sits across the timeline, 0 to 1, in the same display time as
+  // everything else (so cuts before it don't push its pop-up off to one side).
+  const frac = (t: number) => {
+    const f = (toDisp(t) - dvs) / viewLen
+    return Number.isFinite(f) ? f : 0.5
+  }
   const popPlace = (centerFrac: number, laneBottom: number) => {
     const center = centerFrac * trackW
     const left = clamp(center - popW / 2, 0, Math.max(0, trackW - popW))
@@ -753,7 +763,9 @@ export function Timeline(p: TimelineProps) {
             .map((m, i) => (
               <span key={`m${i}`} className="tl-comment" style={{ left: lp(m) }} title="Comment" />
             ))}
-          {labels.map((t) => (
+          {labels
+            .filter((t) => inFocus || trackW <= 0 || frac(t) * trackW < trackW - (zw ? ZOOMCTL_W_FIT : ZOOMCTL_W))
+            .map((t) => (
             <span key={t} className="tl-label" style={{ left: lp(t) }}>
               {fmt(t)}
             </span>
@@ -943,7 +955,7 @@ export function Timeline(p: TimelineProps) {
             key={selZoom.id}
             zoom={selZoom}
             defaults={defaults}
-            style={popPlace((((zoomSpanSel.start + zoomSpanSel.end) / 2 - view.vs) / viewLen) || 0.5, zoomLaneBottom)}
+            style={popPlace(frac((zoomSpanSel.start + zoomSpanSel.end) / 2), zoomLaneBottom)}
             onChange={(patch) => patchZoom(setEdit, selZoom.id, patch)}
             onParts={(patch) => {
               patchZoom(setEdit, selZoom.id, patch)
@@ -955,7 +967,7 @@ export function Timeline(p: TimelineProps) {
           <SpeedPopover
             key={selSpeed.id}
             rate={selSpeed.rate}
-            style={popPlace(((selSpeed.start + selSpeed.end) / 2 - view.vs) / viewLen, speedLaneBottom)}
+            style={popPlace(frac((selSpeed.start + selSpeed.end) / 2), speedLaneBottom)}
             onChange={(rate) => patchSpeed(setEdit, selSpeed.id, { rate })}
           />
         )}
@@ -964,7 +976,7 @@ export function Timeline(p: TimelineProps) {
             key={selSound.id}
             cue={selSound}
             library={p.library}
-            style={popPlace((toDisp(selSound.t) - dvs) / viewLen, soundLaneBottom)}
+            style={popPlace(frac(selSound.t), soundLaneBottom)}
             onChange={(patch) => setEdit((x) => ({ ...x, sounds: x.sounds.map((s) => (s.id === selSound.id ? { ...s, ...patch } : s)) }))}
             onListen={p.onListen}
           />
