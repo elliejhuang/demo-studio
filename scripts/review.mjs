@@ -27,6 +27,13 @@ const IMAGE_KEPT = '__image_kept__' // stands in for a large background image in
 const AUDIO = path.join(ROOT, 'audio')
 const LIBRARY = path.join(AUDIO, 'library.json')
 const BUILTIN = ['click', 'pop', 'whoosh', 'ding']
+// Text overlays: the looks the editor knows (editor/src/overlay.ts), and what it fills in when a field is left out.
+const TEXT = {
+  presets: { plain: 'white text with a soft shadow', dark: 'white text on a dark label', light: 'dark text on a light label' },
+  weights: ['regular', 'bold'],
+  aligns: ['left', 'center', 'right'],
+  defaults: { size: 3, weight: 'bold', preset: 'dark', align: 'center', fadeIn: 0.3, fadeOut: 0.3 },
+}
 
 // Every sound an edit can use: the four built-in ones and everything in the sound library.
 function availableSounds() {
@@ -89,6 +96,21 @@ function snapshot(name, spec, label) {
   return n
 }
 
+// Whether any of an overlay's time is in footage that's kept (inside the trim, not cut).
+function shows(edit, o) {
+  const a = Math.max(o.start, edit.trim?.start ?? 0)
+  const b = Math.min(o.end, edit.trim?.end ?? Infinity)
+  if (!(b > a)) return false
+  const cuts = [...(edit.cuts ?? [])].sort((x, y) => x.start - y.start)
+  let t = a
+  for (const c of cuts) {
+    if (c.end <= t || c.start >= b) continue
+    if (c.start > t + 1e-3) return true
+    t = Math.max(t, c.end)
+  }
+  return t < b - 1e-3
+}
+
 // Everything that can be wrong with an edited spec, as plain sentences.
 function problems(spec, current, duration) {
   const out = []
@@ -142,6 +164,27 @@ function problems(spec, current, duration) {
     if (typeof c?.on !== 'boolean' || !soundOk(c.sound) || !inRange(c.volume, 0, 2))
       out.push('edit.clickSound must be {on: true/false, sound: one listed by show, volume 0 to 2}')
   }
+  if (e.overlays !== undefined) {
+    if (!Array.isArray(e.overlays)) out.push('edit.overlays must be a list')
+    else {
+      const seen = new Set()
+      e.overlays.forEach((o, i) => {
+        const at = `edit.overlays[${i}]`
+        if (!o || typeof o !== 'object') return out.push(`${at} must be an object`)
+        if (typeof o.id !== 'string' || !o.id || seen.has(o.id)) out.push(`${at} needs its own id`)
+        seen.add(o.id)
+        if (!inRange(o.start, 0, duration) || !inRange(o.end, 0, duration) || !(o.end > o.start))
+          out.push(`${at} needs start < end inside the recording (0 to ${duration})`)
+        if (typeof o.text !== 'string' || !o.text.trim()) out.push(`${at}.text must have some words in it`)
+        if (!inRange(o.x, 0, 1) || !inRange(o.y, 0, 1)) out.push(`${at} needs x and y between 0 and 1`)
+        if (o.preset !== undefined && !(o.preset in TEXT.presets)) out.push(`${at}.preset must be one of ${Object.keys(TEXT.presets).join(', ')}`)
+        if (o.weight !== undefined && !TEXT.weights.includes(o.weight)) out.push(`${at}.weight must be one of ${TEXT.weights.join(', ')}`)
+        if (o.align !== undefined && !TEXT.aligns.includes(o.align)) out.push(`${at}.align must be one of ${TEXT.aligns.join(', ')}`)
+        if (o.size !== undefined && !inRange(o.size, 0.5, 20)) out.push(`${at}.size must be between 0.5 and 20 (percent of the video's width)`)
+        for (const k of ['fadeIn', 'fadeOut']) if (o[k] !== undefined && !inRange(o[k], 0, 5)) out.push(`${at}.${k} must be 0 to 5 seconds`)
+      })
+    }
+  }
   if (!Array.isArray(spec.comments)) out.push('comments must be a list')
   else {
     const ids = new Set(spec.comments.map((c) => c.id))
@@ -179,6 +222,17 @@ if (cmd === 'list') {
         recording: { duration: rec.video.duration, width: rec.video.width, height: rec.video.height, fps: rec.video.fps, app: rec.source?.app, title: rec.source?.title },
         clicks,
         sounds: availableSounds(),
+        textOverlays: (spec.edit?.overlays ?? []).map((o) => ({
+          id: o.id,
+          start: o.start,
+          end: o.end,
+          text: o.text,
+          x: o.x,
+          y: o.y,
+          preset: o.preset ?? TEXT.defaults.preset,
+          ...(shows(spec.edit, o) ? {} : { note: 'never shows: it is all in trimmed or cut footage' }),
+        })),
+        textStyles: TEXT,
         openComments: spec.comments.filter((c) => !c.resolved),
         spec: shown,
       },
@@ -295,6 +349,6 @@ if (cmd === 'list') {
   writeAtomic(specPath(name), spec)
   console.log(`"${name}" is now ${arg} (revision ${spec.revision}).`)
 } else {
-  console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 11).join('\n').replace(/^\/\/ ?/gm, ''))
+  console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 12).join('\n').replace(/^\/\/ ?/gm, ''))
   process.exit(cmd ? 1 : 0)
 }

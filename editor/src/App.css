@@ -76,9 +76,6 @@ main {
   flex-direction: column;
   gap: 16px;
 }
-header {
-  font-size: 14px;
-}
 .muted {
   color: #888;
 }
@@ -133,26 +130,6 @@ header {
   position: relative;
   flex: 1;
 }
-.scrub input {
-  width: 100%;
-  margin: 0;
-}
-.tick {
-  position: absolute;
-  top: -6px;
-  width: 3px;
-  height: 8px;
-  border-radius: 2px;
-  background: #5b5bf0;
-  pointer-events: none;
-}
-.clock {
-  font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  color: #666;
-  min-width: 110px;
-  text-align: right;
-}
 .zoom {
   position: absolute;
   inset: 0;
@@ -189,11 +166,6 @@ header {
   flex-direction: column;
   gap: 4px;
   font-size: 13px;
-}
-.field em {
-  font-style: normal;
-  color: #666;
-  float: right;
 }
 .field select {
   font: inherit;
@@ -275,12 +247,7 @@ header {
   font-size: 13px;
 }
 
-.clock.wide {
-  text-align: left;
-  min-width: 0;
-}
-.field .text,
-.field .num {
+.field .text {
   font: inherit;
   padding: 6px 8px;
   border: 1px solid #cfcfd4;
@@ -450,10 +417,6 @@ header {
   background: rgba(240, 160, 40, 0.32);
   color: #8a5300;
 }
-.tl-block.cut {
-  background: repeating-linear-gradient(45deg, #dedee3, #dedee3 5px, #eaeaee 5px, #eaeaee 10px);
-  color: #666;
-}
 .tl-block.zoom.on {
   background: rgba(91, 91, 240, 0.3);
   box-shadow: 0 0 0 2px #5b5bf0;
@@ -462,9 +425,6 @@ header {
   background: rgba(240, 160, 40, 0.45);
   box-shadow: 0 0 0 2px #e08a00;
   color: #5c3700;
-}
-.tl-block.cut.on {
-  background: repeating-linear-gradient(45deg, #c4c4cc, #c4c4cc 5px, #d2d2d9 5px, #d2d2d9 10px);
 }
 .tl-text {
   pointer-events: none;
@@ -482,15 +442,6 @@ header {
 }
 .edge.r {
   right: 0;
-}
-.tl-range {
-  position: absolute;
-  top: var(--strip-top);
-  height: var(--strip-h);
-  box-sizing: border-box;
-  border: 3px solid #5b5bf0;
-  border-radius: 10px;
-  pointer-events: none;
 }
 .tl-trim {
   position: absolute;
@@ -809,53 +760,6 @@ header {
   background: rgba(205, 90, 235, 0.3);
   color: #8a2aa8;
 }
-.tl-h {
-  position: absolute;
-  top: 10px;
-  bottom: 0;
-  width: 4px;
-  margin-left: -2px;
-  border-radius: 2px;
-  background: #fff;
-  box-shadow: 0 0 0 1px rgba(40, 40, 120, 0.35);
-  cursor: ew-resize;
-  animation: fade-in 0.3s;
-}
-.tl-h.outer {
-  width: 14px;
-  margin-left: -7px;
-  background: transparent;
-  box-shadow: none;
-}
-.tl-h.outer::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 4px;
-  height: 20px;
-  margin: -10px 0 0 -2px;
-  border-radius: 2px;
-  background: #5b5bf0;
-  box-shadow: 0 0 0 1.5px #fff;
-}
-.tl-h::after {
-  content: '';
-  position: absolute;
-  top: -4px;
-  bottom: -4px;
-  left: -8px;
-  right: -8px;
-}
-.tl-lp {
-  position: absolute;
-  top: 6px;
-  bottom: 0;
-  width: 2px;
-  margin-left: -1px;
-  background: #e5484d;
-  pointer-events: none;
-}
 .tl-back {
   position: absolute;
   left: 0;
@@ -882,15 +786,11 @@ header {
   border-radius: 6px;
   pointer-events: none;
 }
-.tl-playhead.short {
-  bottom: auto;
-  height: calc(var(--strip-top) + var(--strip-h));
-}
 .tl-pop {
   position: absolute;
   z-index: 30;
   padding: 12px 14px 10px;
-  border: 1px solid #dcdce0;
+  border: 0;
   border-radius: 12px;
   background: #fff;
   box-shadow: 0 12px 32px rgba(20, 20, 40, 0.18), 0 2px 6px rgba(20, 20, 40, 0.08);
@@ -934,18 +834,8 @@ header {
 .pop-actions button:hover {
   background: #efeff2;
 }
-.pop-actions .pop-x {
-  font-size: 18px;
-  line-height: 1;
-  padding: 0 6px;
-}
 .pop-fields {
   display: grid;
-  gap: 10px;
-}
-.pop-pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
 .pop-hint {
@@ -970,19 +860,6 @@ header {
   }
 }
 
-.link-btn {
-  border: 0;
-  background: transparent;
-  padding: 0;
-  color: #6a6a74;
-  font: inherit;
-  font-size: 12px;
-  text-decoration: underline;
-  cursor: pointer;
-}
-.link-btn:hover {
-  color: #1a1a1f;
-}
 kbd {
   font: inherit;
   font-size: 11px;
@@ -990,23 +867,6 @@ kbd {
   margin-left: 4px;
 }
 /* iMovie-style pieces on the filmstrip */
-.tl-split {
-  position: absolute;
-  top: var(--strip-top);
-  height: var(--strip-h);
-  width: 3px;
-  margin-left: -1.5px;
-  background: #fff;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3);
-  pointer-events: none;
-}
-.tl-deleted {
-  position: absolute;
-  top: var(--strip-top);
-  height: var(--strip-h);
-  background: repeating-linear-gradient(45deg, rgba(38, 38, 48, 0.72), rgba(38, 38, 48, 0.72) 6px, rgba(60, 60, 74, 0.72) 6px, rgba(60, 60, 74, 0.72) 12px);
-  pointer-events: none;
-}
 .tl-piecesel {
   position: absolute;
   top: var(--strip-top);
@@ -1015,23 +875,6 @@ kbd {
   border-radius: 10px;
   box-sizing: border-box;
   pointer-events: none;
-}
-.tl-restore {
-  position: absolute;
-  top: calc(var(--strip-top) + var(--strip-h) / 2 - 12px);
-  z-index: 4;
-  transform: translateX(-50%);
-  height: 24px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 12px;
-  background: #fff;
-  color: #1a1a1f;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-  cursor: pointer;
 }
 .tl-block.speed.slow {
   background: rgba(70, 170, 200, 0.32);
@@ -1057,9 +900,6 @@ kbd {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-.export-bar .link-btn {
-  padding: 0;
 }
 .progress {
   width: 140px;
@@ -1129,28 +969,6 @@ aside li .name-input {
   height: 14px;
 }
 
-.tl-block .edge.grip {
-  z-index: 3;
-  width: 12px;
-}
-.tl-block .edge.grip.l {
-  left: -2px;
-}
-.tl-block .edge.grip.r {
-  right: -2px;
-}
-.tl-block .edge.grip::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 4px;
-  height: 16px;
-  margin: -8px 0 0 -2px;
-  border-radius: 2px;
-  background: #5b5bf0;
-  box-shadow: 0 0 0 1.5px #fff;
-}
 .tl-lane.dim .tl-block {
   opacity: 0.4;
   pointer-events: none;
@@ -1221,51 +1039,7 @@ aside li .name-input {
 }
 
 
-.tl-seamline {
-  position: absolute;
-  top: var(--strip-top);
-  height: var(--strip-h);
-  z-index: 4;
-  width: 14px;
-  margin-left: -7px;
-  cursor: col-resize;
-}
-.tl-seamline::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 3px;
-  margin-left: -1.5px;
-  background: #fff;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3);
-}
-.tl-seamline:hover::before {
-  background: #f5c518;
-}
 
-.tl-pgrip {
-  position: absolute;
-  top: var(--strip-top);
-  height: var(--strip-h);
-  z-index: 4;
-  width: 16px;
-  margin-left: -8px;
-  cursor: ew-resize;
-}
-.tl-pgrip::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 5px;
-  height: 26px;
-  margin: -13px 0 0 -2.5px;
-  border-radius: 3px;
-  background: #f5c518;
-  box-shadow: 0 0 0 1.5px #fff;
-}
 
 /* Top bar: export and save controls together on the right. */
 .top-actions {
@@ -1989,10 +1763,6 @@ details.fold > summary .small {
 .row-actions button.primary:hover:not(:disabled) {
   background: #4a4adf;
 }
-.controls .comment-btn.on {
-  background: #1a1a1f;
-  color: #fff;
-}
 .notice {
   display: flex;
   align-items: center;
@@ -2290,12 +2060,6 @@ details.fold > summary .small {
   flex-wrap: wrap;
   margin-bottom: 10px;
 }
-.field-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 6px;
-}
 
 /* Audio panel */
 .panel.audio .audio-row {
@@ -2441,4 +2205,190 @@ details.fold > summary .small {
 }
 .finder > .muted.small:last-child {
   margin: 12px 0 0;
+}
+
+/* ---- Inline confirmations (no system dialogs) ---- */
+.bad {
+  color: #c0292d;
+}
+.confirm-inline .small,
+.audio-list .in-use,
+.bg-row .bg-note {
+  margin: 0;
+}
+.reset-btn.danger {
+  background: #c0292d;
+  color: #fff;
+  font-weight: 600;
+}
+.reset-btn.danger:hover:not(:disabled) {
+  background: #a82226;
+}
+.versions-pop .v-name {
+  display: flex;
+  gap: 6px;
+}
+.versions-pop .v-name .text {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: #f1f1f3;
+  font: inherit;
+  font-size: 13px;
+}
+.versions-pop .v-name .text:focus {
+  outline: 2px solid #5b5bf0;
+  outline-offset: -2px;
+  background: #fff;
+}
+/* ---- Text overlays -------------------------------------------------------- */
+/* Drawn over the recording area (not inside the zoom), so a zoom moves the recording
+   under the text but never the text. Sizes are in cqw of the recording area. */
+.ov-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+}
+.ov {
+  position: absolute;
+  visibility: hidden; /* the paint loop shows each one at its moment */
+  white-space: pre;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+.ov:active {
+  cursor: grabbing;
+}
+.ov-layer.passive .ov {
+  pointer-events: none;
+}
+.ov.on {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 4px;
+}
+.ov.editing {
+  cursor: text;
+  user-select: text;
+  outline-style: dashed;
+}
+.ov.editing:focus {
+  outline: 2px dashed #5b5bf0;
+}
+
+/* Text lane: a muted slate block per overlay. */
+.tl-block.text {
+  min-width: 0;
+  padding: 0 16px;
+  justify-content: flex-start;
+  overflow: hidden;
+  background: rgba(84, 98, 122, 0.2);
+  color: #2f3a4d;
+}
+.tl-block.text .tl-text {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tl-block.text.on {
+  z-index: 3; /* above a neighbour it overlaps */
+  background: rgba(84, 98, 122, 0.28);
+  box-shadow: 0 0 0 2px #5b5bf0;
+}
+
+/* Text pop-up */
+.text-pop {
+  scroll-margin: 12px;
+}
+.text-pop .pop-head .small {
+  margin: 0;
+}
+.text-pop .pop-text {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: #f1f1f3;
+  color: #1a1a1f;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.35;
+  resize: none;
+}
+.text-pop .pop-text:focus {
+  outline: 2px solid #5b5bf0;
+  outline-offset: -2px;
+  background: #fff;
+}
+.versions-pop .v-confirm {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+.versions-pop .bad {
+  margin: 0;
+}
+
+/* Sound and music use the same purple selection as clips, zooms and speeds. */
+.tl-block.cue.on,
+.tl-block.music.on {
+  box-shadow: 0 0 0 2px #5b5bf0;
+}
+
+/* A row of tabs that ends a panel doesn't leave extra room under it. */
+.panel > .tabs:last-child {
+  margin-bottom: 0;
+}
+/* A row asking "Replace current?" wraps its buttons under the name instead of squeezing it,
+   and an open Versions menu sits above comment cards. */
+.versions-pop {
+  z-index: 120;
+}
+.versions-pop li {
+  flex-wrap: wrap;
+}
+.versions-pop .v-main {
+  flex: 1 1 170px;
+}
+.versions-pop .v-confirm {
+  margin-left: auto;
+}
+/* .small carries a top margin for paragraphs; inline notes sitting in a row don't want it. */
+.panel-head .small,
+.export-bar .small,
+.audio-row .small,
+.audio-meta .small,
+.audio-list .small {
+  margin: 0;
+}
+.text-pop .chips {
+  flex-wrap: wrap;
+}
+.text-pop .chip-gap {
+  margin-left: 8px;
+}
+.pop-trio {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  justify-content: space-between;
+  margin-top: 10px;
+}
+.pop-trio .stepper button {
+  width: 24px;
+}
+.pop-trio .stepper input {
+  width: 2.3em;
+}
+.pop-trio .stepper label {
+  padding: 0 6px;
 }

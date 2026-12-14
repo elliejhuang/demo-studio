@@ -99,13 +99,18 @@ export function AudioPanel(props: {
   const importFiles = async (files: FileList | null) => {
     if (!files?.length) return
     setError(null)
+    // With no music yet, the first track you import becomes the music (not the last).
+    let hasMusic = !!edit.music
     for (const f of Array.from(files)) {
       setBusy(f.name)
       try {
         const res = await fetch(`/api/audio/upload?kind=${kind}&name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f })
-        const item = await res.json()
+        const item = await res.json().catch(() => ({ error: `The server answered ${res.status}.` }))
         if (!res.ok) throw new Error(item.error ?? 'Could not import it')
-        if (kind === 'music' && !edit.music) pickMusic(`library/${item.file}`)
+        if (kind === 'music' && !hasMusic) {
+          pickMusic(`library/${item.file}`)
+          hasMusic = true
+        }
       } catch (err) {
         setError(`${f.name}: ${err instanceof Error ? err.message : String(err)}`)
       }
@@ -114,11 +119,19 @@ export function AudioPanel(props: {
     await props.refreshLibrary()
   }
 
+  // A file this video uses asks once, inline, before it goes: it would go silent here.
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null)
   const remove = async (item: LibraryItem) => {
     const id = `library/${item.file}`
     const inUse = edit.music?.sound === id || edit.sounds.some((s) => s.sound === id) || edit.clickSound.sound === id
-    if (inUse && !window.confirm(`"${item.title}" is used in this video. Remove it from your library anyway? It will go silent here.`)) return
-    await fetch(`/api/audio/file/${encodeURIComponent(item.file)}`, { method: 'DELETE' })
+    if (inUse && confirmRemove !== item.file) {
+      setConfirmRemove(item.file)
+      return
+    }
+    setConfirmRemove(null)
+    setError(null)
+    const res = await fetch(`/api/audio/file/${encodeURIComponent(item.file)}`, { method: 'DELETE' }).catch(() => null)
+    if (!res?.ok) setError(`Couldn't remove "${item.title}".`)
     await props.refreshLibrary()
   }
 
@@ -309,9 +322,21 @@ export function AudioPanel(props: {
                         {edit.music?.sound === id ? 'In use' : 'Use'}
                       </button>
                     )}
-                    <button className="reset-btn" aria-label={`Remove ${item.title}`} onClick={() => void remove(item)}>
-                      Remove
-                    </button>
+                    {confirmRemove === item.file ? (
+                      <>
+                        <span className="muted small in-use">Used in this video</span>
+                        <button className="reset-btn danger" autoFocus onClick={() => void remove(item)}>
+                          Remove anyway
+                        </button>
+                        <button className="reset-btn" onClick={() => setConfirmRemove(null)}>
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button className="reset-btn" aria-label={`Remove ${item.title}`} onClick={() => void remove(item)}>
+                        Remove
+                      </button>
+                    )}
                   </li>
                 )
               })}

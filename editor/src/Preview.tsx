@@ -15,6 +15,8 @@ import {
   type LookSettings,
 } from './look'
 import { Timeline, type Sel } from './Timeline'
+import { normalizeOverlay, overlayOpacity, type TextOverlay } from './overlay'
+import { TextLayer } from './TextLayer'
 import { migrateProject, type EventsFile, type ProjectFile, type ReviewComment, type ReviewStatus, type StudioEvent } from './types'
 import { Versions } from './Versions'
 import { Slider, Toggle } from './ui'
@@ -61,7 +63,7 @@ const EDGE = 0.06
 declare global {
   interface Window {
     // Lets the sidebar save pending edits before it renames the recording.
-    __studioSave?: () => Promise<void>
+    __studioSave?: () => Promise<boolean>
     __studio?: {
       ready: Promise<void>
       aspect: number
@@ -93,7 +95,6 @@ export function Preview({
   name: string
   data: EventsFile
   saved: ProjectFile | null
-  onReset: () => void
   title?: ReactNode
   exportMode?: boolean
 }) {
@@ -158,6 +159,8 @@ export function Preview({
     const fresh = emptyEdit(duration, candidates)
     if (!from) return fresh
     const e = { ...fresh, ...from.edit }
+    // Files from before text overlays have none; hand-written ones may leave style out.
+    e.overlays = Array.isArray(e.overlays) ? e.overlays.map(normalizeOverlay) : []
     return { ...e, trim: { start: Math.max(0, e.trim.start), end: Math.min(duration, e.trim.end) } }
   }
   const [edit, setEditState] = useState<EditState>(() => loadEdit(saved))
@@ -278,6 +281,7 @@ export function Preview({
     window.setTimeout(() => void saveNowRef.current(), 0)
   }
 
+  const [confirmRegen, setConfirmRegen] = useState(false)
   const regenerate = (fromTest = useTest) => {
     setEditState((e) => ({ ...e, zooms: zoomsFromClicks(fromTest ? testClicks : realClicks) }))
     setSelected(null)
@@ -298,18 +302,26 @@ export function Preview({
   const bodyOf = (s: { status: ReviewStatus; edit: EditState; zoom: ZoomSettings; look: LookSettings; cover: Cover; useTest: boolean; comments: ReviewComment[] }) =>
     JSON.stringify({ version: 2, status: s.status, edit: s.edit, zoom: s.zoom, look: s.look, cover: s.cover, useTest: s.useTest, comments: s.comments } satisfies ProjectFile)
 
+  // Saves in flight. The file watcher below holds off while one is, so it can't mistake
+  // this editor's own save (already on disk, reply not back yet) for someone else's.
+  const inFlight = useRef(0)
   const write = async (body: string, keepalive = false, force = false) => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' }
     if (!force) headers['X-Base-Revision'] = String(knownRev.current)
-    const res = await fetch(url, { method: 'PUT', headers, body, keepalive })
-    if (res.ok) {
-      const r = await res.json().catch(() => null)
-      if (r && typeof r.revision === 'number') knownRev.current = r.revision
-    } else if (res.status === 409) {
-      const disk = migrateProject(await res.json().catch(() => null))
-      if (disk) setConflict(disk)
+    inFlight.current++
+    try {
+      const res = await fetch(url, { method: 'PUT', headers, body, keepalive })
+      if (res.ok) {
+        const r = await res.json().catch(() => null)
+        if (r && typeof r.revision === 'number') knownRev.current = r.revision
+      } else if (res.status === 409) {
+        const disk = migrateProject(await res.json().catch(() => null))
+        if (disk) setConflict(disk)
+      }
+      return res
+    } finally {
+      inFlight.current--
     }
-    return res
   }
 
   // Loads a spec someone else saved (usually the review agent) into the editor.
@@ -349,7 +361,7 @@ export function Preview({
       if (document.hidden) return
       const raw = await fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null)
       const f = migrateProject(raw)
-      if (stop || !f || typeof f.revision !== 'number' || f.revision <= knownRev.current) return
+      if (stop || inFlight.current > 0 || !f || typeof f.revision !== 'number' || f.revision <= knownRev.current) return
       if (pending.current === null) {
         applyExternalRef.current(f)
         setNotice(f.status === 'in_review' ? 'The review agent applied your comments. Undo steps back through its changes.' : 'This video was changed outside the editor, so the latest version is loaded.')
@@ -365,10 +377,13 @@ export function Preview({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, exportMode])
 
-  const saveNow = async () => {
+  // Writes unsaved edits to disk. A recording that was never saved gets its file written
+  // too, so the export and "Save version" always find one. Resolves true when the file
+  // on disk matches the editor.
+  const saveNow = async (): Promise<boolean> => {
     window.clearTimeout(saveTimer.current)
-    const body = pending.current
-    if (body === null) return
+    const body = pending.current ?? (knownRev.current === 0 ? lastSaved.current : null)
+    if (body === null) return true
     setSaveState('saving')
     try {
       const res = await write(body)
@@ -377,8 +392,10 @@ export function Preview({
         if (pending.current === body) pending.current = null
       }
       setSaveState(res.ok ? (pending.current === null ? 'saved' : 'dirty') : res.status === 409 ? 'dirty' : 'error')
+      return res.ok
     } catch {
       setSaveState('error')
+      return false
     }
   }
   const saveNowRef = useRef(saveNow)
@@ -420,8 +437,16 @@ export function Preview({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const live = useRef({ clicks, edit, zoom })
-  live.current = { clicks, edit, zoom }
+  // Text overlays: the one being typed into on the video, if any.
+  const [editingText, setEditingText] = useState<string | null>(null)
+  const textEls = useRef(new Map<string, HTMLElement>())
+  const textRef = (id: string) => (el: HTMLElement | null) => {
+    if (el) textEls.current.set(id, el)
+    else textEls.current.delete(id)
+  }
+
+  const live = useRef({ clicks, edit, zoom, selected, playing, editingText })
+  live.current = { clicks, edit, zoom, selected, playing, editingText }
 
   // Audio: music and sound effects play along with the preview, from the same plan the
   // export uses, so what you hear is what ends up in the MP4.
@@ -467,8 +492,19 @@ export function Preview({
     const canvas = canvasRef.current
     const stage = zoomRef.current
     if (!canvas || !stage) return
-    const { clicks, edit, zoom } = live.current
+    const { clicks, edit, zoom, selected, playing, editingText } = live.current
     stage.style.transform = cameraTransform(cameraAt(edit.zooms, t, zoom, edit.trim.end))
+
+    // Text overlays show between their start and end and fade at the edges. The one you
+    // are working on shows fully while paused, so you can see what you're changing.
+    for (const o of edit.overlays) {
+      const el = textEls.current.get(o.id)
+      if (!el) continue
+      let a = overlayOpacity(edit, o, t)
+      if (o.id === editingText || (!playing && selected?.kind === 'text' && selected.id === o.id && t >= o.start && t < o.end)) a = 1
+      el.style.opacity = String(a)
+      el.style.visibility = a > 0.001 ? 'visible' : 'hidden'
+    }
 
     const ctx = canvas.getContext('2d')!
     ctx.clearRect(0, 0, canvas.width, canvas.height)
@@ -609,15 +645,34 @@ export function Preview({
   const toggleRef = useRef(toggle)
   toggleRef.current = toggle
   useEffect(() => {
+    // A button you tabbed to still presses with Space. One you clicked with the mouse keeps
+    // focus too, but there Space should play, not press "+ Zoom" again.
+    let clicked: Element | null = null
+    const onPointer = (e: PointerEvent) => {
+      clicked = (e.target as Element).closest?.('button') ?? null
+    }
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') clicked = null
       if (e.code !== 'Space') return
-      const tag = (e.target as HTMLElement).tagName
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'BUTTON') return
+      const el = e.target as HTMLElement
+      const tag = el.tagName
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return
+      if (tag === 'BUTTON' && el !== clicked) return
       e.preventDefault()
       toggleRef.current()
     }
+    // The button would still click on key-up, so that is held back too.
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && (e.target as HTMLElement).tagName === 'BUTTON' && e.target === clicked) e.preventDefault()
+    }
+    window.addEventListener('pointerdown', onPointer, true)
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keyup', onKeyUp)
+    return () => {
+      window.removeEventListener('pointerdown', onPointer, true)
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keyup', onKeyUp)
+    }
   }, [])
 
   useEffect(() => {
@@ -629,6 +684,11 @@ export function Preview({
       }
       const tag = (e.target as HTMLElement).tagName
       const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+      if (!typing && !(e.target as HTMLElement).isContentEditable && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 't') {
+        e.preventDefault()
+        addTextRef.current()
+        return
+      }
       if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'c') {
         e.preventDefault()
         startCommentingRef.current()
@@ -661,10 +721,23 @@ export function Preview({
   const cutAtPlayhead = () => setEdit((e) => addSplit(e, videoRef.current?.currentTime ?? time, duration))
 
   const addSpeed = () => {
-    const { trim } = edit
+    const { trim, speeds } = edit
     let start = Math.min(Math.max(time, trim.start), trim.end - 0.5)
-    const end = Math.min(start + 2, trim.end)
-    start = Math.max(trim.start, Math.min(start, end - 0.5))
+    // Speed sections never stack: on one already, open it instead of adding a second on top.
+    const under = speeds.find((s) => start >= s.start - 0.01 && start < s.end)
+    if (under) {
+      setSelected({ kind: 'speed', id: under.id })
+      return
+    }
+    const next = Math.min(...speeds.filter((s) => s.start > start).map((s) => s.start), Infinity)
+    const end = Math.min(start + 2, trim.end, next)
+    if (end - start < 0.3) {
+      const nextSpeed = speeds.find((s) => s.start === next)
+      if (nextSpeed) setSelected({ kind: 'speed', id: nextSpeed.id })
+      return
+    }
+    const prevEnd = Math.max(...speeds.filter((s) => s.end <= start + 0.01).map((s) => s.end), trim.start)
+    start = Math.max(prevEnd, Math.min(start, end - 0.5))
     const sp: SpeedSection = { id: newId(), start, end, rate: 2 }
     setEdit((e) => ({ ...e, speeds: [...e.speeds, sp] }))
     setSelected({ kind: 'speed', id: sp.id })
@@ -680,6 +753,27 @@ export function Preview({
     setSelected({ kind: 'sound', id: cue.id })
     engine.current!.preview(cue.sound, cue.volume)
   }
+
+  // + Text: a 2-second label in the middle of the frame at the playhead, ready to type into.
+  const addText = () => {
+    const v = videoRef.current
+    v?.pause()
+    const { trim, cuts } = live.current.edit
+    let start = Math.min(Math.max(v?.currentTime ?? time, trim.start), Math.max(trim.start, trim.end - 0.5))
+    const cut = inSection(cuts, start)
+    if (cut) start = Math.min(cut.end, Math.max(trim.start, trim.end - 0.5))
+    const end = Math.min(start + 2, trim.end)
+    const o: TextOverlay = normalizeOverlay({ id: newId(), start, end, text: 'Your text', x: 0.5, y: 0.5 })
+    setEdit((e) => ({ ...e, overlays: [...e.overlays, o] }))
+    setMode('edit') // T works from the Style tab too; the Text lane is in Edit
+    setSelected({ kind: 'text', id: o.id })
+    setEditingText(o.id)
+    if (v && Math.abs(v.currentTime - start) > 1e-3) seek(start)
+  }
+  const addTextRef = useRef(addText)
+  addTextRef.current = addText
+  const patchText = (id: string, patch: Partial<TextOverlay>) =>
+    setEdit((e) => ({ ...e, overlays: e.overlays.map((o) => (o.id === id ? { ...o, ...patch } : o)) }))
 
   const setL = <K extends keyof LookSettings>(key: K, value: LookSettings[K]) =>
     setLook((l) => ({ ...l, [key]: value }))
@@ -701,8 +795,14 @@ export function Preview({
 
   const pickImage = (file: File | undefined) => {
     if (!file) return
+    // The image is saved inside the edit file, which the server caps at 25 MB.
+    if (file.size > 12 * 1024 * 1024) {
+      setNotice('That image is too big to use as a background (the limit is 12 MB). Pick a smaller one.')
+      return
+    }
     const reader = new FileReader()
     reader.onload = () => setLook((l) => ({ ...l, kind: 'image', image: String(reader.result) }))
+    reader.onerror = () => setNotice("Couldn't read that image.")
     reader.readAsDataURL(file)
   }
 
@@ -712,8 +812,11 @@ export function Preview({
   // MP4 export runs on the dev server; this just starts it and follows progress.
   const [exp, setExp] = useState<ExportState>({ state: 'idle' })
   const [exportWidth, setExportWidth] = useState(1920)
+  // Asks the server once on open (an export may already be running), then follows a running
+  // one. Only polling while running keeps a message set here, like a failed save, on screen.
+  const [expChecked, setExpChecked] = useState(false)
   useEffect(() => {
-    if (exportMode) return
+    if (exportMode || (expChecked && exp.state !== 'running')) return
     let stop = false
     const tick = async () => {
       try {
@@ -721,34 +824,39 @@ export function Preview({
         if (!stop) setExp(r)
       } catch {
         /* server restarting */
+      } finally {
+        if (!stop) setExpChecked(true)
       }
     }
     void tick()
-    if (exp.state !== 'running') return
+    if (exp.state !== 'running') {
+      return () => {
+        stop = true
+      }
+    }
     const id = window.setInterval(tick, 600)
     return () => {
       stop = true
       window.clearInterval(id)
     }
-  }, [exp.state, exportMode])
+  }, [exp.state, exportMode, expChecked])
 
   const startExport = async () => {
-    // Make sure the file on disk has every edit before the server reads it.
-    window.clearTimeout(saveTimer.current)
-    if (pending.current !== null) {
-      const body = pending.current
-      await write(body)
-      lastSaved.current = body
-      pending.current = null
-      setSaveState('saved')
-    } else if (lastSaved.current !== null) {
-      await write(lastSaved.current)
+    // The server renders what's on disk, so every edit has to be saved first. If the save
+    // is refused (the video changed outside the editor) the conflict banner asks which to keep.
+    if (!(await saveNow())) {
+      setExp({ state: 'error', name, error: "Your edits aren't saved yet, so the export didn't start. Save, then export." })
+      return
     }
     // The size menu is the longest side, so portrait shapes come out e.g. 1080×1920.
     const outWidth = layout.aspect >= 1 ? exportWidth : Math.round((exportWidth * layout.aspect) / 2) * 2
-    const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${outWidth}&fps=30`, { method: 'POST' })
-    if (res.ok) setExp({ state: 'running', name, done: 0, total: 0 })
-    else setExp({ state: 'error', name, error: ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not start the export.' })
+    try {
+      const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${outWidth}&fps=30`, { method: 'POST' })
+      if (res.ok) setExp({ state: 'running', name, done: 0, total: 0 })
+      else setExp({ state: 'error', name, error: ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not start the export.' })
+    } catch {
+      setExp({ state: 'error', name, error: 'Could not reach the editor server to start the export.' })
+    }
   }
 
   const layout = frameLayout(look, width, height)
@@ -776,6 +884,15 @@ export function Preview({
               if (videoRef.current) videoRef.current.playbackRate = 1
             }}
             onClick={toggle}
+            onLoadedMetadata={(e) => {
+              // Open on the first kept frame, not on footage the trim has cut off.
+              const { trim } = live.current.edit
+              const v = e.currentTarget
+              if (!exportMode && (v.currentTime < trim.start - EDGE || v.currentTime > trim.end)) {
+                v.currentTime = trim.start
+                setTime(trim.start)
+              }
+            }}
             preload="auto"
             playsInline
           />
@@ -860,6 +977,17 @@ export function Preview({
             </div>
           )}
         </div>
+        <TextLayer
+          overlays={edit.overlays}
+          selectedId={selected?.kind === 'text' ? selected.id : null}
+          editingId={exportMode ? null : editingText}
+          interactive={!exportMode && !commenting}
+          register={textRef}
+          onSelect={(id) => setSelected({ kind: 'text', id })}
+          onMove={(id, x, y) => patchText(id, { x, y })}
+          onEdit={setEditingText}
+          onText={(id, text) => patchText(id, { text })}
+        />
       </div>
     </div>
   )
@@ -979,6 +1107,9 @@ export function Preview({
             <button onClick={addZoom}>+ Zoom</button>
             <button onClick={addSpeed}>+ Speed</button>
             <button onClick={addSound} title="Put a sound effect at the playhead">+ Sound</button>
+            <button onClick={addText} title="Put text on the video at the playhead (T)">
+              + Text <kbd>T</kbd>
+            </button>
             <button onClick={cutAtPlayhead} title="Cut the video at the playhead (⌘B)">
               Cut <kbd>⌘B</kbd>
             </button>
@@ -998,11 +1129,22 @@ export function Preview({
             onStatus={setStatus}
             beforeSnapshot={saveNow}
             onRestore={async (n) => {
-              const snap = await fetch(`/api/projects/${encodeURIComponent(name)}/versions/${n}`).then((r) => r.json())
-              await write(JSON.stringify(snap.spec), false, true)
-              pending.current = null
-              window.clearTimeout(saveTimer.current)
-              window.location.reload()
+              // Writes the snapshot back as the current edit and loads it in place (a page
+              // reload would jump back to the first recording in the sidebar).
+              const snap = await fetch(`/api/projects/${encodeURIComponent(name)}/versions/${n}`)
+                .then((r) => (r.ok ? r.json() : null))
+                .catch(() => null)
+              // The review status stays as it is now: restoring "Before agent changes" would
+              // otherwise bring back Changes requested and send the watcher straight back in.
+              const res = snap?.spec ? await write(JSON.stringify({ ...snap.spec, status }), false, true).catch(() => null) : null
+              const disk = res?.ok ? migrateProject(await fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null)) : null
+              if (!disk) {
+                setNotice(`Couldn't restore v${n}. Try again.`)
+                return false
+              }
+              applyExternal(disk)
+              setNotice(`Restored v${n}. Undo steps back to what you had.`)
+              return true
             }}
           />
           <button className="btn" disabled={!canUndo} onClick={undo} title="Undo the last change (⌘Z)">
@@ -1116,14 +1258,26 @@ export function Preview({
         <div className="fold-body">
           <div className="row-actions">
             <Toggle on={zoom.enabled} onChange={(on) => set('enabled', on)} label={zoom.enabled ? 'Zooms on' : 'Zooms off'} />
-            <button
-              onClick={() => {
-                if (window.confirm('Replace every zoom with one at each click in the recording? Zooms you added or changed are lost.')) regenerate()
-              }}
-              title="Replaces all zooms with one at each click in the recording"
-            >
-              Put a zoom on every click
-            </button>
+            {confirmRegen ? (
+              <span className="row-actions confirm-inline" onKeyDown={(e) => e.key === 'Escape' && setConfirmRegen(false)}>
+                <span className="muted small">Replace every zoom with one at each click?</span>
+                <button
+                  className="primary"
+                  autoFocus
+                  onClick={() => {
+                    regenerate()
+                    setConfirmRegen(false)
+                  }}
+                >
+                  Replace zooms
+                </button>
+                <button onClick={() => setConfirmRegen(false)}>Cancel</button>
+              </span>
+            ) : (
+              <button onClick={() => setConfirmRegen(true)} title="Replaces all zooms with one at each click in the recording (Undo brings them back)">
+                Put a zoom on every click
+              </button>
+            )}
             <button className="reset-btn" disabled={zoomIsDefault} onClick={() => setZoom({ ...DEFAULT_ZOOM })}>
               Reset
             </button>
@@ -1245,17 +1399,24 @@ export function Preview({
         {look.kind === 'image' && (
           <div className="bg-row">
             <label className="file">
-              <input type="file" accept="image/*" onChange={(e) => pickImage(e.target.files?.[0])} />
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e) => {
+                  pickImage(e.target.files?.[0])
+                  e.target.value = '' // so picking the same file again still counts
+                }}
+              />
             </label>
-            {!look.image && <span className="muted small">Choose an image to use as the background.</span>}
-          </div>
-        )}
-        {look.kind === 'image' && look.image && (
-          <div className="fields">
-            <Slider label="Blur" value={look.blur} min={0} max={5} step={0.1} unit="" onChange={(v) => setL('blur', v)} />
+            <span className="muted small bg-note">
+              {look.image ? 'Using your image. Choose another to replace it.' : 'Choose an image to use as the background.'}
+            </span>
           </div>
         )}
         <div className="fields">
+          {look.kind === 'image' && look.image && (
+            <Slider label="Blur" value={look.blur} min={0} max={5} step={0.1} unit="" onChange={(v) => setL('blur', v)} />
+          )}
           <Slider label="Padding" value={look.padding} min={0} max={15} step={0.5} unit="%" onChange={(v) => setL('padding', v)} />
           <Slider label="Rounded corners" value={look.radius} min={0} max={4} step={0.1} unit="" onChange={(v) => setL('radius', v)} />
           <Slider label="Shadow" value={look.shadow} min={0} max={1} step={0.1} unit="" onChange={(v) => setL('shadow', v)} />
@@ -1266,10 +1427,7 @@ export function Preview({
         <div className="panel-head">
           <h3>Browser header</h3>
           <div className="row-actions">
-            <label className="check">
-              <input type="checkbox" checked={cover.enabled} onChange={(e) => setC('enabled', e.target.checked)} />
-              On
-            </label>
+            <Toggle on={cover.enabled} onChange={(on) => setC('enabled', on)} label={cover.enabled ? 'On' : 'Off'} />
             <button className="reset-btn" disabled={coverIsDefault} onClick={() => setCover(defaultCover())}>
               Reset
             </button>

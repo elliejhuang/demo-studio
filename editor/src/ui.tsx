@@ -69,24 +69,6 @@ export function Slider(props: {
   )
 }
 
-export function NumField(props: { label: string; value: number; step?: number; onChange: (v: number) => void }) {
-  return (
-    <label className="field">
-      <span>{props.label}</span>
-      <input
-        className="num"
-        type="number"
-        step={props.step ?? 0.1}
-        value={Number(props.value.toFixed(2))}
-        onChange={(e) => {
-          const v = Number(e.target.value)
-          if (Number.isFinite(v)) props.onChange(v)
-        }}
-      />
-    </label>
-  )
-}
-
 // An on / off switch.
 export function Toggle(props: { on: boolean; onChange: (on: boolean) => void; label: string }) {
   return (

@@ -13,7 +13,7 @@ function ExportView({ name }: { name: string }) {
       fetch(`/api/projects/${n}`).then((r) => (r.ok ? r.json().then(migrateProject) : null)),
     ]).then(([data, saved]) => setState({ data, saved }))
   }, [name])
-  return state ? <Preview name={name} data={state.data} saved={state.saved} onReset={() => {}} exportMode /> : null
+  return state ? <Preview name={name} data={state.data} saved={state.saved} exportMode /> : null
 }
 
 export default function App() {
@@ -28,7 +28,8 @@ function Studio() {
   const [data, setData] = useState<EventsFile | null>(null)
   // undefined while loading, null when this recording has nothing saved yet
   const [saved, setSaved] = useState<ProjectFile | null | undefined>(undefined)
-  const [resetCount, setResetCount] = useState(0)
+  // Which recording data and saved belong to, so a new pick never renders with the last one's edit.
+  const [loadedFor, setLoadedFor] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
@@ -55,7 +56,6 @@ function Studio() {
       return
     }
     setRenameError(null)
-    void fetch(`/api/projects/${encodeURIComponent(name)}`, { method: 'DELETE' })
     const rest = names.filter((n) => n !== name)
     setNames(rest)
     if (selected === name) {
@@ -72,7 +72,10 @@ function Studio() {
       return
     }
     // Pending edits go to disk under the old name first, so they move with the folder.
-    if (from === selected) await window.__studioSave?.()
+    if (from === selected && (await window.__studioSave?.()) === false) {
+      setRenameError("Your edits couldn't be saved, so the recording wasn't renamed. Save them first.")
+      return
+    }
     const res = await fetch(`/api/recordings/${encodeURIComponent(from)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -88,26 +91,29 @@ function Studio() {
     if (selected === from) setSelected(to)
   }
 
-  const resetEdits = async (name: string) => {
-    await fetch(`/api/projects/${encodeURIComponent(name)}`, { method: 'DELETE' })
-    setSaved(null)
-    setResetCount((n) => n + 1)
-  }
-
   useEffect(() => {
     if (!selected) return
     setData(null)
     setSaved(undefined)
+    setError(null)
     const name = encodeURIComponent(selected)
+    // A slow load for a recording you've already clicked away from must not land on the
+    // next one: its edit would then be saved under the wrong name.
+    let stale = false
     Promise.all([
       fetch(`/recordings/${name}/events.json`).then((r) => r.json()),
       fetch(`/api/projects/${name}`).then((r) => (r.ok ? r.json().then(migrateProject) : null)),
     ])
       .then(([events, project]) => {
+        if (stale) return
         setData(events)
         setSaved(project)
+        setLoadedFor(selected)
       })
-      .catch((e) => setError(String(e)))
+      .catch((e) => !stale && setError(`Couldn't open "${selected}": ${e instanceof Error ? e.message : String(e)}`))
+    return () => {
+      stale = true
+    }
   }, [selected])
 
   return (
@@ -173,14 +179,13 @@ function Studio() {
       </aside>
       <main>
         {error && <p className="error">{error}</p>}
-        {data && selected && saved !== undefined && (
+        {data && selected && loadedFor === selected && saved !== undefined && (
           <>
             <Preview
-              key={`${selected}-${resetCount}`}
+              key={selected}
               name={selected}
               data={data}
               saved={saved}
-              onReset={() => resetEdits(selected)}
               title={
                 titleEditing ? (
                   <input

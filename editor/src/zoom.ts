@@ -108,7 +108,10 @@ export function cameraAt(zooms: Zoom[], t: number, d: ZoomSettings, limit?: numb
     const start = z.t - r.easeIn
     let end = z.t + r.hold + r.easeOut
     if (limit !== undefined && end > limit && start < limit) {
-      const k = Math.max(limit - start, MIN_SQUEEZE) / (end - start)
+      // Too close to the end to zoom in and back out again: leave it out, rather than end
+      // the video part way in.
+      if (limit - start < MIN_SQUEEZE) continue
+      const k = (limit - start) / (end - start)
       r = { ...r, easeIn: r.easeIn * k, hold: r.hold * k, easeOut: r.easeOut * k }
       end = start + (end - start) * k
     }
