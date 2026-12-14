@@ -5,6 +5,8 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 
 const RECORDINGS = path.resolve(__dirname, '../recordings')
+const PROJECTS = path.resolve(__dirname, '../projects')
+const MAX_PROJECT_BYTES = 25 * 1024 * 1024
 
 function recordingsPlugin(): Plugin {
   return {
@@ -23,6 +25,59 @@ function recordingsPlugin(): Plugin {
           res.setHeader('Content-Type', 'application/json')
           res.end(JSON.stringify(names))
           return
+        }
+        const proj = url.pathname.match(/^\/api\/projects\/([^/]+)$/)
+        if (proj) {
+          const file = path.join(PROJECTS, `${decodeURIComponent(proj[1])}.json`)
+          if (!file.startsWith(PROJECTS + path.sep)) {
+            res.statusCode = 400
+            res.end('Bad name')
+            return
+          }
+          res.setHeader('Content-Type', 'application/json')
+          if (req.method === 'GET') {
+            if (!fs.existsSync(file)) {
+              res.statusCode = 404
+              res.end('null')
+              return
+            }
+            res.end(fs.readFileSync(file))
+            return
+          }
+          if (req.method === 'PUT') {
+            const chunks: Buffer[] = []
+            let size = 0
+            req.on('data', (c: Buffer) => {
+              size += c.length
+              if (size <= MAX_PROJECT_BYTES) chunks.push(c)
+            })
+            req.on('end', () => {
+              if (size > MAX_PROJECT_BYTES) {
+                res.statusCode = 413
+                res.end('Too large')
+                return
+              }
+              try {
+                JSON.parse(Buffer.concat(chunks).toString('utf8'))
+              } catch {
+                res.statusCode = 400
+                res.end('Bad JSON')
+                return
+              }
+              fs.mkdirSync(PROJECTS, { recursive: true })
+              fs.writeFileSync(`${file}.tmp`, Buffer.concat(chunks))
+              fs.renameSync(`${file}.tmp`, file)
+              res.statusCode = 204
+              res.end()
+            })
+            return
+          }
+          if (req.method === 'DELETE') {
+            if (fs.existsSync(file)) fs.rmSync(file)
+            res.statusCode = 204
+            res.end()
+            return
+          }
         }
         const del = url.pathname.match(/^\/api\/recordings\/([^/]+)$/)
         if (del && req.method === 'DELETE') {

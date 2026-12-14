@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Preview } from './Preview'
-import type { EventsFile } from './types'
+import type { EventsFile, ProjectFile } from './types'
 import './App.css'
 
 export default function App() {
   const [names, setNames] = useState<string[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [data, setData] = useState<EventsFile | null>(null)
+  // undefined while loading, null when this recording has nothing saved yet
+  const [saved, setSaved] = useState<ProjectFile | null | undefined>(undefined)
+  const [resetCount, setResetCount] = useState(0)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -26,6 +29,7 @@ export default function App() {
       setError(`Couldn't delete ${name}`)
       return
     }
+    void fetch(`/api/projects/${encodeURIComponent(name)}`, { method: 'DELETE' })
     const rest = names.filter((n) => n !== name)
     setNames(rest)
     if (selected === name) {
@@ -34,12 +38,25 @@ export default function App() {
     }
   }
 
+  const resetEdits = async (name: string) => {
+    await fetch(`/api/projects/${encodeURIComponent(name)}`, { method: 'DELETE' })
+    setSaved(null)
+    setResetCount((n) => n + 1)
+  }
+
   useEffect(() => {
     if (!selected) return
     setData(null)
-    fetch(`/recordings/${selected}/events.json`)
-      .then((r) => r.json())
-      .then(setData)
+    setSaved(undefined)
+    const name = encodeURIComponent(selected)
+    Promise.all([
+      fetch(`/recordings/${name}/events.json`).then((r) => r.json()),
+      fetch(`/api/projects/${name}`).then((r) => (r.ok ? (r.json() as Promise<ProjectFile>) : null)),
+    ])
+      .then(([events, project]) => {
+        setData(events)
+        setSaved(project)
+      })
       .catch((e) => setError(String(e)))
   }, [selected])
 
@@ -64,7 +81,7 @@ export default function App() {
       </aside>
       <main>
         {error && <p className="error">{error}</p>}
-        {data && selected && (
+        {data && selected && saved !== undefined && (
           <>
             <header>
               <strong>{data.source.app ?? data.source.kind}</strong>
@@ -75,7 +92,13 @@ export default function App() {
                 {data.stats.clicks} clicks · {data.stats.cursorSamples} cursor samples
               </span>
             </header>
-            <Preview key={selected} name={selected} data={data} />
+            <Preview
+              key={`${selected}-${resetCount}`}
+              name={selected}
+              data={data}
+              saved={saved}
+              onReset={() => resetEdits(selected)}
+            />
           </>
         )}
       </main>

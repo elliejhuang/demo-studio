@@ -10,8 +10,8 @@ import {
   type BackgroundKind,
   type LookSettings,
 } from './look'
-import { Inspector, Timeline, type Sel } from './Timeline'
-import type { EventsFile, StudioEvent } from './types'
+import { Timeline, type Sel } from './Timeline'
+import type { EventsFile, ProjectFile, StudioEvent } from './types'
 import { Slider } from './ui'
 import {
   DEFAULT_ZOOM,
@@ -47,14 +47,26 @@ function cursorAt(moves: PointerEvent_[], t: number) {
   return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }
 }
 
-export function Preview({ name, data }: { name: string; data: EventsFile }) {
+type SaveState = 'saved' | 'saving' | 'error'
+
+export function Preview({
+  name,
+  data,
+  saved,
+  onReset,
+}: {
+  name: string
+  data: EventsFile
+  saved: ProjectFile | null
+  onReset: () => void
+}) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const zoomRef = useRef<HTMLDivElement>(null)
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
-  const [zoom, setZoom] = useState<ZoomSettings>(DEFAULT_ZOOM)
-  const [look, setLook] = useState<LookSettings>(DEFAULT_LOOK)
+  const [zoom, setZoom] = useState<ZoomSettings>({ ...DEFAULT_ZOOM, ...saved?.zoom })
+  const [look, setLook] = useState<LookSettings>({ ...DEFAULT_LOOK, ...saved?.look })
   const [selected, setSelected] = useState<Sel | null>(null)
   const [mode, setMode] = useState<Mode>('edit')
   const { width, height, duration } = data.video
@@ -67,6 +79,7 @@ export function Preview({ name, data }: { name: string; data: EventsFile }) {
       theme: 'light',
       label: title,
       url: title ? `${title.toLowerCase().replace(/[^a-z0-9]+/g, '')}.com` : '',
+      ...saved?.cover,
     }
   })
 
@@ -96,18 +109,75 @@ export function Preview({ name, data }: { name: string; data: EventsFile }) {
     })
   }, [pointer])
 
-  const [useTest, setUseTest] = useState(realClicks.length === 0)
+  const [useTest, setUseTest] = useState(saved ? saved.useTest : realClicks.length === 0)
   const clicks = useTest ? testClicks : realClicks
 
-  const [edit, setEditState] = useState<EditState>(() =>
-    emptyEdit(duration, zoomsFromClicks(realClicks.length === 0 ? testClicks : realClicks)),
-  )
+  // Every click that could carry a zoom. Zooms you delete stay here as dotted
+  // placeholders so they can be added back.
+  const candidates = useMemo(() => zoomsFromClicks(clicks), [clicks])
+
+  const [edit, setEditState] = useState<EditState>(() => {
+    const fresh = emptyEdit(duration, candidates)
+    if (!saved) return fresh
+    const e = { ...fresh, ...saved.edit }
+    return { ...e, trim: { start: Math.max(0, e.trim.start), end: Math.min(duration, e.trim.end) } }
+  })
   const setEdit = (f: (e: EditState) => EditState) => setEditState(f)
 
   const regenerate = (fromTest = useTest) => {
     setEditState((e) => ({ ...e, zooms: zoomsFromClicks(fromTest ? testClicks : realClicks) }))
     setSelected(null)
   }
+
+  // Auto-save: every change is written to projects/<recording>.json shortly after.
+  const [saveState, setSaveState] = useState<SaveState>('saved')
+  const lastSaved = useRef<string | null>(null)
+  const pending = useRef<string | null>(null)
+  const saveTimer = useRef<number | undefined>(undefined)
+  const url = `/api/projects/${encodeURIComponent(name)}`
+
+  const write = (body: string, keepalive = false) =>
+    fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, keepalive })
+
+  useEffect(() => {
+    const body = JSON.stringify({ version: 1, edit, zoom, look, cover, useTest } satisfies ProjectFile)
+    if (lastSaved.current === null) {
+      lastSaved.current = body
+      return
+    }
+    if (body === lastSaved.current) return
+    pending.current = body
+    setSaveState('saving')
+    window.clearTimeout(saveTimer.current)
+    saveTimer.current = window.setTimeout(() => {
+      write(body)
+        .then((res) => {
+          if (res.ok) {
+            lastSaved.current = body
+            if (pending.current === body) pending.current = null
+          }
+          setSaveState(res.ok ? 'saved' : 'error')
+        })
+        .catch(() => setSaveState('error'))
+    }, 500)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [edit, zoom, look, cover, useTest])
+
+  // Don't lose the last change if the page is closed or you switch recordings.
+  useEffect(() => {
+    const flush = () => {
+      if (pending.current === null) return
+      void write(pending.current, pending.current.length < 60000)
+      pending.current = null
+    }
+    window.addEventListener('pagehide', flush)
+    return () => {
+      window.removeEventListener('pagehide', flush)
+      window.clearTimeout(saveTimer.current)
+      flush()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const live = useRef({ clicks, edit, zoom })
   live.current = { clicks, edit, zoom }
@@ -229,15 +299,14 @@ export function Preview({ name, data }: { name: string; data: EventsFile }) {
     setSelected({ kind: 'zoom', id: z.id })
   }
 
-  const addSection = (kind: 'speed' | 'cut') => {
+  const addSpeed = () => {
     const { trim } = edit
     let start = Math.min(Math.max(time, trim.start), trim.end - 0.5)
     const end = Math.min(start + 2, trim.end)
     start = Math.max(trim.start, Math.min(start, end - 0.5))
-    const s: SpeedSection = { id: newId(), start, end, rate: 2 }
-    if (kind === 'speed') setEdit((e) => ({ ...e, speeds: [...e.speeds, s] }))
-    else setEdit((e) => ({ ...e, cuts: [...e.cuts, { id: s.id, start, end }] }))
-    setSelected({ kind, id: s.id })
+    const sp: SpeedSection = { id: newId(), start, end, rate: 2 }
+    setEdit((e) => ({ ...e, speeds: [...e.speeds, sp] }))
+    setSelected({ kind: 'speed', id: sp.id })
   }
 
   const setL = <K extends keyof LookSettings>(key: K, value: LookSettings[K]) =>
@@ -271,6 +340,19 @@ export function Preview({ name, data }: { name: string; data: EventsFile }) {
         </div>
         <span className="muted small">
           {mode === 'edit' ? 'Timeline, zooms, trim and speed' : 'Background, frame and browser header'}
+        </span>
+        <span className="save-status">
+          <span className={`muted small ${saveState === 'error' ? 'bad' : ''}`}>
+            {saveState === 'saved' ? 'All changes saved' : saveState === 'saving' ? 'Saving…' : "Couldn't save"}
+          </span>
+          <button
+            className="link-btn"
+            onClick={() => {
+              if (window.confirm('Reset every edit on this video back to the start?')) onReset()
+            }}
+          >
+            Reset edits
+          </button>
         </span>
       </div>
       <div
@@ -322,6 +404,7 @@ export function Preview({ name, data }: { name: string; data: EventsFile }) {
             src={`/recordings/${name}/${data.video.file}`}
             duration={duration}
             time={time}
+            getTime={() => videoRef.current?.currentTime ?? time}
             edit={edit}
             setEdit={setEdit}
             defaults={zoom}
@@ -329,17 +412,13 @@ export function Preview({ name, data }: { name: string; data: EventsFile }) {
             selected={selected}
             setSelected={setSelected}
             onSeek={seek}
+            candidates={candidates}
+            onRestoreZoom={(z) => {
+              setEdit((e) => ({ ...e, zooms: [...e.zooms, z] }))
+              setSelected({ kind: 'zoom', id: z.id })
+            }}
             onAddZoom={addZoom}
-            onAddSection={addSection}
-          />
-
-          <Inspector
-            duration={duration}
-            edit={edit}
-            setEdit={setEdit}
-            defaults={zoom}
-            selected={selected}
-            setSelected={setSelected}
+            onAddSpeed={addSpeed}
           />
 
       <section className="panel">

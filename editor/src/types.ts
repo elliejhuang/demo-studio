@@ -11,3 +11,18 @@ export interface EventsFile {
   stats: { clicks: number; cursorSamples: number; clickSource: string; droppedFrames: number }
   events: StudioEvent[]
 }
+
+import type { EditState } from './edit'
+import type { Cover } from './Chrome'
+import type { LookSettings } from './look'
+import type { ZoomSettings } from './zoom'
+
+// Everything about a video's edit that is saved to projects/<recording>.json.
+export interface ProjectFile {
+  version: 1
+  edit: EditState
+  zoom: ZoomSettings
+  look: LookSettings
+  cover: Cover
+  useTest: boolean
+}

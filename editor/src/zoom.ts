@@ -83,7 +83,7 @@ export function zoomsFromClicks(clicks: ClickPoint[]): Zoom[] {
   for (const c of sorted) {
     const last = zooms[zooms.length - 1]
     if (last && c.t - last.t < 0.6) continue
-    zooms.push({ id: newId(), t: c.t, x: c.x, y: c.y })
+    zooms.push({ id: `auto-${Math.round(c.t * 1000)}`, t: c.t, x: c.x, y: c.y })
   }
   return zooms
 }
