@@ -143,9 +143,6 @@ export function Timeline(p: TimelineProps) {
   const [openId, setOpenId] = useState<string | null>(null)
   const lastTap = useRef<{ id: string; at: number } | null>(null)
   const [dragging, setDragging] = useState(false)
-  // While something is being dragged the layout holds still, so nothing slides under
-  // the pointer (footage a drag brings back gets its room when the drag ends).
-  const [frozen, setFrozen] = useState<{ gaps: { start: number; end: number }[] } | null>(null)
   // Hovering the timeline previews that moment in the viewer; leaving puts the playhead back.
   const [hoverT, setHoverT] = useState<number | null>(null)
   const hoverBase = useRef<number | null>(null)
@@ -190,28 +187,13 @@ export function Timeline(p: TimelineProps) {
 
   const inFocus = !!(openId && focus && selZoom && focus.id === selZoom.id && openId === selZoom.id)
 
-  // Deleted pieces are closed up: the timeline is drawn in "display time", which is
-  // recording time with every cut squeezed out, so the pieces on either side of a
-  // deleted one sit edge to edge.
   const gaps = mergeCuts(edit.cuts)
-  // Trimmed-off footage is closed up like a deleted clip, so the timeline starts at
-  // the first kept frame and ends at the last one.
-  const liveLayoutGaps = mergeCuts([
-    ...edit.cuts,
-    ...(edit.trim.start > 1e-3 ? [{ start: 0, end: edit.trim.start }] : []),
-    ...(edit.trim.end < duration - 1e-3 ? [{ start: edit.trim.end, end: duration }] : []),
-  ])
-  // The timeline keeps the scale it opened with: what was already cut or trimmed off then is
-  // closed up and the rest fills the width. Footage cut, deleted or trimmed off since stays
-  // where it was, as empty room, until the clip is opened again; footage brought back makes
-  // room for itself.
-  const [openGaps] = useState(() => liveLayoutGaps)
-  const sessionGaps = overlapGaps(openGaps, liveLayoutGaps)
-  const layoutGaps = frozen?.gaps ?? sessionGaps
-  // The stretch of the recording the timeline spans: everything but the closed-up ends.
-  const lead = layoutGaps.find((g) => g.start <= 1e-6)
-  const tail = layoutGaps.find((g) => g.end >= duration - 1e-6 && g !== lead)
-  const layoutSpan = { start: lead ? lead.end : 0, end: tail ? tail.start : duration }
+  // The timeline always spans the whole recording, 0 to its full length, so its scale is
+  // fixed: footage trimmed off or deleted (before or during this session) shows as empty
+  // room where it was, and editing never stretches what's left. (Display time is recording
+  // time; toDisp / fromDisp stay as the one place a closed-up layout would go.)
+  const layoutGaps: { start: number; end: number }[] = []
+  const layoutSpan = { start: 0, end: duration }
   const toDisp = (t: number) => {
     let d = t
     for (const g of layoutGaps) d -= Math.min(Math.max(t - g.start, 0), g.end - g.start)
@@ -289,13 +271,11 @@ export function Timeline(p: TimelineProps) {
     e.preventDefault()
     e.stopPropagation()
     setDragging(true)
-    setFrozen({ gaps: sessionGaps })
     const end = () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
       setDragging(false)
-      setFrozen(null)
       onEnd?.()
     }
     const move = (ev: PointerEvent) => {
@@ -892,7 +872,7 @@ export function Timeline(p: TimelineProps) {
             const left = open ? span.start : Math.max(span.start, 0)
             const right = open ? span.end : Math.min(span.end, duration)
             // Zooms that sit entirely in trimmed-off footage don't show.
-            if (!open && !seg(left, right)) return null
+            if (!open && (!seg(left, right) || right <= edit.trim.start || left >= edit.trim.end)) return null
             return (
               <div
                 key={z.id}
@@ -1197,18 +1177,6 @@ function moveEdge(base: EditState, p: Piece, which: 'l' | 'r', target: number, d
     } else at = edge
   }
   return { edit: normalizeTrim({ ...base, cuts, splits: [...new Set(splits)].sort((a, b) => a - b) }), at }
-}
-
-// The parts of the recording closed up in both lists of gaps (each sorted and merged).
-function overlapGaps(a: { start: number; end: number }[], b: { start: number; end: number }[]) {
-  const out: { start: number; end: number }[] = []
-  for (const x of a)
-    for (const y of b) {
-      const s = Math.max(x.start, y.start)
-      const e = Math.min(x.end, y.end)
-      if (e - s > 1e-6) out.push({ start: s, end: e })
-    }
-  return mergeCuts(out)
 }
 
 const round3 = (v: number) => Math.round(v * 1000) / 1000

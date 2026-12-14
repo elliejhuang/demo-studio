@@ -101,7 +101,7 @@ The sidebar lists projects; a file brought in as a clip doesn't show up on its o
 - **Aim a zoom by dragging the video.** With a zoom selected and the playhead inside it, the video shows a hand and a small crosshair: drag the picture to move where the zoom looks, the way you'd slide a photo under a magnifier.
 - **Pans.** With the playhead in a zoom's hold, press **Pan** in its pop-up (or **P**) to add a pan there, then drag the video to choose where it goes. The camera stays at the zoom's level and glides over to the new spot, arriving at the pan's mark, then holds there. Pans show as small diamonds on the zoom; drag one to change when it arrives, click it to pick it (its pop-up sets how long the glide takes), Delete removes it.
 - **Markers.** Press **M** to drop a marker at the playhead, like iMovie. Markers sit on the ruler as small flags; click one to jump there, Delete removes it, ⌘Z brings it back. They stay on the footage they were on when clips change.
-- **The timeline's scale** is set when a clip opens: what's kept fills the width. Trimming, cutting or deleting pieces leaves the space they took empty instead of stretching what's left, until the next time you open the clip. + / − / 0 (or ⌘-scroll) still zoom the timeline.
+- **The timeline's scale** doesn't move while you edit. A clip's timeline always spans its whole recording, from 0:00 to its full length: footage trimmed off or deleted shows as empty space where it was. The project timeline keeps the scale it opened with, so trimming or removing clips leaves empty room at the end until the next open. + / − / 0 (or ⌘-scroll) still zoom the timeline.
 
 ## Text
 
