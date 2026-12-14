@@ -1,21 +1,61 @@
 # Demo Studio
 
 A local studio for turning Mac screen recordings of design prototypes into polished demo videos.
-Everything runs on your Mac, and everything it saves is a plain file you can open and read.
+Everything runs on your Mac, and everything it saves is a plain file you can open and read. Nothing is uploaded anywhere.
 
-| Phase | What | Status |
+You record a prototype with a small command-line recorder that also logs every click and cursor move. You then edit the take in a browser-based editor: auto zoom toward each click, a smoothed cursor, backgrounds and rounded frames, a fake browser header, trim, cut and speed sections, and export to MP4.
+
+## Requirements
+
+- **macOS 13 or later.** The recorder uses ScreenCaptureKit, so it is Mac-only.
+- **Xcode Command Line Tools** (`xcode-select --install`) to build the recorder. Full Xcode isn't needed.
+- **Node.js 20.19 or later** (or 22.12+) for the editor.
+- **Google Chrome** (installed in `/Applications`) and **ffmpeg** on your PATH, for MP4 export. Export renders the editor page frame by frame in headless Chrome and pipes the frames into ffmpeg.
+
+## Quick start
+
+```bash
+# 1. Build the recorder, grant it permissions, and record (details in "Phase 1" below)
+./scripts/build-recorder.sh
+./bin/demo-recorder doctor --fix
+./bin/demo-recorder
+
+# 2. Start the editor and open the URL it prints (usually http://localhost:5173)
+npm --prefix editor install
+npm --prefix editor run dev
+```
+
+Pick a recording in the sidebar, edit it, then press **Export MP4**. Exports land in `outputs/`.
+
+## What's here
+
+| Part | What | Status |
 |---|---|---|
-| 1 | **Recorder.** A macOS command-line tool that records the screen or one window and logs every click and cursor position | ✅ ready to test |
-| 2 | **Editor.** React + Vite + Remotion web app on localhost: auto zoom, tap indicators, smoothed cursor, backgrounds, aspect ratios, timeline, MP4 export | next |
-| 3 | **Agent review loop.** Versions, statuses, pinned comments, a JSON edit spec, and a watcher that applies your comments | after that |
+| **Recorder** | A macOS command-line tool that records the screen or one window and logs every click and cursor position | Working |
+| **Editor** | React + Vite app on localhost: auto zoom, smoothed cursor, backgrounds, aspect ratios, timeline, MP4 export | Working |
+| **Agent review loop** | Versions, review statuses, pinned comments, and a watcher that applies your comments to a JSON edit spec | Started: the versioned [edit spec](docs/edit-spec.md) and version history are in; comments and the watcher are not |
 
 ```
 demo-studio/
-  recorder/            Swift source for the recorder (Phase 1)
+  recorder/            Swift source for the recorder
+  editor/              the browser editor (Vite + React + TypeScript)
   scripts/             build-recorder.sh
+  docs/edit-spec.md    the format of a saved edit
   bin/demo-recorder    the built recorder (created by the build script)
-  recordings/          one folder per recording: recording.mp4 + events.json
+  recordings/          one folder per recording: recording.mp4 + events.json (not in git)
+  projects/            your saved edits, one JSON file per recording (not in git)
+  outputs/             exported MP4s (not in git)
 ```
+
+Your recordings, edits and exports stay in the three folders marked "not in git", which are ignored by version control.
+
+## Contributing
+
+Issues and pull requests are welcome. This is a small project with a roadmap, so for anything bigger than a bug fix or a small improvement, please open an issue first to talk it through. Check that `npm --prefix editor run build` passes before sending a pull request. There are no automated tests yet, so describe how you checked your change.
+
+## License
+
+[MIT](LICENSE)
 
 ---
 
@@ -29,7 +69,7 @@ You need the Xcode Command Line Tools (`xcode-select --install` if `swiftc` is m
 ./scripts/build-recorder.sh
 ```
 
-This creates `bin/demo-recorder`. The script calls `swiftc` directly instead of `swift build`, because SwiftPM doesn't work with the older Command Line Tools this Mac has.
+This creates `bin/demo-recorder`. The script calls `swiftc` directly instead of `swift build`, because SwiftPM doesn't work with some older Command Line Tools versions.
 
 ### 2. Grant permissions
 
