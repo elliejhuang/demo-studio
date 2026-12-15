@@ -77,7 +77,8 @@ export function backgroundCss(l: LookSettings): CSSProperties {
 // Padding is a % of the frame width. In Auto the frame grows around the recording so
 // the recording is never stretched; with a fixed ratio the recording is fitted inside
 // the padded area and centred.
-export function frameLayout(l: LookSettings, videoW: number, videoH: number): { aspect: number; screen: CSSProperties } {
+// `screenW` is the recording area's width as a fraction of the frame's.
+export function frameLayout(l: LookSettings, videoW: number, videoH: number): { aspect: number; screen: CSSProperties; screenW: number } {
   const p = l.padding / 100
   const a = videoW / videoH
   const fixed = RATIOS.find((r) => r.id === l.ratio)?.value ?? null
@@ -93,6 +94,7 @@ export function frameLayout(l: LookSettings, videoW: number, videoH: number): { 
   }
   return {
     aspect,
+    screenW: w,
     screen: {
       left: `${((1 - w) / 2) * 100}cqw`,
       top: `${((frameH - h) / 2) * 100}cqw`,

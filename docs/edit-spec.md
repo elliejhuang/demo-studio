@@ -47,7 +47,10 @@ When clips change (trimmed, cut, sped up, reordered, removed), the editor moves 
       "reply": "…",           // what the agent did, or why it couldn't
       "resolvedAt": "…" }
   ],
-  "layers": []                // reserved for clips placed over the sequence (not used yet)
+  "layers": [                 // recordings shown on top of the sequence, see Layers (optional)
+    { "id", "media", "start", "end", "offset", "rate", "box", "mainBox", "fit",
+      "radius", "shadow", "opacity", "sound", "layout" }
+  ]
 }
 ```
 
@@ -78,7 +81,47 @@ A **pan** keeps the zoom's level and glides the camera from where it was looking
 
 **The frame.** The recording area takes the first clip's shape (the Style tab's shape control still sets the outer frame). A clip of another shape is fitted inside it: `blur` puts a blurred, enlarged copy of the clip behind it, `bars` leaves black bars, `crop` fills the area and cuts off the overflow. The preview and the export draw it the same way. A clip's zoom `x`, `y` are on the clip's own picture; text and comment `x`, `y` are on the frame's recording area.
 
-**Layers (phase 2).** `layers` is reserved for clips shown on top of the sequence, picture-in-picture or side by side: `{ id, clip, start, rect: { x, y, w, h } }` (a clip id from `clips`, a project time, a rectangle as fractions of the frame). Nothing reads or writes it yet; the editor and the review tool keep it as it is.
+## Layers
+
+`layers[]` puts another recording (a project clip's recording, any other recording, or an imported video or image) on top of the main sequence for a stretch of project time: picture-in-picture, side by side, stacked, or full frame. A file without `layers` has none; `layers` is only written once a project has had one.
+
+```jsonc
+{
+  "id": "ly-k3f9x2",
+  "media": "Phone take",          // a recording in recordings/
+  "start": 4.0, "end": 9.0,       // project time; never makes the video longer
+  "offset": 0.5,                  // seconds into its recording where it starts
+  "rate": 1,                      // its speed (0.1 to 16)
+  "box": { "x": 0.81, "y": 0.54, "w": 0.16, "h": 0.42 },  // where it sits, fractions of the recording area
+  "mainBox": null,                // where the main sequence sits while it shows (left out: unchanged)
+  "fit": "fit",                   // fit: its whole picture, centred in the box | crop: fills the box
+  "radius": 2,                    // corner rounding, % of the recording area's width
+  "shadow": 0.5,                  // 0 to 1
+  "opacity": 1,                   // 0 to 1
+  "sound": { "on": true, "volume": 1 },  // its own sound, volume 0 to 1
+  "layout": "pip-bottom-right"    // the preset it was placed with (a label; box and mainBox are what count)
+}
+```
+
+Only `id`, `media`, `start` and `end` are required, plus a `box`; everything else left out gets the default shown (an editor file with no `box` gets a picture-in-picture box).
+
+- **Space.** `box` and `mainBox` are fractions of the frame's recording area, the same space as text and comments, so they keep their place when the look's shape, padding or export size changes.
+- **When it plays.** At project time `T` it shows `offset + (T - start) × rate` of its recording, from `start` to `end` (clamped to the video's length). It stops on its last frame if its recording runs out. An image is a still for the whole stretch.
+- **Order.** Later layers are drawn over earlier ones. Text is always above layers, and comment pins above both.
+- **Zoom.** The clip's zoom camera moves the main sequence only; layers keep their box.
+- **`mainBox`** moves the main sequence (its picture, cursor and zoom) into that box while the layer shows, which is how side by side and top and bottom work. The main sequence glides into the box over the layer's first 0.4 s and back over its last 0.4 s (`MAIN_GLIDE`). While it's moved it becomes a card of its own, with the look's corner rounding and shadow, on the background. If several layers with a `mainBox` show at once, the topmost one decides. Comment pins, and comment `x`, `y`, stay on the main sequence's picture.
+- **Sound.** A layer with sound and `sound.on` plays its own stretch (`offset` onward, at `rate`) from `start`, mixed with the clips' sound, sound effects and music in the preview and the export.
+
+**Layouts.** `layoutBoxes(name, areaAspect, mediaAspect)` in `sequence.js` turns a preset into `box`, `mainBox`, `fit`, `radius` and `shadow`. The editor's layout chips and the review tool both use it. The margin is 4% of the area's height.
+
+| `layout` | What it does |
+| --- | --- |
+| `pip-top-left`, `pip-top-right`, `pip-bottom-left`, `pip-bottom-right` | a small picture in that corner (up to 30% of the width, 42% of the height), rounded, with a shadow; the main sequence stays put |
+| `side-right` / `side-left` | the main sequence moves to the left / right and the layer takes the other side. The room is split by the two pictures' shapes, so both show whole at the same height |
+| `below` / `above` | the main sequence on top / underneath, the layer in the other half, split the same way by width |
+| `full` | the layer fills the whole area (cropped), no corners or shadow |
+
+**Older shape.** A layer written as `{ id, clip, start, rect }` (the reserved shape from before layers were built) is read with `media` from that clip and `rect` as its `box`.
 
 ### Older files (version 1 and 2)
 
@@ -99,6 +142,8 @@ Inside `edit`:
 - `clickSound` (per clip, in `clips[].edit`): `{ on, sound, volume }`. A sound on every click of that clip's recording (the same clicks that make zooms).
 
 A `sound` is `builtin/<click|pop|whoosh|ding>` (files in `editor/public/sounds/`) or `library/<file>`, a file in the sound library: the `audio/` folder at the repo root, kept out of git and listed in `audio/library.json` (`{ file, title, kind, duration, license?, creator?, credit?, sourceUrl? }`).
+
+Each layer with sound (see Layers) plays its own stretch from its `start`, at its `rate`, while it shows.
 
 Click sounds are placed in each clip's recording time, so they move with its cuts and speed changes; a click inside a cut or outside the trim doesn't play. Sound effects and music run in project time (sound effects follow their footage when clips change, see Two clocks). Each clip's own sound plays its kept stretches at their speeds, starting where the clip starts. The export renders one frame per 1/fps of project time, so the MP4 is as long as the plan and every sound lands on its frame. The editor turns all of this into one plan (`audioPlan` in `editor/src/audio.ts`) that both the preview and the export use. The export renders the video first, then mixes the plan under it with ffmpeg, padding with silence to the video's length. When a library track's license asks for a credit, the export writes `outputs/<name>-credits.txt` next to the MP4.
 
@@ -153,7 +198,7 @@ With no cursor or clicks, an imported video gets no auto zooms, cursor, click ri
 | `GET /api/projects/<name>` | the spec, or 404 |
 | `PUT /api/projects/<name>` | write the spec and reply `{ revision, updatedAt }`; a write that changes nothing keeps `revision`. With an `X-Base-Revision` header, the write is refused (409, with what's on disk) if someone else saved since that revision. Refused (404) when there's neither a project file nor a recording by that name. Writing version 3 over a version 1 or 2 file keeps the old file as a version first |
 | `PATCH /api/projects/<name>` | rename, body `{ to }`. A version 3 project's file and versions move; its clips keep their recordings. An older project (or a recording with no file) is its recording, so the recording folder moves with it, unless another project uses that recording as a clip (409). Refused (409) if `to` is taken by a project or a recording |
-| `POST /api/projects/<name>/trash` | delete a project: its file and versions go to the Trash (as `edit.json` and `edit.versions/`), with every recording it uses that no other project needs. The project's own recording becomes the folder in the Trash, as before; other clips go in its `clips/` folder. Nothing is deleted for good |
+| `POST /api/projects/<name>/trash` | delete a project: its file and versions go to the Trash (as `edit.json` and `edit.versions/`), with every recording it uses that no other project needs (a layer's recording only when it was imported for the project, `source.clip`). The project's own recording becomes the folder in the Trash, as before; other clips go in its `clips/` folder. Nothing is deleted for good |
 | `DELETE /api/projects/<name>` | delete the spec only (the editor then starts from a fresh edit) |
 | `GET /api/projects/<name>/versions` | list snapshots, newest first |
 | `POST /api/projects/<name>/versions` | snapshot the current spec, body `{ "label": "…" }` |
@@ -171,9 +216,9 @@ The editor and the review agent can both change a spec. Every editor save says w
 | Command | What it does |
 | --- | --- |
 | `list` | every saved edit with its status, clip count and open comments |
-| `show <name>` | read only: the video's length; each clip with its recording (length, size, imported, image, sound), clicks, and where it plays in project time; the sounds and text styles it can use; the text overlays; the open comments, each with the clip it's on, the recording time there and its spot on that clip; the spec (version 3, every clip's edit filled in) |
+| `show <name>` | read only: the video's length; each clip with its recording (length, size, imported, image, sound), clicks, and where it plays in project time; the sounds and text styles it can use; the text overlays; the layers (time, offset, rate, layout, box, mainBox, sound, and their recording's length, size, shape and sound); the layer layouts; every recording a layer can show; the open comments, each with the clip it's on, the recording time there and its spot on that clip; the spec (version 3, every clip's edit filled in) |
 | `draft <name>` | writes an editable copy to `projects/.review/<name>.json` (a large background image is replaced by `__image_kept__`) |
-| `apply <name>` | checks the draft (version 3; clips only from recordings already in the project, unique ids, each clip's edit inside its own recording; zoom pans with their own ids, `t` inside the zoom's hold and x, y 0 to 1; text and sounds inside the video's length; overlays with words, x and y 0 to 1 and a known preset; `layers` and `markers` unchanged; no comments added, removed or reworded; same `revision` as on disk). Text, sounds and comments the draft didn't change, and markers, follow their footage if clips changed. Then it snapshots the file as it was as a version, writes the new one as version 3 with `revision + 1` and status `in_review` (`--keep-status` keeps it) |
+| `apply <name>` | checks the draft (version 3; clips only from recordings already in the project, unique ids, each clip's edit inside its own recording; zoom pans with their own ids, `t` inside the zoom's hold and x, y 0 to 1; text and sounds inside the video's length; overlays with words, x and y 0 to 1 and a known preset; layers with their own ids, a recording that exists, a time inside the video, an offset inside their recording, rate 0.1 to 16, a `box` or a known `layout`, boxes inside the frame, fit, corners, shadow, opacity and sound in range; `markers` unchanged; no comments added, removed or reworded; same `revision` as on disk). A layer with a `layout` and no `box` gets that layout's `box`, `mainBox`, fit, corners and shadow. Text, sounds, layers and comments the draft didn't change, and markers, follow their footage if clips changed. Then it snapshots the file as it was as a version, writes the new one as version 3 with `revision + 1` and status `in_review` (`--keep-status` keeps it) |
 | `status <name> <status>` | sets the status (an older file keeps its version) |
 | `search-audio <music\|sound> <words>` | finds free CC0 and CC BY audio on Openverse |
 | `add-audio <music\|sound> <words> <n>` | adds result `n` of that search to the sound library and prints its `library/<file>` id |

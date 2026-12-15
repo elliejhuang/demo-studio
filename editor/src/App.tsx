@@ -13,9 +13,11 @@ interface Loaded {
 // recording) and a version 1 or 2 file both edit the one recording with the project's name.
 async function loadProject(name: string): Promise<Loaded> {
   const raw = await fetch(`/api/projects/${encodeURIComponent(name)}`).then((r) => (r.ok ? r.json() : null))
-  const names: string[] =
-    raw && raw.version === 3 && Array.isArray(raw.clips) ? [...new Set<string>(raw.clips.map((c: { media: string }) => c.media))] : [name]
+  const v3 = raw && raw.version === 3 && Array.isArray(raw.clips)
+  const names: string[] = v3 ? [...new Set<string>(raw.clips.map((c: { media: string }) => c.media))] : [name]
   if (!names.length) throw new Error('it has no clips')
+  // Layers can show any recording; one that's gone is left out rather than failing the project.
+  const layerNames: string[] = v3 && Array.isArray(raw.layers) ? [...new Set<string>(raw.layers.map((l: { media?: unknown }) => l?.media).filter((m: unknown): m is string => typeof m === 'string'))] : []
   const media: Record<string, EventsFile> = {}
   await Promise.all(
     names.map(async (m) => {
@@ -23,6 +25,14 @@ async function loadProject(name: string): Promise<Loaded> {
       if (!r.ok) throw new Error(`its clip "${m}" is missing from recordings/`)
       media[m] = await r.json()
     }),
+  )
+  await Promise.all(
+    layerNames
+      .filter((m) => !media[m])
+      .map(async (m) => {
+        const r = await fetch(`/recordings/${encodeURIComponent(m)}/events.json`).catch(() => null)
+        if (r?.ok) media[m] = await r.json()
+      }),
   )
   return { saved: raw ? migrateProject(raw, name, media[name]?.video.duration) : null, media }
 }

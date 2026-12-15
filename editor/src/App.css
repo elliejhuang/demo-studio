@@ -2771,3 +2771,249 @@ aside.dropping {
 .row-actions button.kbd-btn kbd {
   margin-left: 6px;
 }
+
+/* ---- Layers: recordings shown on top of the video ---- */
+/* The main sequence's box. It fills the recording area, or moves into a layer's half
+   (side by side, top and bottom); the paint loop sets where. Its own container, so the
+   browser header and the blurred fill scale with it. */
+.main-box {
+  position: absolute;
+  inset: 0;
+  container-type: inline-size;
+}
+/* A layer: its picture in a box, with its own corners and shadow (set inline). */
+.layer-card {
+  position: absolute;
+  overflow: hidden;
+  visibility: hidden; /* the paint loop shows each one at its moment */
+  touch-action: none;
+  cursor: grab;
+}
+.layer-card:active {
+  cursor: grabbing;
+}
+.stage .layer-card video {
+  object-fit: cover;
+  pointer-events: none;
+}
+/* Comment pins float above the layers, in a copy of the main box and its camera. */
+.pins-box {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+.pins-zoom {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+}
+/* The selected layer on the video: a purple outline, corner handles, and snap guides. */
+.layer-handles {
+  position: absolute;
+  z-index: 6;
+  box-shadow: 0 0 0 2px #5b5bf0;
+  cursor: move;
+  touch-action: none;
+}
+.layer-handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border: 2px solid #5b5bf0;
+  border-radius: 3px;
+  background: #fff;
+  box-sizing: border-box;
+}
+.layer-handle.tl {
+  left: 0;
+  top: 0;
+  cursor: nwse-resize;
+}
+.layer-handle.tr {
+  left: 100%;
+  top: 0;
+  cursor: nesw-resize;
+}
+.layer-handle.bl {
+  left: 0;
+  top: 100%;
+  cursor: nesw-resize;
+}
+.layer-handle.br {
+  left: 100%;
+  top: 100%;
+  cursor: nwse-resize;
+}
+.layer-guide {
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+  background: #5b5bf0;
+}
+.layer-guide.v {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  margin-left: -0.5px;
+}
+.layer-guide.h {
+  left: 0;
+  right: 0;
+  height: 1px;
+  margin-top: -0.5px;
+}
+.stage.dropping {
+  outline: 2px dashed #5b5bf0;
+  outline-offset: 4px;
+}
+
+/* Layers lane: each layer a filmstrip block, purple when selected. */
+.tl-block.layer {
+  overflow: hidden;
+  background: #d4d4da;
+}
+.tl-block.layer.on {
+  z-index: 3;
+  overflow: visible;
+  box-shadow: 0 0 0 2px #5b5bf0;
+}
+.tl-block.layer .ptl-thumb {
+  border-radius: 8px;
+}
+.tl-block.layer.on .ptl-name {
+  left: 20px;
+  max-width: calc(100% - 40px);
+}
+
+/* Layer pop-up */
+.layer-pop .layer-pop-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: 8px;
+}
+.layer-pop .pop-head .small {
+  flex: none;
+  margin: 0;
+}
+.chips.layout-chips {
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.chips.layout-chips button {
+  padding: 0 5px;
+  color: #8a8a94;
+}
+.chips.layout-chips button.on {
+  color: #5b5bf0;
+}
+.layout-icon {
+  display: block;
+}
+.layer-pop .chips {
+  align-items: center;
+}
+.layer-pop .chips .small {
+  margin: 0;
+}
+.chips .chip-label {
+  margin-right: 2px;
+}
+.layer-pop .pop-trio {
+  row-gap: 8px;
+}
+.chips .layer-sound {
+  display: inline-flex;
+  align-items: center;
+}
+.layer-pop .pop-foot {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+.layer-pop .pop-foot .pop-hint {
+  flex: 1;
+}
+
+/* Overlay picker: what to show on top. */
+.floating-card .overlay-pick {
+  width: 320px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(20, 20, 40, 0.18), 0 2px 6px rgba(20, 20, 40, 0.08);
+}
+.overlay-pick h4 {
+  margin: 8px 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #9a9aa2;
+}
+.pick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.pick-grid.scroll {
+  max-height: 172px;
+  overflow-y: auto;
+}
+.pick-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px;
+  border: 0;
+  border-radius: 9px;
+  background: #e8e8ea;
+  font: inherit;
+  font-size: 11px;
+  color: #3a3a42;
+  cursor: pointer;
+}
+.pick-item:hover {
+  background: #dcdcf7;
+}
+.pick-item .ptl-thumb {
+  position: relative;
+  display: block;
+  height: 48px;
+  border-radius: 6px;
+  background-color: #cfcfd6;
+  background-size: cover;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+.pick-item > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.pick-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+/* With Overlay in it, the toolbar still fits on one row with Versions, Undo and Save. */
+.controls {
+  gap: 8px;
+}
+.controls .tl-toolbar button {
+  padding: 5px 8px;
+}
+.controls .tl-toolbar kbd {
+  margin-left: 3px;
+}
+.controls-right {
+  gap: 6px;
+}
+.controls-right .versions {
+  gap: 6px;
+}

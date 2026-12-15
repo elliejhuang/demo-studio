@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { BrowserHeader, type Cover } from './Chrome'
 import { AudioEngine, audioPlan, type AudioPlan, type LibraryItem, type SoundCue } from './audio'
 import { AudioPanel, type AudioEdit } from './AudioPanel'
 import { addSplit, fmt, frameTimes, inSection, outputTime, rateAt, trimEdge, type EditState, type SpeedSection } from './edit'
 import { importFile, MEDIA_ACCEPT, MEDIA_HINT, pickMedia } from './importing'
+import { dragBox, LayerHandles, useDismiss } from './Layers'
 import {
   DEFAULT_LOOK,
   GRADIENT_PRESETS,
@@ -15,12 +16,39 @@ import {
   type BackgroundKind,
   type LookSettings,
 } from './look'
-import { ProjectTimeline, type ClipTile } from './ProjectTimeline'
-import { clicksIn, clipRect, followFootage, layout, locate, openClip, recordingTimeAt, type Layout } from './sequence.js'
+import { ClipThumb, ProjectTimeline, type ClipTile, type LayerMedia } from './ProjectTimeline'
+import {
+  clicksIn,
+  clipRect,
+  fitInBox,
+  followFootage,
+  layerShows,
+  layerSourceTime,
+  layout,
+  layoutBoxes,
+  locate,
+  mainBoxAt,
+  openClip,
+  recordingTimeAt,
+  type Layout,
+} from './sequence.js'
 import { Timeline, zoomOfSel, type Sel } from './Timeline'
 import { normalizeOverlay, overlayOpacity, type TextOverlay } from './overlay'
 import { TextLayer } from './TextLayer'
-import { migrateProject, type Clip, type ClipFit, type EventsFile, type Layer, type Marker, type ProjectEdit, type ProjectFile, type ReviewComment, type ReviewStatus, type StudioEvent } from './types'
+import {
+  migrateProject,
+  type Clip,
+  type ClipFit,
+  type EventsFile,
+  type Layer,
+  type LayerLayout,
+  type Marker,
+  type ProjectEdit,
+  type ProjectFile,
+  type ReviewComment,
+  type ReviewStatus,
+  type StudioEvent,
+} from './types'
 import { Versions } from './Versions'
 import { Slider, Toggle } from './ui'
 import {
@@ -143,6 +171,9 @@ interface Doc {
   edit: ProjectEdit
   comments: ReviewComment[]
   markers: Marker[]
+  // Recordings shown on top of the main sequence, in project time. They follow their
+  // footage like text does, keeping their length.
+  layers: Layer[]
 }
 
 interface MediaInfo {
@@ -228,6 +259,14 @@ export function Preview({
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const fillRef = useRef<HTMLCanvasElement>(null)
   const zoomRef = useRef<HTMLDivElement>(null)
+  const screenRef = useRef<HTMLDivElement>(null)
+  // The main sequence's box inside the recording area: all of it, or a layer's mainBox.
+  const mainRef = useRef<HTMLDivElement>(null)
+  // Comment pins sit above the layers, in a copy of the main box and its camera.
+  const pinsBoxRef = useRef<HTMLDivElement>(null)
+  const pinsZoomRef = useRef<HTMLDivElement>(null)
+  const layerEls = useRef(new Map<string, HTMLVideoElement>())
+  const layerCards = useRef(new Map<string, HTMLDivElement>())
   const contentRef = useRef<HTMLDivElement>(null)
   const vids = useRef<(HTMLVideoElement | null)[]>([])
   // Every recording the project uses (events.json), by folder name. The ref is the
@@ -256,8 +295,8 @@ export function Preview({
   const [selected, setSelected] = useState<Sel | null>(null)
   const [mode, setMode] = useState<Mode>('edit')
   const [status, setStatus] = useState<ReviewStatus>(saved?.status ?? 'draft')
-  // Phase 2 layers aren't edited yet; a file that has some keeps them.
-  const layers = useRef<Layer[] | undefined>(saved?.layers)
+  // A file that had a layers list (even an empty one) keeps it when saved.
+  const hadLayers = useRef(Array.isArray(saved?.layers))
 
   const loadClip = (c: Clip): ClipState => {
     const info = infoOf(c.media)
@@ -272,7 +311,7 @@ export function Preview({
     }
   }
   const loadDoc = (f: ProjectFile | null): Doc => {
-    if (!f || !f.clips.length) return { clips: [loadClip({ id: 'c1', media: name })], edit: { overlays: [], sounds: [], music: null }, comments: [], markers: [] }
+    if (!f || !f.clips.length) return { clips: [loadClip({ id: 'c1', media: name })], edit: { overlays: [], sounds: [], music: null }, comments: [], markers: [], layers: [] }
     return {
       clips: f.clips.map(loadClip),
       edit: {
@@ -283,6 +322,7 @@ export function Preview({
       },
       comments: f.comments ?? [],
       markers: (f.markers ?? []).filter((m) => m && typeof m.t === 'number').sort((a, b) => a.t - b.t),
+      layers: f.layers ?? [],
     }
   }
   const [doc, setDocState] = useState<Doc>(() => loadDoc(saved))
@@ -297,8 +337,8 @@ export function Preview({
       const next = f(d.clips)
       if (next === d.clips) return d
       if (sameTiming(d.clips, next)) return { ...d, clips: next }
-      const moved = followFootage(anchor.current, { clips: next, edit: d.edit, comments: d.comments, markers: d.markers })
-      return { ...d, clips: next, edit: moved.edit, comments: moved.comments, markers: moved.markers ?? d.markers }
+      const moved = followFootage(anchor.current, { clips: next, edit: d.edit, comments: d.comments, markers: d.markers, layers: d.layers })
+      return { ...d, clips: next, edit: moved.edit, comments: moved.comments, markers: moved.markers ?? d.markers, layers: moved.layers ?? d.layers }
     })
   const setProject = (f: (p: ProjectEdit) => ProjectEdit) =>
     setDocState((d) => {
@@ -318,6 +358,15 @@ export function Preview({
       anchor.current = n
       return n
     })
+  const setLayers = (f: (ls: Layer[]) => Layer[]) =>
+    setDocState((d) => {
+      const next = f(d.layers)
+      if (next === d.layers) return d
+      const n = { ...d, layers: next }
+      anchor.current = n
+      return n
+    })
+  const patchLayer = (id: string, patch: Partial<Layer>) => setLayers((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l)))
   const replaceDoc = (d: Doc) => {
     anchor.current = d
     setDocState(d)
@@ -492,6 +541,7 @@ export function Preview({
     playingRef.current = false
     setPlaying(false)
     for (const v of vids.current) v?.pause()
+    for (const v of layerEls.current.values()) v.pause()
     if (activeEl.current) activeEl.current.playbackRate = 1
   }
 
@@ -516,6 +566,9 @@ export function Preview({
       d.clips.map((c) => ({ media: c.media, edit: c.edit, clicks: clicksOf(c).map((x) => x.t), hasSound: !!infoOf(c.media).data.video.hasAudio })),
       d.edit,
       l,
+      d.layers
+        .filter((x) => mediaRef.current[x.media])
+        .map((x) => ({ layer: x, duration: infoOf(x.media).data.video.duration, hasSound: !!infoOf(x.media).data.video.hasAudio })),
     )
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const plan = useMemo(() => planFor(doc, lay), [doc, lay, mediaMap])
@@ -560,8 +613,93 @@ export function Preview({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clips, screenAspect])
 
-  // Draws the camera, the text and the cursor layer for clip i at recording time r.
-  const paint = (i: number, r: number) => {
+  // Shows the layers on at project time T, keeps their videos on T, and moves the main
+  // sequence into a layer's mainBox. In the editor a playing layer runs on its own and is
+  // nudged back toward T (a little faster or slower), or put straight back when it's far
+  // out; paused, it is put exactly on T. The export seeks them itself (renderFrame).
+  const paintLayers = (T: number) => {
+    const { doc, lay, look } = live.current
+    const total = lay.total
+    const shown = doc.layers.filter((l) => mediaRef.current[l.media])
+    const main = mainRef.current
+    const screen = screenRef.current
+    const pins = pinsBoxRef.current
+    const mb = mainBoxAt(shown, T, total)
+    if (main && screen) {
+      const boxes = pins ? [main, pins] : [main]
+      if (mb && mb.f > 0) {
+        const to = fitInBox(mb.box, screenAspect, screenAspect, 'fit')
+        const f = mb.f
+        const fl = frameLayout(look, first.width, first.height)
+        const u = 1 / Math.max(fl.screenW, 0.01) // the look's sizes are in % of the frame; these are in % of the recording area
+        for (const b of boxes) {
+          b.style.left = `${to.x * f * 100}%`
+          b.style.top = `${to.y * f * 100}%`
+          b.style.width = `${(1 + (to.w - 1) * f) * 100}%`
+          b.style.height = `${(1 + (to.h - 1) * f) * 100}%`
+        }
+        main.dataset.split = '1'
+        main.style.overflow = 'hidden'
+        main.style.borderRadius = `${look.radius * u}cqw`
+        main.style.boxShadow = look.shadow > 0 ? `0 ${look.shadow * 1.6 * u}cqw ${look.shadow * 4 * u}cqw rgba(0,0,0,${0.15 + look.shadow * 0.35})` : 'none'
+        screen.style.background = 'transparent'
+        screen.style.boxShadow = 'none'
+        screen.style.overflow = 'visible'
+      } else if (main.dataset.split) {
+        delete main.dataset.split
+        for (const b of boxes) for (const k of ['left', 'top', 'width', 'height'] as const) b.style[k] = ''
+        main.style.overflow = ''
+        main.style.borderRadius = ''
+        main.style.boxShadow = ''
+        screen.style.background = ''
+        screen.style.overflow = ''
+        screen.style.boxShadow = String(frameLayout(look, first.width, first.height).screen.boxShadow ?? '')
+      }
+    }
+    for (const l of shown) {
+      const card = layerCards.current.get(l.id)
+      const el = layerEls.current.get(l.id)
+      if (!card || !el) continue
+      const data = infoOf(l.media).data
+      const on = layerShows(l, T, total)
+      card.style.visibility = on ? 'visible' : 'hidden'
+      el.muted = exportMode || !data.video.hasAudio || !l.sound.on
+      el.volume = clamp(l.sound.volume, 0, 1)
+      if (exportMode) continue
+      const still = data.source.kind === 'image'
+      const dur = data.video.duration
+      if (!on) {
+        if (!el.paused) el.pause()
+        // Ready on its first frame a moment before it comes on.
+        if (T < l.start && l.start - T < 2 && Math.abs(el.currentTime - l.offset) > 0.05 && !el.seeking) el.currentTime = Math.min(l.offset, dur)
+        continue
+      }
+      const want = still ? Math.min(l.offset, Math.max(0, dur - 0.05)) : layerSourceTime(l, T, dur)
+      if (playingRef.current && !still && want < dur - 0.05) {
+        const err = el.currentTime - want
+        if (el.paused) {
+          if (Math.abs(err) > 0.04) el.currentTime = want
+          el.playbackRate = l.rate
+          el.play().catch(() => {})
+        } else if (Math.abs(err) > 0.25) el.currentTime = want
+        else {
+          // Up to a quarter faster or slower to catch up after starting (or a stall in the
+          // main video); gentler once it's close.
+          const k = Math.abs(err) > 0.05 ? 0.25 : 0.08
+          const rate = l.rate * (1 - clamp(err * 3, -k, k))
+          if (Math.abs(el.playbackRate - rate) > 0.003) el.playbackRate = rate
+        }
+      } else {
+        if (!el.paused) el.pause()
+        if (Math.abs(el.currentTime - want) > 1e-3) el.currentTime = want
+      }
+    }
+  }
+
+  // Draws the camera, the text, the layers and the cursor layer for clip i at recording time
+  // r. `at` is the project time the export asks for (layers use it, so they switch on and
+  // off on exactly the frames the audio plan expects).
+  const paint = (i: number, r: number, at?: number) => {
     const canvas = canvasRef.current
     const stage = zoomRef.current
     if (!canvas || !stage) return
@@ -577,10 +715,16 @@ export function Preview({
     stage.style.transform = cameraTransform(cam)
     // The crosshair on the point a drag moves keeps its size whatever the zoom.
     stage.style.setProperty('--cam-scale', String(cam.scale))
+    const pz = pinsZoomRef.current
+    if (pz) {
+      pz.style.transform = stage.style.transform
+      pz.style.setProperty('--cam-scale', String(cam.scale))
+    }
 
     // Text overlays show between their start and end and fade at the edges. The one you
     // are working on shows fully while paused, so you can see what you're changing.
     const T = (lay.slots[i]?.start ?? 0) + outputTime(edit, r)
+    paintLayers(at ?? T)
     for (const o of doc.edit.overlays) {
       const el = textEls.current.get(o.id)
       if (!el) continue
@@ -725,16 +869,18 @@ export function Preview({
       })
     const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
     let frames: { c: number; t: number }[] = []
+    let fps = 30
     activate(0, startOf(live.current.doc.clips[0].edit), false)
     window.__studio = {
       ready: loaded(activeEl.current!),
       aspect: frameLayout(live.current.look, first.width, first.height).aspect,
-      frameTimes: (fps) => {
+      frameTimes: (rate) => {
+        fps = rate
         frames = frameTimes(
           live.current.doc.clips.map((c) => c.edit),
-          fps,
+          rate,
         )
-        return frames.map((_, k) => k / fps)
+        return frames.map((_, k) => k / rate)
       },
       audioPlan: () => planFor(live.current.doc, live.current.lay),
       renderFrame: async (k) => {
@@ -755,7 +901,24 @@ export function Preview({
           })
         }
         pos.current = { i: f.c, r: f.t }
-        paintRef.current(f.c, f.t)
+        // Each layer on this frame shows its own moment, seeked exactly.
+        const T = k / fps
+        const { doc, lay } = live.current
+        for (const l of doc.layers) {
+          const lv = layerEls.current.get(l.id)
+          if (!lv || !mediaRef.current[l.media] || !layerShows(l, T, lay.total)) continue
+          const data = infoOf(l.media).data
+          const dur = data.video.duration
+          const want = data.source.kind === 'image' ? Math.min(l.offset, Math.max(0, dur - 0.05)) : layerSourceTime(l, T, dur)
+          await loaded(lv)
+          if (Math.abs(lv.currentTime - want) > 1e-4) {
+            await new Promise<void>((resolve) => {
+              lv.addEventListener('seeked', () => resolve(), { once: true })
+              lv.currentTime = want
+            })
+          }
+        }
+        paintRef.current(f.c, f.t, T)
         await nextFrame()
       },
     }
@@ -962,7 +1125,7 @@ export function Preview({
       look: s.look,
       comments: s.doc.comments,
       ...(s.doc.markers.length ? { markers: s.doc.markers } : {}),
-      ...(layers.current ? { layers: layers.current } : {}),
+      ...(s.doc.layers.length || hadLayers.current ? { layers: s.doc.layers } : {}),
     } satisfies ProjectFile)
   const firstDuration = infoOf(doc.clips[0].media).data.video.duration
   const migrate = (raw: unknown) => migrateProject(raw, name, mediaRef.current[name]?.video.duration ?? firstDuration)
@@ -1008,15 +1171,21 @@ export function Preview({
     return true
   }
 
+  // Layers can show any recording. One that can't be loaded is kept in the file but not drawn.
+  const ensureLayerMedia = async (names: string[]) => {
+    for (const m of [...new Set(names)]) if (!mediaRef.current[m]) await ensureMedia([m])
+  }
+
   // Loads a spec someone else saved (usually the review agent) into the editor.
   const applyExternal = async (f: ProjectFile) => {
     if (!(await ensureMedia(f.clips.map((c) => c.media)))) {
       setNotice('This project changed outside the editor, but one of its clips is missing from recordings/, so it was not loaded.')
       return
     }
+    await ensureLayerMedia((f.layers ?? []).map((l) => l.media))
     const nextDoc = loadDoc(f)
     const next = { status: f.status, doc: nextDoc, zoom: { ...DEFAULT_ZOOM, ...f.zoom }, look: { ...DEFAULT_LOOK, ...f.look } }
-    layers.current = f.layers
+    hadLayers.current = Array.isArray(f.layers)
     window.clearTimeout(saveTimer.current)
     lastSaved.current = bodyOf(next)
     pending.current = null
@@ -1146,6 +1315,11 @@ export function Preview({
       if (!typing && !(e.target as HTMLElement).isContentEditable && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'm') {
         e.preventDefault()
         addMarkerRef.current()
+        return
+      }
+      if (!typing && !(e.target as HTMLElement).isContentEditable && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'o') {
+        e.preventDefault()
+        openPickerRef.current()
         return
       }
       if (e.key === 'Escape' && !typing) {
@@ -1518,12 +1692,181 @@ export function Preview({
     window.addEventListener('pointercancel', up)
   }
 
+  // ---- Layers ---------------------------------------------------------------------------
+  // Overlay (O) shows a recording on top of the video at the playhead: one of this
+  // project's clips, any other recording, or a file you pick or drop on the video.
+  const [picking, setPicking] = useState(false)
+  const [addingLayer, setAddingLayer] = useState<string | null>(null)
+  const [otherRecs, setOtherRecs] = useState<string[]>([])
+  const overlayBtn = useRef<HTMLButtonElement>(null)
+  const layerInput = useRef<HTMLInputElement>(null)
+  const [dropOn, setDropOn] = useState(false)
+  const closePicker = useCallback(() => setPicking(false), [])
+  useDismiss(picking, '.overlay-pick, .overlay-btn', closePicker)
+
+  const mediaAspect = (m: string) => {
+    const v = infoOf(m).data.video
+    return v.width / v.height
+  }
+  const layerMedia = (m: string): LayerMedia | null => {
+    const data = mediaRef.current[m]
+    if (!data) return null
+    return {
+      name: data.source.title || m,
+      src: mediaSrc(m, data),
+      duration: data.video.duration,
+      image: data.source.kind === 'image',
+      hasSound: !!data.video.hasAudio,
+      aspect: data.video.width / data.video.height,
+    }
+  }
+
+  const openPicker = () => {
+    if (picking) return setPicking(false)
+    pause()
+    setPicking(true)
+    void fetch('/api/recordings')
+      .then((r) => (r.ok ? (r.json() as Promise<string[]>) : []))
+      .then((list) => setOtherRecs(list.filter((m) => !live.current.doc.clips.some((c) => c.media === m))))
+      .catch(() => setOtherRecs([]))
+  }
+  const openPickerRef = useRef(openPicker)
+  openPickerRef.current = openPicker
+
+  // A new layer at the playhead, in the bottom-right corner, as long as its recording (an
+  // image: 4 seconds), ending by the end of the video.
+  const addLayer = async (m: string) => {
+    setPicking(false)
+    if (!mediaRef.current[m] && !(await ensureMedia([m]))) {
+      setNotice(`Couldn't read the recording "${m}".`)
+      return
+    }
+    const data = infoOf(m).data
+    const total = live.current.lay.total
+    const want = data.source.kind === 'image' ? 4 : data.video.duration
+    const len = Math.min(want, total)
+    let start = Math.min(Math.max(nowT(), 0), Math.max(0, total - 0.5))
+    if (start + len > total) start = Math.max(0, Math.min(start, total - Math.min(len, 2)))
+    const end = Math.min(start + len, total)
+    const preset: LayerLayout = 'pip-bottom-right'
+    const b = layoutBoxes(preset, screenAspect, mediaAspect(m))!
+    const l: Layer = {
+      id: newId(),
+      media: m,
+      start: Math.round(start * 1000) / 1000,
+      end: Math.round(end * 1000) / 1000,
+      offset: 0,
+      rate: 1,
+      box: b.box,
+      fit: b.fit,
+      radius: b.radius,
+      shadow: b.shadow,
+      opacity: 1,
+      sound: { on: true, volume: 1 },
+      layout: preset,
+    }
+    setLayers((ls) => [...ls, l])
+    setMode('edit')
+    setSelected({ kind: 'layer', id: l.id })
+    if (Math.abs(nowT() - l.start) > 1e-3) seekProject(l.start)
+  }
+  // A file picked or dropped on the video comes in as a recording, then becomes a layer.
+  const addLayerFile = async (files: FileList | File[]) => {
+    if (addingLayer) return
+    const { list } = pickMedia(files)
+    if (!list.length) {
+      setNotice(MEDIA_HINT)
+      return
+    }
+    setPicking(false)
+    setAddingLayer(`Adding ${list[0].name}…`)
+    const r = await importFile(list[0], true)
+    setAddingLayer(null)
+    if ('error' in r) {
+      setNotice(r.error)
+      return
+    }
+    await addLayer(r.name)
+    if (list.length > 1) setNotice('Only the first file was added as an overlay. Add the others one at a time.')
+  }
+  const dropProps = {
+    onDragOver: (e: React.DragEvent) => {
+      if (![...e.dataTransfer.types].includes('Files')) return
+      e.preventDefault()
+      setDropOn(true)
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropOn(false)
+    },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault()
+      setDropOn(false)
+      if (e.dataTransfer.files.length) void addLayerFile([...e.dataTransfer.files])
+    },
+  }
+
+  const shadowCss = (s: number) => (s > 0 ? `0 ${s * 1.6}cqw ${s * 4}cqw rgba(0,0,0,${0.15 + s * 0.35})` : 'none')
+  const layerCardsEl = doc.layers.map((l) => {
+    const data = mediaMap[l.media]
+    if (!data) return null
+    const r = fitInBox(l.box, screenAspect, data.video.width / data.video.height, l.fit)
+    return (
+      <div
+        key={l.id}
+        className="layer-card"
+        data-id={l.id}
+        ref={(el) => {
+          if (el) layerCards.current.set(l.id, el)
+          else layerCards.current.delete(l.id)
+        }}
+        style={{
+          left: `${r.x * 100}%`,
+          top: `${r.y * 100}%`,
+          width: `${r.w * 100}%`,
+          height: `${r.h * 100}%`,
+          borderRadius: `${l.radius}cqw`,
+          boxShadow: shadowCss(l.shadow),
+          ...(l.opacity < 1 ? { opacity: l.opacity } : {}),
+        }}
+        onPointerDown={
+          exportMode || commenting
+            ? undefined
+            : (e) => {
+                setSelected({ kind: 'layer', id: l.id })
+                pause()
+                dragBox(e, l.box, 'move', screenBox, screenAspect, (box) => patchLayer(l.id, { box }), () => {})
+              }
+        }
+      >
+        <video
+          ref={(el) => {
+            if (el) layerEls.current.set(l.id, el)
+            else layerEls.current.delete(l.id)
+          }}
+          src={mediaSrc(l.media, data)}
+          preload="auto"
+          playsInline
+          muted
+        />
+      </div>
+    )
+  })
+  const screenBox = () => screenRef.current?.getBoundingClientRect()
+  const selLayer = selected?.kind === 'layer' ? doc.layers.find((l) => l.id === selected.id) : undefined
+  const layerHandlesEl =
+    !exportMode && selLayer && !playing && !commenting && mediaMap[selLayer.media] && layerShowsNow(selLayer) ? (
+      <LayerHandles box={selLayer.box} area={screenBox} areaAspect={screenAspect} onChange={(box) => patchLayer(selLayer.id, { box })} onClick={() => {}} />
+    ) : null
+  function layerShowsNow(l: Layer) {
+    return layerShows(l, time, lay.total) || (Math.abs(time - lay.total) < 1e-3 && l.end >= lay.total && l.start < lay.total)
+  }
+
   const active = clips[activeIdx] ?? clips[0]
   const fillW = 96
 
   const stageEl = (
     <div
-      className="stage"
+      className={dropOn ? 'stage dropping' : 'stage'}
       style={{
         aspectRatio: layoutFrame.aspect,
         ...backgroundCss(look),
@@ -1533,9 +1876,11 @@ export function Preview({
         alignSelf: 'center',
         ...(exportMode ? { width: '100vw', borderRadius: 0, boxShadow: 'none' } : {}),
       }}
+      {...(exportMode ? {} : dropProps)}
     >
       {imageLayer(look) && <div className="bg-image" style={imageLayer(look)!} />}
-      <div className="screen" style={layoutFrame.screen}>
+      <div className="screen" ref={screenRef} style={layoutFrame.screen}>
+        <div className="main-box" ref={mainRef}>
         <div className="zoom" ref={zoomRef}>
           <canvas ref={fillRef} className="fill" width={fillW} height={Math.max(1, Math.round(fillW / screenAspect))} style={{ display: 'none' }} />
           <div className="content" ref={contentRef} onClick={toggle}>
@@ -1563,7 +1908,12 @@ export function Preview({
               <span className="aim-cross" style={{ left: `${aim.fx * 100}%`, top: `${aim.fy * 100}%` }} />
             </div>
           )}
-          {!exportMode && (
+        </div>
+        </div>
+        {layerCardsEl}
+        {!exportMode && (
+          <div className="pins-box" ref={pinsBoxRef}>
+          <div className="pins-zoom" ref={pinsZoomRef}>
             <div className={`pins ${commenting ? 'placing' : ''}`} onPointerDown={commenting && !draft ? placePin : undefined}>
               {comments
                 .filter((c) => c.id === activeComment || Math.abs(c.t - time) < 0.75)
@@ -1646,8 +1996,10 @@ export function Preview({
                   )
                 })()}
             </div>
-          )}
-        </div>
+          </div>
+          </div>
+        )}
+        {layerHandlesEl}
         <TextLayer
           overlays={doc.edit.overlays}
           selectedId={selected?.kind === 'text' ? selected.id : null}
@@ -1820,6 +2172,63 @@ export function Preview({
             <button onClick={addText} title="Put text on the video at the playhead (T)">
               Text <kbd>T</kbd>
             </button>
+            <button
+              ref={overlayBtn}
+              className={`overlay-btn ${picking ? 'on' : ''}`}
+              disabled={!!addingLayer}
+              onClick={openPicker}
+              title="Show another video or image on top at the playhead: picture in picture, side by side and more (O). You can also drop a file on the video."
+            >
+              {addingLayer ?? 'Overlay'} {!addingLayer && <kbd>O</kbd>}
+            </button>
+            <input
+              ref={layerInput}
+              type="file"
+              accept={MEDIA_ACCEPT}
+              hidden
+              onChange={(e) => {
+                if (e.target.files?.length) void addLayerFile(e.target.files)
+                e.target.value = ''
+              }}
+            />
+            {picking && (
+              <FloatingCard anchor={() => overlayBtn.current ?? undefined} deps={[picking]}>
+                <div className="overlay-pick">
+                  <div className="pop-head">
+                    <strong>Overlay at {fmt(nowT())}</strong>
+                    <span className="muted small">Shown on top of the video</span>
+                  </div>
+                  <h4>This project</h4>
+                  <div className="pick-grid">
+                    {[...new Set(clips.map((c) => c.media))].map((m) => (
+                      <button key={m} className="pick-item" onClick={() => void addLayer(m)} title={`Show "${layerMedia(m)?.name ?? m}" on top`}>
+                        <ClipThumb src={mediaSrc(m, infoOf(m).data)} t={0.3} />
+                        <span>{layerMedia(m)?.name ?? m}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {otherRecs.length > 0 && (
+                    <>
+                      <h4>Other recordings</h4>
+                      <div className="pick-grid scroll">
+                        {otherRecs.map((m) => (
+                          <button key={m} className="pick-item" onClick={() => void addLayer(m)} title={`Show "${m}" on top`}>
+                            <ClipThumb src={`/recordings/${encodeURIComponent(m)}/recording.mp4`} t={0.3} />
+                            <span>{m}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  <div className="pick-foot">
+                    <button className="reset-btn primary" onClick={() => layerInput.current?.click()}>
+                      Import a file
+                    </button>
+                    <span className="muted small">or drop one on the video</span>
+                  </div>
+                </div>
+              </FloatingCard>
+            )}
             <button onClick={cutAtPlayhead} title="Cut the clip at the playhead (⌘B)">
               Cut <kbd>⌘B</kbd>
             </button>
@@ -1919,6 +2328,10 @@ export function Preview({
             hoverCommit={hoverCommit}
             library={library}
             onListen={(sound, volume) => engine.current!.preview(sound, volume)}
+            layers={doc.layers}
+            setLayers={setLayers}
+            layerMedia={layerMedia}
+            areaAspect={screenAspect}
           />
 
           {multi && (

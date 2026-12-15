@@ -1,6 +1,6 @@
 import type { EditState } from './edit'
 import { inSection, keptRuns, outputTime, type Layout, type Run } from './sequence.js'
-import type { ProjectEdit } from './types'
+import type { Layer, ProjectEdit } from './types'
 
 // Sounds are named by where they come from:
 //   builtin/<name>  one of the four sounds that ship with the editor (editor/public/sounds)
@@ -94,7 +94,14 @@ export interface PlanClip {
   hasSound: boolean
 }
 
-export function audioPlan(clips: PlanClip[], project: ProjectEdit, lay: Layout): AudioPlan {
+// A layer, as the audio plan needs it: its recording's length and whether it has sound.
+export interface PlanLayer {
+  layer: Layer
+  duration: number
+  hasSound: boolean
+}
+
+export function audioPlan(clips: PlanClip[], project: ProjectEdit, lay: Layout, layers: PlanLayer[] = []): AudioPlan {
   const total = lay.total
   const tracks: AudioTrack[] = []
   const m = project.music
@@ -115,6 +122,12 @@ export function audioPlan(clips: PlanClip[], project: ProjectEdit, lay: Layout):
     const vs = edit.videoSound
     if (clip.hasSound && vs?.on && vs.volume > 0) sources.push({ media: clip.media, at, volume: vs.volume, runs: keptRuns(edit) })
   })
+  // A layer's own sound plays the stretch of its recording it shows, at its speed, from its start.
+  for (const { layer: l, duration, hasSound } of layers) {
+    if (!hasSound || !l.sound.on || !(l.sound.volume > 0) || !(l.start < total)) continue
+    const b = Math.min(duration, l.offset + (Math.min(l.end, total) - l.start) * l.rate)
+    if (b - l.offset > 1e-3) sources.push({ media: l.media, at: l.start, volume: l.sound.volume, runs: [{ a: l.offset, b, rate: l.rate }] })
+  }
   return { total, tracks, sources }
 }
 

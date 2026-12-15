@@ -54,13 +54,38 @@ export interface ProjectEdit {
   music: MusicTrack | null
 }
 
-// Phase 2 (not built yet): a clip placed over the main sequence, from project time `start`,
-// inside a rectangle of the frame. Files may carry them; the editor keeps them as they are.
+// A rectangle as fractions of the frame's recording area (0 to 1 from the top left).
+export interface Box {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+// The one-click layouts (see layoutBoxes in sequence.js).
+export type LayerLayout = 'pip-top-left' | 'pip-top-right' | 'pip-bottom-left' | 'pip-bottom-right' | 'side-right' | 'side-left' | 'below' | 'above' | 'full'
+// fit: the whole picture, as large as fits in the box. crop: fills the box, cutting off the overflow.
+export type LayerFit = 'fit' | 'crop'
+
+// A recording shown on top of the main sequence, from project time `start` to `end`, in
+// `box`. It plays its recording from `offset` seconds in, at `rate`. With a `mainBox`, the
+// main sequence moves into that box while it shows (side by side, top and bottom). Later
+// layers are drawn over earlier ones. Layers never change how long the video is.
 export interface Layer {
   id: string
-  clip: Clip
-  start: number
-  rect: { x: number; y: number; w: number; h: number }
+  media: string // the folder in recordings/
+  start: number // project time
+  end: number
+  offset: number // recording time it starts from
+  rate: number // 1 is normal speed
+  box: Box
+  fit: LayerFit
+  radius: number // corner radius, % of the recording area's width
+  shadow: number // 0 to 1
+  opacity: number // 0 to 1
+  sound: { on: boolean; volume: number } // its own sound, volume 0 to 1
+  layout?: LayerLayout // the layout it was last given (the box may have moved since)
+  mainBox?: Box
 }
 
 // The edit spec: everything about a project, saved to projects/<name>.json.

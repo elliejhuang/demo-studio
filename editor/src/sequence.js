@@ -177,6 +177,137 @@ export function clipRect(screenAspect, clipAspect, fit) {
 const STATUSES = ['draft', 'in_review', 'changes_requested', 'approved']
 export const CLIP_FITS = ['blur', 'bars', 'crop']
 const round6 = (v) => Math.round(v * 1e6) / 1e6
+const round4 = (v) => Math.round(v * 1e4) / 1e4
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
+
+// ---- Layers ------------------------------------------------------------------------
+// A layer is a recording (a recorder take, an imported video or an image) shown on top of
+// the main sequence, in project time from `start` to `end`, in a box on the frame's
+// recording area. It plays its recording from `offset` seconds in, at `rate`. A layer with a
+// `mainBox` also moves the main sequence into that box while it shows (side by side, top
+// and bottom). Later layers are drawn on top of earlier ones. See docs/edit-spec.md.
+
+// The one-click layouts. `pip-*` puts the layer in a corner; `side-right` / `side-left` put it
+// right or left of the main sequence; `below` / `above` under or over it; `full` covers the frame.
+export const LAYOUTS = ['pip-top-left', 'pip-top-right', 'pip-bottom-left', 'pip-bottom-right', 'side-right', 'side-left', 'below', 'above', 'full']
+export const LAYER_FITS = ['fit', 'crop']
+// Seconds the main sequence takes to glide into its box and back out again.
+export const MAIN_GLIDE = 0.4
+const MARGIN = 0.04 // the gap around and between boxes, as a fraction of the recording area's height
+
+// The boxes for a layout, as fractions of the recording area. `areaAspect` is the recording
+// area's width / height (the first clip's shape); `mediaAspect` the layer's recording's.
+// Side by side and top and bottom share the room so both pictures show whole at the same
+// height (or width): two pictures of the same shape get a half each.
+export function layoutBoxes(name, areaAspect, mediaAspect) {
+  const A = areaAspect
+  const m = mediaAspect
+  const g = MARGIN
+  // Work in units where the area is A wide and 1 high, then turn into fractions.
+  const box = (x, y, w, h) => ({ x: round4(x / A), y: round4(y), w: round4(w / A), h: round4(h) })
+  if (name === 'full') return { box: { x: 0, y: 0, w: 1, h: 1 }, mainBox: null, fit: 'crop', radius: 0, shadow: 0 }
+  if (name && name.startsWith('pip-')) {
+    const w = Math.min(0.3 * A, 0.42 * m)
+    const h = w / m
+    const x = name.endsWith('left') ? g : A - g - w
+    const y = name.includes('top') ? g : 1 - g - h
+    return { box: box(x, y, w, h), mainBox: null, fit: 'fit', radius: 2, shadow: 0.5 }
+  }
+  if (name === 'side-right' || name === 'side-left') {
+    const h = Math.min(1 - 2 * g, (A - 3 * g) / (A + m))
+    const wMain = A * h
+    const wLayer = m * h
+    const x0 = (A - (wMain + wLayer + g)) / 2
+    const y = (1 - h) / 2
+    const mainFirst = name === 'side-right'
+    const main = box(mainFirst ? x0 : x0 + wLayer + g, y, wMain, h)
+    const layer = box(mainFirst ? x0 + wMain + g : x0, y, wLayer, h)
+    return { box: layer, mainBox: main, fit: 'fit', radius: 1.5, shadow: 0.4 }
+  }
+  if (name === 'below' || name === 'above') {
+    const w = Math.min(A - 2 * g, (1 - 3 * g) / (1 / A + 1 / m))
+    const hMain = w / A
+    const hLayer = w / m
+    const y0 = (1 - (hMain + hLayer + g)) / 2
+    const x = (A - w) / 2
+    const mainFirst = name === 'below'
+    const main = box(x, mainFirst ? y0 : y0 + hLayer + g, w, hMain)
+    const layer = box(x, mainFirst ? y0 + hMain + g : y0, w, hLayer)
+    return { box: layer, mainBox: main, fit: 'fit', radius: 1.5, shadow: 0.4 }
+  }
+  return null
+}
+
+const isBox = (b) => !!b && typeof b === 'object' && ['x', 'y', 'w', 'h'].every((k) => typeof b[k] === 'number' && Number.isFinite(b[k])) && b.w > 0 && b.h > 0
+const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d)
+
+// A layer with every field filled in, or null if it isn't one. Also reads the placeholder
+// shape files could carry before layers were built ({ id, clip, start, rect }, where clip
+// is the id of one of the project's clips).
+export function normalizeLayer(raw, clips = []) {
+  if (!raw || typeof raw !== 'object') return null
+  const media = typeof raw.media === 'string' ? raw.media : typeof raw.clip === 'string' ? clips.find((c) => c.id === raw.clip)?.media : undefined
+  if (!media || typeof raw.start !== 'number') return null
+  const box = isBox(raw.box) ? raw.box : isBox(raw.rect) ? raw.rect : null
+  const preset = LAYOUTS.includes(raw.layout) ? raw.layout : undefined
+  const start = Math.max(0, raw.start)
+  const sound = raw.sound && typeof raw.sound === 'object' ? raw.sound : {}
+  const out = {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : `l${Math.round(start * 1000)}`,
+    media,
+    start,
+    end: num(raw.end, start + 5),
+    offset: Math.max(0, num(raw.offset, 0)),
+    rate: clamp(num(raw.rate, 1), 0.1, 16),
+    box: box ?? { x: 0.66, y: 0.56, w: 0.3, h: 0.4 },
+    fit: LAYER_FITS.includes(raw.fit) ? raw.fit : 'fit',
+    radius: Math.max(0, num(raw.radius, 2)),
+    shadow: clamp(num(raw.shadow, 0.5), 0, 1),
+    opacity: clamp(num(raw.opacity, 1), 0, 1),
+    sound: { on: typeof sound.on === 'boolean' ? sound.on : true, volume: clamp(num(sound.volume, 1), 0, 1) },
+  }
+  if (preset) out.layout = preset
+  if (isBox(raw.mainBox)) out.mainBox = raw.mainBox
+  return out
+}
+
+// The recording time a layer shows at project time T (held on its last frame past the end).
+export function layerSourceTime(l, T, duration) {
+  const t = l.offset + (T - l.start) * l.rate
+  return clamp(t, 0, Math.max(0, duration - 0.02))
+}
+
+// Whether layer l is on screen at project time T, in a video `total` seconds long.
+export const layerShows = (l, T, total) => T >= l.start && T < l.end && T < total
+
+// Where the main sequence is at project time T: inside the `mainBox` of the topmost layer
+// showing that has one, gliding in and out over MAIN_GLIDE seconds. `f` runs 0 (the whole
+// recording area) to 1 (all the way into the box). Null when no layer moves it.
+export function mainBoxAt(layers, T, total) {
+  for (let k = layers.length - 1; k >= 0; k--) {
+    const l = layers[k]
+    if (!l.mainBox || !layerShows(l, T, total)) continue
+    const end = Math.min(l.end, total)
+    const glide = Math.min(MAIN_GLIDE, (end - l.start) / 2)
+    const k0 = glide > 0 ? Math.min(1, (T - l.start) / glide, (end - T) / glide) : 1
+    const e = k0 < 0.5 ? 4 * k0 * k0 * k0 : 1 - Math.pow(-2 * k0 + 2, 3) / 2
+    return { box: l.mainBox, f: clamp(e, 0, 1), layer: l }
+  }
+  return null
+}
+
+// The rectangle a picture of shape `aspect` takes inside `box` (fractions of an area of shape
+// `areaAspect`): the whole box for crop, the largest rectangle of its own shape, centred, for fit.
+export function fitInBox(box, areaAspect, aspect, fit) {
+  if (fit === 'crop') return { ...box }
+  const bw = box.w * areaAspect
+  const bh = box.h
+  let w = bw
+  let h = bh
+  if (aspect > bw / bh) h = bw / aspect
+  else w = bh * aspect
+  return { x: box.x + (box.w - w / areaAspect) / 2, y: box.y + (bh - h) / 2, w: w / areaAspect, h }
+}
 
 // Reads any saved project (version 1, 2 or 3) as version 3. `name` is the project's name:
 // for version 1 and 2 files it is also the one recording they edit. `duration` (that
@@ -191,12 +322,15 @@ export function migrateProject(raw, name, duration) {
     if (!Array.isArray(raw.clips)) return null
     const e = raw.edit && typeof raw.edit === 'object' ? raw.edit : {}
     const markers = Array.isArray(raw.markers) ? raw.markers.filter((m) => m && typeof m.t === 'number') : undefined
+    const clips = raw.clips.filter((c) => c && typeof c.media === 'string').map((c, i) => ({ ...c, id: typeof c.id === 'string' && c.id ? c.id : `c${i + 1}` }))
+    const layers = Array.isArray(raw.layers) ? raw.layers.map((l) => normalizeLayer(l, clips)).filter(Boolean) : undefined
     return {
       ...raw,
       status,
       comments,
       ...(markers ? { markers } : {}),
-      clips: raw.clips.filter((c) => c && typeof c.media === 'string').map((c, i) => ({ ...c, id: typeof c.id === 'string' && c.id ? c.id : `c${i + 1}` })),
+      ...(layers ? { layers } : {}),
+      clips,
       edit: { overlays: Array.isArray(e.overlays) ? e.overlays : [], sounds: Array.isArray(e.sounds) ? e.sounds : [], music: e.music ?? null },
     }
   }
@@ -243,8 +377,8 @@ export function migrateProject(raw, name, duration) {
 // After clips change (trimmed, cut, sped up, reordered, added or removed), moves the
 // project's text, sounds, comments and markers so each stays on the footage it was on.
 // `from` and `to` are { clips, edit, comments, markers? } with full clip edits. Things in a
-// clip that was removed stay where that clip was. Returns { edit, comments, markers? } for
-// `to` (markers only when `to` has a list).
+// clip that was removed stay where that clip was. Returns { edit, comments, markers?, layers? }
+// for `to` (markers and layers only when `to` has a list). Layers keep their length.
 export function followFootage(from, to, opts = {}) {
   const la = layout(from.clips)
   const lb = layout(to.clips)
@@ -294,6 +428,19 @@ export function followFootage(from, to, opts = {}) {
     return { ...c, t: map(was.t) }
   })
   const out = { edit: { ...to.edit, overlays, sounds }, comments }
+  // Layers follow the moment they start on and keep their length, inside the video.
+  if (Array.isArray(to.layers)) {
+    const fromLayers = Array.isArray(from.layers) ? from.layers : []
+    out.layers = to.layers.map((l) => {
+      if (keep('layer', l)) return l
+      const was = fromLayers.find((x) => x.id === l.id) ?? l
+      const len = was.end - was.start
+      let start = map(was.start)
+      if (start + len > lb.total && lb.total > 0) start = Math.max(0, lb.total - len)
+      start = start === was.start ? start : round6(start)
+      return start === l.start && round6(start + len) === round6(l.end) ? l : { ...l, start, end: round6(start + len) }
+    })
+  }
   if (Array.isArray(to.markers)) {
     const fromMarkers = Array.isArray(from.markers) ? from.markers : []
     out.markers = to.markers.map((m) => {

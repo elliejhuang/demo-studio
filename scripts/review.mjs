@@ -18,7 +18,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { CLIP_FITS, clipRect, followFootage, layout, locate, migrateProject, openClip } from '../editor/src/sequence.js'
+import { CLIP_FITS, LAYER_FITS, LAYOUTS, clipRect, followFootage, layout, layoutBoxes, locate, migrateProject, normalizeLayer, openClip } from '../editor/src/sequence.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PROJECTS = path.join(ROOT, 'projects')
@@ -71,6 +71,36 @@ function recording(name) {
   if (!fs.existsSync(f)) die(`No recording called "${name}" in recordings/.`)
   return readJson(f)
 }
+// A recording's events.json, or null when there's no such recording (layers can name any).
+function maybeRecording(name) {
+  if (typeof name !== 'string' || !name || name.includes('/') || name.includes('\\') || name.startsWith('.')) return null
+  const f = path.join(RECORDINGS, name, 'events.json')
+  try {
+    return fs.existsSync(f) ? readJson(f) : null
+  } catch {
+    return null
+  }
+}
+// Every recording in recordings/, briefly: what a layer can show.
+function allRecordings() {
+  if (!fs.existsSync(RECORDINGS)) return []
+  return fs
+    .readdirSync(RECORDINGS)
+    .filter((n) => !n.startsWith('.'))
+    .map((n) => [n, maybeRecording(n)])
+    .filter(([, r]) => r)
+    .map(([n, r]) => ({ media: n, ...brief(r) }))
+}
+const brief = (rec) => ({
+  title: rec.source?.title,
+  duration: rec.video.duration,
+  width: rec.video.width,
+  height: rec.video.height,
+  shape: rec.video.width > rec.video.height * 1.05 ? 'landscape' : rec.video.height > rec.video.width * 1.05 ? 'portrait' : 'square',
+  imported: rec.recorder === 'import',
+  image: rec.source?.kind === 'image',
+  hasSound: !!rec.video.hasAudio,
+})
 
 // The saved file as it is on disk (raw), and the project read as version 3 with every
 // clip's edit filled in the way the editor opens it. `media` has each recording's events.json.
@@ -83,6 +113,9 @@ function load(name) {
   const media = {}
   const names = legacy ? [name] : (Array.isArray(raw.clips) ? raw.clips : []).map((c) => String(c?.media))
   for (const m of names) media[m] = recording(m)
+  // Layers can show any recording; one that's missing is reported by show and apply.
+  if (!legacy && Array.isArray(raw.layers)) for (const l of raw.layers) if (typeof l?.media === 'string' && !media[l.media]) media[l.media] = maybeRecording(l.media) ?? undefined
+  for (const k of Object.keys(media)) if (!media[k]) delete media[k]
   const spec = migrateProject(raw, name, legacy ? media[name].video.duration : undefined) ?? die(`${f} isn't a project file.`)
   if (!spec.clips.length) die(`"${name}" has no clips.`)
   spec.clips = spec.clips.map((c) => {
@@ -139,8 +172,8 @@ function problems(spec, current, media) {
     if (!c || typeof c !== 'object') return out.push(`${at} must be an object`)
     if (typeof c.id !== 'string' || !c.id || ids.has(c.id)) out.push(`${at} needs its own id`)
     ids.add(c.id)
-    if (typeof c.media !== 'string' || !media[c.media])
-      return out.push(`${at}.media must be one of the recordings already in the project (${Object.keys(media).join(', ')}); new footage can't be added here`)
+    if (typeof c.media !== 'string' || !media[c.media] || !current.clips.some((x) => x.media === c.media))
+      return out.push(`${at}.media must be one of the recordings already in the project's clips (${[...new Set(current.clips.map((x) => x.media))].join(', ')}); new footage can't be added as a clip (show it as a layer instead)`)
     if (c.fit !== undefined && !CLIP_FITS.includes(c.fit)) out.push(`${at}.fit must be one of ${CLIP_FITS.join(', ')}`)
     if (c.useTest !== undefined && typeof c.useTest !== 'boolean') out.push(`${at}.useTest must be true or false`)
     if (c.cover !== undefined && (typeof c.cover !== 'object' || c.cover === null)) out.push(`${at}.cover must be an object`)
@@ -237,9 +270,54 @@ function problems(spec, current, media) {
   // themselves, but the agent doesn't add, remove or move them.
   if (spec.markers !== undefined && !Array.isArray(spec.markers)) out.push('markers must be a list')
   else if (JSON.stringify(spec.markers ?? []) !== JSON.stringify(current.markers ?? [])) out.push("markers are the editor's bookmarks; leave them as they are")
-  // Layers (clips placed over the main sequence) can't be edited yet: leave them as they are.
-  if (JSON.stringify(spec.layers ?? null) !== JSON.stringify(current.layers ?? null)) out.push("layers can't be changed yet; leave them as they are")
+  // Layers: recordings shown on top of the main sequence, in project time and a box on the frame.
+  if (spec.layers !== undefined) {
+    if (!Array.isArray(spec.layers)) out.push('layers must be a list')
+    else {
+      const seen = new Set()
+      const boxOk = (b) => b && typeof b === 'object' && inRange(b.x, 0, 1) && inRange(b.y, 0, 1) && inRange(b.w, 0.02, 1) && inRange(b.h, 0.02, 1) && b.x + b.w <= 1 + 1e-3 && b.y + b.h <= 1 + 1e-3
+      spec.layers.forEach((l, i) => {
+        const at = `layers[${i}]`
+        if (!l || typeof l !== 'object') return out.push(`${at} must be an object`)
+        if (typeof l.id !== 'string' || !l.id || seen.has(l.id)) out.push(`${at} needs its own id`)
+        seen.add(l.id)
+        const rec = media[l.media] ?? maybeRecording(l.media)
+        if (!rec) return out.push(`${at}.media must be a recording in recordings/ (show lists them under recordings)`)
+        if (!inRange(l.start, 0, total) || !num(l.end) || !(l.end > l.start + 0.05)) out.push(`${at} needs start inside the video (0 to ${total.toFixed(2)}) and end after it`)
+        if (l.end > total + 1e-3) out.push(`${at}.end must be at most the video's length (${total.toFixed(2)}); layers don't make the video longer`)
+        if (l.offset !== undefined && !inRange(l.offset, 0, rec.video.duration)) out.push(`${at}.offset must be inside its recording (0 to ${rec.video.duration})`)
+        if (l.rate !== undefined && !inRange(l.rate, 0.1, 16)) out.push(`${at}.rate must be between 0.1 and 16`)
+        if (l.layout !== undefined && !LAYOUTS.includes(l.layout)) out.push(`${at}.layout must be one of ${LAYOUTS.join(', ')}`)
+        if (l.box === undefined && l.layout === undefined) out.push(`${at} needs a box, or a layout to make one`)
+        if (l.box !== undefined && !boxOk(l.box)) out.push(`${at}.box must be {x, y, w, h} inside the frame (0 to 1, x + w and y + h at most 1)`)
+        if (l.mainBox !== undefined && l.mainBox !== null && !boxOk(l.mainBox)) out.push(`${at}.mainBox must be {x, y, w, h} inside the frame, or left out`)
+        if (l.fit !== undefined && !LAYER_FITS.includes(l.fit)) out.push(`${at}.fit must be one of ${LAYER_FITS.join(', ')}`)
+        if (l.radius !== undefined && !inRange(l.radius, 0, 20)) out.push(`${at}.radius must be 0 to 20 (percent of the frame's width)`)
+        if (l.shadow !== undefined && !inRange(l.shadow, 0, 1)) out.push(`${at}.shadow must be 0 to 1`)
+        if (l.opacity !== undefined && !inRange(l.opacity, 0, 1)) out.push(`${at}.opacity must be 0 to 1`)
+        if (l.sound !== undefined && (typeof l.sound !== 'object' || typeof l.sound.on !== 'boolean' || !inRange(l.sound.volume, 0, 1)))
+          out.push(`${at}.sound must be {on: true/false, volume 0 to 1}`)
+      })
+    }
+  }
   return out
+}
+
+// A draft's layers as they'll be saved: a layer given a layout but no box gets that layout's
+// boxes (and fit, corners and shadow where it didn't say), and every field is filled in.
+function fillLayers(spec, media) {
+  if (!Array.isArray(spec.layers)) return
+  const first = media[spec.clips[0].media].video
+  const area = first.width / first.height
+  spec.layers = spec.layers.map((l) => {
+    if (l.box !== undefined || !LAYOUTS.includes(l.layout)) return normalizeLayer(l, spec.clips) ?? l
+    const rec = media[l.media] ?? maybeRecording(l.media)
+    const b = layoutBoxes(l.layout, area, rec.video.width / rec.video.height)
+    const made = { fit: b.fit, radius: b.radius, shadow: b.shadow, ...l, box: b.box }
+    if (b.mainBox && l.mainBox === undefined) made.mainBox = b.mainBox
+    if (!b.mainBox) delete made.mainBox
+    return normalizeLayer(made, spec.clips) ?? l
+  })
 }
 
 // Where a comment is: which clip, the recording time there, and its spot on that clip's
@@ -313,6 +391,21 @@ if (cmd === 'list') {
           ...(o.start >= lay.total ? { note: 'never shows: it starts after the video ends' } : {}),
         })),
         textStyles: TEXT,
+        layers: (spec.layers ?? []).map((l, i) => ({
+          layer: i + 1,
+          id: l.id,
+          media: l.media,
+          shows: { from: l.start, to: Math.min(l.end, round(lay.total)) },
+          recordingFrom: l.offset,
+          rate: l.rate,
+          layout: l.layout ?? null,
+          box: l.box,
+          ...(l.mainBox ? { mainBox: l.mainBox } : {}),
+          sound: l.sound,
+          recording: media[l.media] ? brief(media[l.media]) : 'missing from recordings/',
+        })),
+        layouts: LAYOUTS,
+        recordings: allRecordings(),
         openComments: spec.comments.filter((c) => !c.resolved).map((c) => ({ ...c, ...onClip(spec, media, lay, c) })),
         spec: shown,
       },
@@ -403,14 +496,16 @@ if (cmd === 'list') {
   if (next.look?.image === IMAGE_KEPT) next.look.image = current.look.image
   const list = problems(next, current, media)
   if (list.length) die(`Not applied. Fix these in ${path.relative(ROOT, f)}:\n- ${list.join('\n- ')}`)
+  fillLayers(next, media)
   // When clips are trimmed, cut, sped up, reordered or removed, the text, sounds and comments
   // the draft didn't touch stay on the footage they were on. Ones it changed are taken as written.
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
-  const before = { overlay: current.edit.overlays, sound: current.edit.sounds }
+  const before = { overlay: current.edit.overlays, sound: current.edit.sounds, layer: current.layers ?? [] }
   const moved = followFootage(current, next, { keep: (kind, item) => !same(item, before[kind].find((x) => x.id === item.id)) })
   next.edit = moved.edit
   next.comments = moved.comments
   if (moved.markers) next.markers = moved.markers
+  if (moved.layers) next.layers = moved.layers
   const now = new Date().toISOString()
   for (const c of next.comments) {
     const was = current.comments.find((x) => x.id === c.id)

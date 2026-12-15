@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { soundTitle, type LibraryItem, type MusicTrack, type SoundCue } from './audio'
 import { fmt } from './edit'
 import type { TextOverlay } from './overlay'
-import { MusicPopover, SoundPopover, TEXT_POP_W, TextPopover } from './Popovers'
+import { LAYER_POP_W, LayerPopover, MusicPopover, SoundPopover, TEXT_POP_W, TextPopover, type LayerInfo } from './Popovers'
+import { layoutBoxes } from './sequence.js'
 import type { Sel } from './Timeline'
-import type { ProjectEdit } from './types'
+import type { Layer, LayerLayout, ProjectEdit } from './types'
 
 // The project timeline: the clips in order, then text and sounds, all in project time
 // (seconds into the finished video). One second is the same width everywhere, so a clip's
@@ -19,7 +20,14 @@ const RULER_H = 22
 const CLIPS_H = 44
 const LANE_GAP = 6
 const LANE_H = 34
+const LAYER_ROW = 30 // one more row of the Layers lane, for layers that overlap in time
 const POP_W = 340
+
+// A layer's recording, as the Layers lane and its pop-up show it.
+export interface LayerMedia extends LayerInfo {
+  src: string
+  aspect: number // width / height
+}
 
 export interface ClipTile {
   id: string
@@ -58,6 +66,11 @@ interface Props {
   hoverCommit: () => void
   library: LibraryItem[]
   onListen: (sound: string, volume: number) => void
+  // Recordings shown on top of the video (project time), and what they show.
+  layers: Layer[]
+  setLayers: (f: (ls: Layer[]) => Layer[]) => void
+  layerMedia: (media: string) => LayerMedia | null
+  areaAspect: number // the recording area's width / height, for the layouts
 }
 
 export function ProjectTimeline(p: Props) {
@@ -292,6 +305,56 @@ export function ProjectTimeline(p: Props) {
     )
   }
 
+  // ---- Layers -----------------------------------------------------------------------
+  const patchLayer = (id: string, patch: Partial<Layer>) => p.setLayers((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l)))
+  // The longest a layer can run from `offset` at `rate`: to the end of its recording (an
+  // image can run as long as you like).
+  const maxLen = (l: Layer, offset = l.offset, rate = l.rate) => {
+    const info = p.layerMedia(l.media)
+    return !info || info.image ? Infinity : Math.max(MIN_LEN, (info.duration - offset) / rate)
+  }
+  // Press a layer to select it (the playhead goes where you pressed, so it shows on the
+  // video). Drag it along to move it in time, or drag an edge to change when it comes on or
+  // goes: the left edge trims its start, so what it shows stays where it was. The playhead
+  // follows what you drag.
+  const dragLayer = (l: Layer, mode: 'move' | 'l' | 'r') => (e: React.PointerEvent) => {
+    if (e.button !== 0) return
+    setSelected({ kind: 'layer', id: l.id })
+    const orig = { start: l.start, end: l.end, offset: l.offset }
+    const span = orig.end - orig.start
+    if (mode === 'move') p.onSeek(clamp(timeAt(e.clientX), l.start, Math.max(l.start, l.end - 0.02)))
+    const snapTo = mode === 'move' ? (t: number) => t : snapper()
+    const end0 = Math.max(p.total, 0.01)
+    startDrag(
+      e,
+      (dt) => {
+        if (mode === 'move') {
+          const start = round(clamp(orig.start + dt, 0, Math.max(0, end0 - span)))
+          patchLayer(l.id, { start, end: round(start + span) })
+          p.onSeek(start)
+        } else if (mode === 'l') {
+          // Not before the start of its recording.
+          const earliest = Math.max(0, orig.start - orig.offset / l.rate)
+          const start = round(clamp(snapTo(orig.start + dt), earliest, orig.end - MIN_LEN))
+          const offset = Math.max(0, Math.round((orig.offset + (start - orig.start) * l.rate) * 1000) / 1000)
+          patchLayer(l.id, { start, offset })
+          p.onSeek(start)
+        } else {
+          const end = round(clamp(snapTo(orig.end + dt), orig.start + MIN_LEN, Math.min(end0, orig.start + maxLen(l))))
+          patchLayer(l.id, { end })
+          p.onSeek(Math.max(orig.start, end - 0.02))
+        }
+      },
+      () => setSnap(null),
+    )
+  }
+  const layout = (l: Layer, name: LayerLayout) => {
+    const info = p.layerMedia(l.media)
+    const b = info && layoutBoxes(name, p.areaAspect, info.aspect)
+    if (!b) return
+    patchLayer(l.id, { layout: name, box: b.box, mainBox: b.mainBox ?? undefined, fit: b.fit, radius: b.radius, shadow: b.shadow })
+  }
+
   // ---- Keys -------------------------------------------------------------------------
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -315,6 +378,10 @@ export function ProjectTimeline(p: Props) {
       } else if (sel.kind === 'marker') {
         e.preventDefault()
         cur.onDeleteMarker(sel.id)
+      } else if (sel.kind === 'layer') {
+        e.preventDefault()
+        cur.setLayers((ls) => ls.filter((l) => l.id !== sel.id))
+        cur.setSelected(null)
       } else if (sel.kind === 'text' || sel.kind === 'sound' || sel.kind === 'music') {
         e.preventDefault()
         cur.setProject((x) => ({
@@ -334,7 +401,7 @@ export function ProjectTimeline(p: Props) {
   useEffect(() => {
     if (!selected) return
     const onDown = (e: PointerEvent) => {
-      if (!(e.target as Element).closest('.timeline, .ov, .aim')) setSelected(null)
+      if (!(e.target as Element).closest('.timeline, .ov, .aim, .layer-card, .layer-handles')) setSelected(null)
     }
     document.addEventListener('pointerdown', onDown)
     return () => document.removeEventListener('pointerdown', onDown)
@@ -346,7 +413,19 @@ export function ProjectTimeline(p: Props) {
   const labels: number[] = []
   for (let t = 0; t <= len + 1e-6; t += labelStep) labels.push(round(t))
 
-  const textLaneBottom = RULER_H + CLIPS_H + LANE_GAP + LANE_H
+  const hasLayers = p.layers.length > 0
+  // Layers that overlap in time stack in rows, so each block can still be grabbed.
+  const layerRow = new Map<string, number>()
+  const rowEnds: number[] = []
+  for (const l of [...p.layers].sort((a, b) => a.start - b.start)) {
+    let r = rowEnds.findIndex((end) => end <= l.start + 1e-6)
+    if (r < 0) r = rowEnds.length
+    rowEnds[r] = l.end
+    layerRow.set(l.id, r)
+  }
+  const layerLaneH = LANE_H + Math.max(0, rowEnds.length - 1) * LAYER_ROW
+  const layerLaneBottom = RULER_H + CLIPS_H + LANE_GAP + layerLaneH
+  const textLaneBottom = RULER_H + CLIPS_H + LANE_GAP + LANE_H + (hasLayers ? LANE_GAP + layerLaneH : 0)
   const soundLaneBottom = textLaneBottom + LANE_GAP + LANE_H
   const popW = Math.min(POP_W, w || POP_W)
   const popPlace = (t: number, laneBottom: number, pw = popW) => {
@@ -356,6 +435,7 @@ export function ProjectTimeline(p: Props) {
   const selText = selected?.kind === 'text' ? project.overlays.find((o) => o.id === selected.id) : undefined
   const selSound = selected?.kind === 'sound' ? project.sounds.find((s) => s.id === selected.id) : undefined
   const selMusic: MusicTrack | null = selected?.kind === 'music' ? project.music : null
+  const selLayer = selected?.kind === 'layer' ? p.layers.find((l) => l.id === selected.id) : undefined
   const joins = p.clips.slice(1).map((c) => c.start)
 
   return (
@@ -432,6 +512,34 @@ export function ProjectTimeline(p: Props) {
           {move && <span className="ptl-insert" style={{ left: lp(landing.get(move.id) ?? 0) }} />}
         </div>
 
+        {hasLayers && (
+          <div className="tl-lane layers" style={{ height: layerLaneH }} onPointerDown={() => setSelected(null)}>
+            <span className="tl-lanename">Layers</span>
+            {joins.map((t, i) => (
+              <span key={`j${i}`} className="ptl-join" style={{ left: lp(t) }} />
+            ))}
+            {p.layers.map((l) => {
+              const on = selected?.kind === 'layer' && selected.id === l.id
+              if (l.start >= len) return null
+              const info = p.layerMedia(l.media)
+              return (
+                <div
+                  key={l.id}
+                  className={`tl-block layer ${on ? 'on' : ''}`}
+                  style={{ left: lp(l.start), width: lw(l.start, l.end), top: 8 + (layerRow.get(l.id) ?? 0) * LAYER_ROW, bottom: 'auto', height: 26 }}
+                  onPointerDown={dragLayer(l, 'move')}
+                  title={`${info?.name ?? l.media}. Drag to move it, drag its edges to choose when it shows. Click to change its layout.`}
+                >
+                  {info && <ClipThumb src={info.src} t={l.offset + 0.05} />}
+                  <span className={`edge l ${on ? 'bar' : ''}`} title="Drag to change when it comes on" onPointerDown={dragLayer(l, 'l')} />
+                  <span className="ptl-name">{info?.name ?? l.media}</span>
+                  <span className={`edge r ${on ? 'bar' : ''}`} title="Drag to change when it goes" onPointerDown={dragLayer(l, 'r')} />
+                </div>
+              )
+            })}
+          </div>
+        )}
+
         <div className="tl-lane text" onPointerDown={() => setSelected(null)}>
           <span className="tl-lanename">Text</span>
           {joins.map((t, i) => (
@@ -500,6 +608,22 @@ export function ProjectTimeline(p: Props) {
           }}
         />
 
+        {selLayer && w > 0 && (
+          <LayerPopover
+            key={selLayer.id}
+            layer={selLayer}
+            info={p.layerMedia(selLayer.media)}
+            style={popPlace((selLayer.start + selLayer.end) / 2, layerLaneBottom, Math.min(LAYER_POP_W, w || LAYER_POP_W))}
+            onChange={(patch) => patchLayer(selLayer.id, patch)}
+            onLayout={(name) => layout(selLayer, name)}
+            onOffset={(offset) => patchLayer(selLayer.id, { offset, end: round(Math.min(selLayer.end, selLayer.start + maxLen(selLayer, offset))) })}
+            onRate={(rate) => patchLayer(selLayer.id, { rate, end: round(Math.min(selLayer.end, selLayer.start + maxLen(selLayer, selLayer.offset, rate))) })}
+            onRemove={() => {
+              p.setLayers((ls) => ls.filter((l) => l.id !== selLayer.id))
+              setSelected(null)
+            }}
+          />
+        )}
         {selText && w > 0 && (
           <TextPopover
             key={selText.id}
@@ -578,7 +702,7 @@ function frameOf(src: string, t: number): Promise<string | null> {
   return p
 }
 
-function ClipThumb({ src, t }: { src: string; t: number }) {
+export function ClipThumb({ src, t }: { src: string; t: number }) {
   const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
     let dead = false

@@ -3,8 +3,10 @@ import { BUILTIN_SOUNDS, soundTitle, type LibraryItem, type MusicTrack, type Sou
 import { PlayButton } from './AudioPanel'
 import { fmt } from './edit'
 import { TEXT_PRESETS, type TextAlign, type TextOverlay } from './overlay'
+import { LAYOUT_LIST, LAYOUT_TITLES, LayoutIcon } from './Layers'
 import { useReveal } from './Timeline'
-import { Slider } from './ui'
+import type { Layer, LayerLayout } from './types'
+import { Slider, Toggle } from './ui'
 
 // The pop-ups for things on the project timeline: sound effects, music and text.
 
@@ -139,6 +141,90 @@ export function TextPopover(props: { overlay: TextOverlay; style: React.CSSPrope
         <Slider label="Fade out" value={o.fadeOut} min={0} max={3} step={0.1} unit="s" onChange={(fadeOut) => onChange({ fadeOut })} />
       </div>
       <p className="muted small pop-hint">Drag the text on the video to move it, or double-click it to type there. Drag the block's edges to choose when it shows.</p>
+    </div>
+  )
+}
+
+export const LAYER_POP_W = 372
+
+// What the layer pop-up needs to know about the recording a layer shows.
+export interface LayerInfo {
+  name: string
+  duration: number
+  image: boolean
+  hasSound: boolean
+}
+
+export function LayerPopover(props: {
+  layer: Layer
+  info: LayerInfo | null
+  style: React.CSSProperties
+  onChange: (patch: Partial<Layer>) => void
+  onLayout: (name: LayerLayout) => void
+  onOffset: (offset: number) => void
+  onRate: (rate: number) => void
+  onRemove: () => void
+}) {
+  const { layer: l, info, onChange } = props
+  const ref = useReveal()
+  return (
+    <div className="tl-pop layer-pop" style={props.style} ref={ref}>
+      <div className="pop-head">
+        <strong className="layer-pop-title">{info?.name ?? l.media}</strong>
+        <span className="muted small">
+          {fmt(l.start)} · {(l.end - l.start).toFixed(1)}s
+        </span>
+      </div>
+      <div className="chips layout-chips" role="group" aria-label="Layout">
+        {LAYOUT_LIST.map((n) => (
+          <button key={n} className={l.layout === n ? 'on' : ''} title={LAYOUT_TITLES[n]} aria-label={LAYOUT_TITLES[n]} onClick={() => props.onLayout(n)}>
+            <LayoutIcon name={n} />
+          </button>
+        ))}
+      </div>
+      <div className="chips">
+        <span className="muted small chip-label">Fit</span>
+        <button className={l.fit === 'fit' ? 'on' : ''} title="Show the whole picture inside the box" onClick={() => onChange({ fit: 'fit' })}>
+          Whole
+        </button>
+        <button className={l.fit === 'crop' ? 'on' : ''} title="Fill the box, cutting off what doesn't fit" onClick={() => onChange({ fit: 'crop' })}>
+          Crop
+        </button>
+        {info?.hasSound ? (
+          <span className="chip-gap layer-sound">
+            <Toggle on={l.sound.on} onChange={(on) => onChange({ sound: { ...l.sound, on } })} label={l.sound.on ? 'Sound on' : 'Sound off'} />
+          </span>
+        ) : (
+          <span className="muted small chip-gap">{info?.image ? 'A still image' : 'No sound'}</span>
+        )}
+      </div>
+      <div className="pop-trio">
+        <Slider label="Corners" value={l.radius} min={0} max={10} step={0.5} unit="" onChange={(radius) => onChange({ radius })} />
+        <Slider label="Shadow" value={l.shadow} min={0} max={1} step={0.1} unit="" onChange={(shadow) => onChange({ shadow })} />
+        {info?.hasSound ? (
+          <Slider label="Volume" value={l.sound.volume} min={0} max={1} step={0.1} unit="" onChange={(volume) => onChange({ sound: { ...l.sound, volume } })} />
+        ) : (
+          <Slider label="Opacity" value={l.opacity} min={0} max={1} step={0.1} unit="" onChange={(opacity) => onChange({ opacity })} />
+        )}
+        {!info?.image && (
+          <Slider
+            label="Starts at"
+            value={l.offset}
+            min={0}
+            max={Math.max(0, Math.floor(((info?.duration ?? 600) - 0.1) * 10) / 10)}
+            step={0.1}
+            unit="s"
+            onChange={props.onOffset}
+          />
+        )}
+        {!info?.image && <Slider label="Speed" value={l.rate} min={0.25} max={4} step={0.25} unit="×" onChange={props.onRate} />}
+      </div>
+      <div className="pop-foot">
+        <p className="muted small pop-hint">Drag it on the video to move it, or a corner to resize. Drag the block's edges to choose when it shows.</p>
+        <button className="reset-btn" onClick={props.onRemove} title="Take this overlay out (Delete). Undo brings it back.">
+          Remove
+        </button>
+      </div>
     </div>
   )
 }

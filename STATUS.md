@@ -16,7 +16,9 @@ _Last updated 2026-12-14. The README has the full reference for the recorder; th
 
 **Editor additions (Dec 2026):** pans inside a zoom (Pan in the zoom's pop-up or P; the camera glides sideways at the same zoom level), aiming a zoom or pan by dragging the video, markers (M, on the ruler, saved in the project), a timeline scale that stays put while you trim and cut (a clip's timeline always spans its whole recording), and a purple playhead. Spec: `markers` and `zooms[].pans` in `docs/edit-spec.md`; `scripts/review.mjs` validates and keeps both, and the `apply-comments` skill turns "pan to …" comments into pans.
 
-Not built yet (phase 2 of clips): clips on top of each other (picture in picture, side by side). The spec keeps a `layers` list for it.
+**Layers (phase 2 of clips): built.** Overlay (O) or dropping a file on the video adds a layer: a project clip, any other recording or an imported file on top of the video for a stretch of time. One-click layouts: picture in picture in each corner, side by side (the main video glides into its half), above/below, full frame. A Layers lane to move and trim them, drag and corner-resize on the video with snapping, and a pop-up for layout, fit, sound, corners, shadow, start point and speed. Layers play in sync in the preview and export identically with their sound mixed in; zooms stay on the main video and text stays on top. Spec: `layers` in `docs/edit-spec.md` (still version 3; files without layers export byte for byte as before). `scripts/review.mjs` shows and validates layers and fills in boxes from a layout name; the `apply-comments` skill handles "put the phone video next to this", "picture in picture in the corner" and "remove the overlay".
+
+Layer limits: comments pin to the main video's picture, not to a layer; a layer's recording that no project uses as a clip stays in the sidebar as its own project.
 
 Known gaps: a file imported as a clip and later removed from every project stays in `recordings/`, hidden from the sidebar (deleting a project trashes only the clips it still uses). Credits files for multi-clip exports and very long projects (50 clips of real footage) haven't been tried yet.
 

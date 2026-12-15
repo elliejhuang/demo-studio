@@ -146,7 +146,7 @@ async function importVideo(req: import('node:http').IncomingMessage, original: s
 // A project is projects/<name>.json. Version 3 files list their clips (recordings by folder
 // name); version 1 and 2 files, and a recording with no file yet, edit the one recording
 // with the project's name. See docs/edit-spec.md.
-type Spec = { version?: number; clips?: { media?: unknown }[] } & Record<string, unknown>
+type Spec = { version?: number; clips?: { media?: unknown }[]; layers?: unknown } & Record<string, unknown>
 
 function readSpec(name: string): Spec | null {
   try {
@@ -171,12 +171,20 @@ function importedAsClip(m: string) {
 function mediaOf(name: string, spec = readSpec(name)): string[] {
   return isV3(spec) ? [...new Set(spec.clips.map((c) => String(c.media)))] : [name]
 }
+// The recordings a project's layers use. A layer can show any recording, including one
+// that is a project of its own, so only files imported for a project count as its own.
+function layerMediaOf(spec: Spec | null): string[] {
+  if (!isV3(spec) || !Array.isArray(spec.layers)) return []
+  return [...new Set((spec.layers as { media?: unknown }[]).filter((l) => l && typeof l.media === 'string').map((l) => String(l.media)))]
+}
+// Everything a project needs: its clips' recordings and its layers'.
+const allMediaOf = (name: string, spec = readSpec(name)) => [...new Set([...mediaOf(name, spec), ...layerMediaOf(spec)])]
 function projectFiles(): string[] {
   return fs.existsSync(PROJECTS) ? fs.readdirSync(PROJECTS).filter((f) => f.endsWith('.json') && !f.startsWith('.')).map((f) => f.slice(0, -5)) : []
 }
 // Projects other than `except` that use recording m.
 function usersOf(m: string, except: string): string[] {
-  return projectFiles().filter((n) => n !== except && mediaOf(n).includes(m))
+  return projectFiles().filter((n) => n !== except && allMediaOf(n).includes(m))
 }
 const badName = (to: string) => !to || to.startsWith('.') || /[\\/:]/.test(to) || to.length > 120
 function moveToTrash(src: string, name: string) {
@@ -301,7 +309,8 @@ function recordingsPlugin(): Plugin {
           fs.mkdirSync(RECORDINGS, { recursive: true })
           if (job && job.state === 'running' && job.name === name) return sendJson(409, { error: 'This project is exporting right now.' })
           const spec = readSpec(name)
-          const media = mediaOf(name, spec).filter((m) => !badName(m) && fs.existsSync(path.join(RECORDINGS, m)) && !usersOf(m, name).length)
+          const own = [...new Set([...mediaOf(name, spec), ...layerMediaOf(spec).filter(importedAsClip)])]
+          const media = own.filter((m) => !badName(m) && fs.existsSync(path.join(RECORDINGS, m)) && !usersOf(m, name).length)
           const vers = path.join(PROJECTS, `${name}.versions`)
           if (!fs.existsSync(file) && !media.length) return sendJson(404, { error: 'Project not found' })
           // A project's own recording (same name) becomes the folder in the Trash, as it always

@@ -92,8 +92,20 @@ A project can be a sequence of up to 50 clips (recordings, imported videos and i
 - **Text, sound effects, music and comments** belong to the project, so a label or a sound can run across a join. When you trim, cut, speed up or reorder clips, they stay on the footage they were on.
 - **Mixed shapes:** the frame takes the first clip's shape (the Style tab's shape still sets the outer frame). A clip of another shape gets a blurred copy of itself behind it; its **Fit** buttons switch to black bars or crop.
 - **Export** renders the whole sequence, with each clip's own sound in its place.
+- **Overlays** put another clip, recording or image on top: see below.
 
 The sidebar lists projects; a file brought in as a clip doesn't show up on its own. Deleting a project moves it to the Trash with the clips no other project uses. Projects saved before multi-clip support open as one-clip projects and look and export exactly as they did; the first save keeps the old file as a version.
+
+## Overlays: picture in picture and side by side
+
+A layer shows another video or image on top of the project for a while: a small picture in a corner, two videos side by side, one above the other, or full frame.
+
+- **Add one:** **Overlay** (or **O**) opens a picker at the playhead: one of the project's clips, any other recording, or **Import a file**. You can also drop a file on the video. It goes in as a picture in the bottom-right corner, running for its own length (4 s for an image), from the playhead.
+- **The Layers lane** (under the clips, once a project has a layer) shows each layer as a filmstrip block. Drag it to move it in time; drag its edges to choose when it comes on and goes (the playhead follows the edge, and the left edge also moves where it starts in its recording). Layers that overlap get their own rows. Delete removes the selected one; ⌘Z undoes anything.
+- **On the video:** with a layer selected and the playhead on it, drag it to move it and drag a corner to resize it (it keeps its shape; hold Shift to change the shape, Option to skip snapping). It snaps to the edges, the margins and the centre lines.
+- **Its pop-up** (click the layer on the lane or on the video): layout chips (each corner, side by side either way, above or below, full frame), Whole or Crop, its sound and volume, corners, shadow, where it starts in its recording, its speed, and Remove.
+- **Side by side and above/below** move the main video into its own half while the layer shows: it glides over in 0.4 s and back at the end, as a rounded card with the frame's shadow. The two halves are sized by the two pictures' shapes, so a phone video next to a wide screen recording both show whole.
+- Zooms apply to the main video only; text always sits on top of layers. A layer's sound plays in its place in the preview and the export.
 
 ## Zooms, pans and markers
 

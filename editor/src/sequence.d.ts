@@ -1,6 +1,6 @@
 // Types for sequence.js (kept in plain JavaScript so scripts/review.mjs can use it too).
 import type { EditState, Section } from './edit'
-import type { Marker, ProjectFile, ReviewComment } from './types'
+import type { Box, Layer, LayerFit, LayerLayout, Marker, ProjectFile, ReviewComment } from './types'
 import type { ProjectEdit } from './types'
 import type { ClickPoint, Zoom } from './zoom'
 import type { ClickSound, VideoSound } from './edit'
@@ -47,14 +47,29 @@ export function openClip(
 
 export function migrateProject(raw: unknown, name: string, duration?: number): ProjectFile | null
 
+export const LAYOUTS: readonly LayerLayout[]
+export const LAYER_FITS: readonly LayerFit[]
+export const MAIN_GLIDE: number
+export function layoutBoxes(
+  name: LayerLayout,
+  areaAspect: number,
+  mediaAspect: number,
+): { box: Box; mainBox: Box | null; fit: LayerFit; radius: number; shadow: number } | null
+export function normalizeLayer(raw: unknown, clips?: { id: string; media: string }[]): Layer | null
+export function layerSourceTime(l: Layer, T: number, duration: number): number
+export function layerShows(l: Layer, T: number, total: number): boolean
+export function mainBoxAt(layers: Layer[], T: number, total: number): { box: Box; f: number; layer: Layer } | null
+export function fitInBox(box: Box, areaAspect: number, aspect: number, fit: LayerFit): Box
+
 interface Doc {
   clips: { id: string; edit: Timing }[]
   edit: ProjectEdit
   comments: ReviewComment[]
   markers?: Marker[]
+  layers?: Layer[]
 }
 export function followFootage(
   from: Doc,
   to: Doc,
-  opts?: { keep?: (kind: 'overlay' | 'sound', item: { id: string }) => boolean },
-): { edit: ProjectEdit; comments: ReviewComment[]; markers?: Marker[] }
+  opts?: { keep?: (kind: 'overlay' | 'sound' | 'layer', item: { id: string }) => boolean },
+): { edit: ProjectEdit; comments: ReviewComment[]; markers?: Marker[]; layers?: Layer[] }

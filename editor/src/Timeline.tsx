@@ -6,7 +6,7 @@ import { focusAt, MIN_GLIDE, newId, panTimes, resolveZoom, zoomSpan, type PanPoi
 // What is selected: on the clip timeline a zoom, a pan inside one, a speed section or a
 // piece of footage; on the project timeline a clip, a sound effect, the music, a text block
 // or a marker.
-export type Sel = { kind: 'zoom' | 'pan' | 'speed' | 'piece' | 'sound' | 'music' | 'text' | 'clip' | 'marker'; id: string }
+export type Sel = { kind: 'zoom' | 'pan' | 'speed' | 'piece' | 'sound' | 'music' | 'text' | 'clip' | 'marker' | 'layer'; id: string }
 
 // The zoom a selection belongs to: the zoom itself, or the one holding the selected pan.
 export function zoomOfSel(zooms: Zoom[], sel: Sel | null): Zoom | undefined {
