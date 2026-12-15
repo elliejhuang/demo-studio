@@ -3553,3 +3553,474 @@ body.box-dragging * {
 .bg-row .color-swatch {
   margin-bottom: 1px;
 }
+
+/* ======================= Vlog tools ======================= */
+
+/* The picture side of a dissolve, the black of a dip or fade, and the warmth filters. */
+.zoom.ghost {
+  pointer-events: none;
+}
+.fade-black {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+.color-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Sound drawn along the bottom of a clip on the timeline. */
+.ptl-wave {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 18px;
+  border-radius: 0 0 8px 8px;
+  background: linear-gradient(to top, rgba(20, 20, 30, 0.42), rgba(20, 20, 30, 0.12));
+  pointer-events: none;
+}
+.ptl-clip .ptl-wave ~ .ptl-name,
+.ptl-clip:has(.ptl-wave) .ptl-name {
+  bottom: auto;
+  top: 4px;
+}
+.tl-block .ptl-wave {
+  height: 12px;
+  border-radius: 0 0 6px 6px;
+}
+
+/* A join between two clips (a transition) or a cut inside one. */
+.ptl-joint {
+  position: absolute;
+  top: 50%;
+  z-index: 5;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: #fff;
+  color: #55555f;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.ptl-joint svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ptl-joint.cut {
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  color: #8a8a94;
+}
+.ptl-joint.cut svg {
+  width: 8px;
+  height: 8px;
+}
+.ptl-joint.dissolve,
+.ptl-joint.dip {
+  color: #5b5bf0;
+}
+.ptl-joint:hover {
+  background: #f0f0f2;
+}
+.ptl-joint.on {
+  background: #5b5bf0;
+  color: #fff;
+}
+.ptl-joint:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 1px;
+}
+
+/* Room after the last clip, which says files can be dropped there. */
+.ptl-drop-slot {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  box-sizing: border-box;
+  display: block;
+  padding: 0 8px;
+  line-height: 35px;
+  text-align: center;
+  text-overflow: ellipsis;
+  border: 1.5px dashed #c6c6ce;
+  border-radius: 8px;
+  color: #8a8a94;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ptl-drop-slot.on {
+  border-color: #5b5bf0;
+  color: #5b5bf0;
+  background: rgba(91, 91, 240, 0.06);
+}
+.ov-drop {
+  position: absolute;
+  z-index: 6;
+  padding: 2px 8px;
+  margin-left: 4px;
+  border-radius: 6px;
+  background: #5b5bf0;
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ov-drop::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: -3px;
+  width: 2px;
+  height: 22px;
+  border-radius: 1px;
+  background: #5b5bf0;
+}
+
+/* A short message after an action, e.g. Remove pauses. */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  z-index: 200;
+  transform: translateX(-50%);
+  padding: 9px 16px 10px;
+  border-radius: 10px;
+  background: #fff;
+  color: #1a1a1f;
+  font-size: 13px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
+  animation: toast-in 0.18s ease-out;
+  pointer-events: none;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}
+
+/* The Text button's menu of ready-made titles. */
+.tl-toolbar .text-btn.on {
+  background: #dcdce0;
+}
+.text-menu {
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
+}
+.text-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: #1a1a1f;
+  text-align: left;
+  cursor: pointer;
+}
+.text-menu button:hover,
+.text-menu button:focus-visible {
+  outline: none;
+  background: #f0f0f2;
+}
+.text-menu kbd {
+  margin-left: auto;
+}
+.tpl-text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.tpl-text .small {
+  margin: 0;
+}
+.tpl-text strong {
+  font-weight: 550;
+}
+/* A tiny frame showing where each title sits. */
+.tpl-icon {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 24px;
+  border-radius: 4px;
+  background: #e8e8ea;
+}
+.tpl-icon span {
+  position: absolute;
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: #55555f;
+}
+.tpl-plain span {
+  left: 13px;
+  top: 10px;
+  width: 14px;
+}
+.tpl-title span {
+  left: 7px;
+  top: 9px;
+  width: 26px;
+  height: 5px;
+}
+.tpl-lower-third span:first-child {
+  left: 4px;
+  bottom: 7px;
+  width: 16px;
+}
+.tpl-lower-third span:nth-child(2) {
+  left: 4px;
+  bottom: 3px;
+  width: 11px;
+  height: 2px;
+  opacity: 0.6;
+}
+.tpl-note span {
+  right: 4px;
+  top: 4px;
+  width: 10px;
+  height: 2px;
+}
+/* The smaller second line of a name and place label. */
+.ov .ov-sub {
+  display: block;
+  font-size: 0.68em;
+  font-weight: 450;
+  opacity: 0.82;
+}
+
+/* The quiet save label in place of a Save button. */
+.controls .save-label,
+.save-label {
+  display: inline-flex;
+  width: auto;
+  align-items: center;
+  height: var(--ctl-h);
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: #8a8a94;
+  white-space: nowrap;
+}
+.save-label.dirty,
+.save-label.saving {
+  color: #6a6a74;
+}
+.save-label.bad {
+  color: #c0292d;
+  cursor: pointer;
+}
+.save-label.bad:hover {
+  text-decoration: underline;
+}
+
+/* Loudness switch beside Export. */
+.loud-check {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* The review status: a quiet label, with a small menu to mark Approved. */
+.status-quiet {
+  position: relative;
+  display: inline-flex;
+}
+.versions .status-btn {
+  display: inline-flex;
+  width: auto;
+  align-items: center;
+  gap: 6px;
+  height: var(--ctl-h);
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--ctl-r);
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: #6a6a74;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.versions .status-btn:hover,
+.versions .status-btn[aria-expanded='true'] {
+  background: #f0f0f2;
+}
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #b4b4bc;
+}
+.status-btn.in_review .status-dot {
+  background: #e0a100;
+}
+.status-btn.changes_requested .status-dot {
+  background: #d92d3a;
+}
+.status-btn.approved {
+  color: #17703a;
+}
+.status-btn.approved .status-dot {
+  background: #22a052;
+}
+.status-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 120;
+  display: grid;
+  gap: 8px;
+  width: 220px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
+}
+.status-pop .btn {
+  width: 100%;
+}
+.status-pop p {
+  margin: 0;
+}
+.status-pop .link-btn {
+  justify-self: start;
+  width: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: #6a6a74;
+  cursor: pointer;
+}
+.status-pop .link-btn:hover {
+  color: #1a1a1f;
+  text-decoration: underline;
+}
+
+/* Style tab: looks and fades. */
+.look-chips {
+  flex-wrap: wrap;
+}
+.look-chips button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.look-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #f0b27a, #6f9fd8);
+}
+.look-warm {
+  background: linear-gradient(135deg, #f7b267, #c9774a);
+}
+.look-film {
+  background: linear-gradient(135deg, #d9c7a7, #8f9a8c);
+}
+.look-clean {
+  background: linear-gradient(135deg, #ffd166, #3a86ff);
+}
+.look-cool {
+  background: linear-gradient(135deg, #a7c7e7, #4a6fa5);
+}
+.look-bw {
+  background: linear-gradient(135deg, #e4e4e4, #3a3a3a);
+}
+.fade-row {
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 10px 0 6px;
+}
+
+/* Clip pop-up: sound and colour. */
+.pop-sound {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 10px 0 0;
+}
+.pop-sound .check {
+  font-size: 12px;
+}
+[data-disabled='true'] {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.pop-sound-none {
+  margin: 10px 0 0;
+}
+.pop-color {
+  margin: 8px 0 0;
+}
+.color-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: #1a1a1f;
+  cursor: pointer;
+}
+.color-toggle .caret {
+  width: 12px;
+  height: 12px;
+  transition: transform 0.15s ease;
+}
+.color-toggle.open .caret {
+  transform: rotate(90deg);
+}
+.pop-quad {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 10px;
+  margin: 8px 0 6px;
+}
+.join-pop .pop-fields {
+  margin-top: 10px;
+}

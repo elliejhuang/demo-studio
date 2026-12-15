@@ -140,7 +140,10 @@ export function TextPopover(props: { overlay: TextOverlay; style: React.CSSPrope
         <Slider label="Fade in" value={o.fadeIn} min={0} max={3} step={0.1} unit="s" onChange={(fadeIn) => onChange({ fadeIn })} />
         <Slider label="Fade out" value={o.fadeOut} min={0} max={3} step={0.1} unit="s" onChange={(fadeOut) => onChange({ fadeOut })} />
       </div>
-      <p className="muted small pop-hint">Drag the text on the video to move it, or double-click it to type there. Drag the block's edges to choose when it shows.</p>
+      <p className="muted small pop-hint">
+        {o.template === 'lower-third' ? 'The lines after the first show smaller, for a place or a role. ' : ''}
+        Drag the text on the video to move it, or double-click it to type there. Drag the block's edges to choose when it shows.
+      </p>
     </div>
   )
 }
@@ -190,22 +193,20 @@ export function LayerPopover(props: {
         <button className={l.fit === 'crop' ? 'on' : ''} title="Fill the box, cutting off what doesn't fit" onClick={() => onChange({ fit: 'crop' })}>
           Crop
         </button>
-        {info?.hasSound ? (
-          <span className="chip-gap layer-sound">
-            <Toggle on={l.sound.on} onChange={(on) => onChange({ sound: { ...l.sound, on } })} label={l.sound.on ? 'Sound on' : 'Sound off'} />
-          </span>
-        ) : (
-          <span className="muted small chip-gap">{info?.image ? 'A still image' : 'No sound'}</span>
-        )}
+        {!info?.hasSound && <span className="muted small chip-gap">{info?.image ? 'A still image, no sound' : 'No sound'}</span>}
       </div>
+      {info?.hasSound && (
+        <div className="pop-sound">
+          <Toggle on={l.sound.on} onChange={(on) => onChange({ sound: { ...l.sound, on } })} label={l.sound.on ? 'Sound on' : 'Muted'} />
+          <div data-disabled={!l.sound.on}>
+            <Slider label="Volume" value={Math.round(l.sound.volume * 100)} min={0} max={100} step={10} unit="%" onChange={(v) => onChange({ sound: { ...l.sound, volume: Math.round(v) / 100 } })} />
+          </div>
+        </div>
+      )}
       <div className="pop-trio">
         <Slider label="Corners" value={l.radius} min={0} max={10} step={0.5} unit="" onChange={(radius) => onChange({ radius })} />
         <Slider label="Shadow" value={l.shadow} min={0} max={1} step={0.1} unit="" onChange={(shadow) => onChange({ shadow })} />
-        {info?.hasSound ? (
-          <Slider label="Volume" value={l.sound.volume} min={0} max={1} step={0.1} unit="" onChange={(volume) => onChange({ sound: { ...l.sound, volume } })} />
-        ) : (
-          <Slider label="Opacity" value={l.opacity} min={0} max={1} step={0.1} unit="" onChange={(opacity) => onChange({ opacity })} />
-        )}
+        <Slider label="Opacity" value={l.opacity} min={0} max={1} step={0.1} unit="" onChange={(opacity) => onChange({ opacity })} />
         {!info?.image && (
           <Slider
             label="Starts at"

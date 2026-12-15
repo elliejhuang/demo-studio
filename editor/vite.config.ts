@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -218,6 +219,118 @@ const readJsonBody = (req: import('node:http').IncomingMessage) =>
     })
   })
 
+// ---- Sound analysis ------------------------------------------------------------------
+// A recording's sound as a waveform (peaks, 100 a second) and its pauses (ffmpeg's
+// silencedetect), for the timeline and "Remove pauses". Worked out once per file and kept
+// in the system's temp folder, keyed by the file's size and time, so nothing is written to recordings/.
+const PEAKS_PER_SECOND = 100
+const ANALYSIS_DIR = path.join(os.tmpdir(), 'demo-studio-analysis')
+const analysis = new Map<string, Promise<unknown>>()
+
+// The recording's video file, if it's a real recording with sound.
+function soundFileOf(name: string): string | null {
+  if (!name || name.includes('/') || name.includes('\\') || name.startsWith('.')) return null
+  const dir = path.join(RECORDINGS, name)
+  try {
+    const ev = JSON.parse(fs.readFileSync(path.join(dir, 'events.json'), 'utf8')) as { video: { file: string; hasAudio?: boolean } }
+    const f = path.join(dir, ev.video.file)
+    if (!ev.video.hasAudio || !dir.startsWith(RECORDINGS + path.sep) || !f.startsWith(dir + path.sep) || !fs.existsSync(f)) return null
+    return f
+  } catch {
+    return null
+  }
+}
+
+function cached<T>(file: string, what: string, make: () => Promise<T>): Promise<T> {
+  const st = fs.statSync(file)
+  const key = `${file}|${st.size}|${st.mtimeMs}|${what}`
+  let p = analysis.get(key) as Promise<T> | undefined
+  if (p) return p
+  const disk = path.join(ANALYSIS_DIR, `${createHash('sha1').update(key).digest('hex')}.json`)
+  p = (async () => {
+    try {
+      return JSON.parse(fs.readFileSync(disk, 'utf8')) as T
+    } catch {
+      const v = await make()
+      try {
+        fs.mkdirSync(ANALYSIS_DIR, { recursive: true })
+        fs.writeFileSync(disk, JSON.stringify(v))
+      } catch {
+        /* the cache is only a speed-up */
+      }
+      return v
+    }
+  })()
+  p.catch(() => analysis.delete(key))
+  analysis.set(key, p)
+  return p
+}
+
+// Peaks of the sound, 0 to 1, PEAKS_PER_SECOND a second (mono, the loudest sample in each).
+function peaksOf(file: string) {
+  return cached(file, 'peaks', () =>
+    new Promise<{ rate: number; peaks: number[] }>((resolve, reject) => {
+      const RATE = 8000
+      const per = RATE / PEAKS_PER_SECOND
+      const p = spawn('ffmpeg', ['-v', 'error', '-i', file, '-vn', '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-'], { stdio: ['ignore', 'pipe', 'pipe'] })
+      const peaks: number[] = []
+      let cur = 0
+      let n = 0
+      let carry: Buffer | null = null
+      p.stdout.on('data', (d: Buffer) => {
+        const b = carry ? Buffer.concat([carry, d]) : d
+        const whole = b.length - (b.length % 2)
+        for (let i = 0; i < whole; i += 2) {
+          const v = Math.abs(b.readInt16LE(i))
+          if (v > cur) cur = v
+          if (++n >= per) {
+            peaks.push(Math.round((cur / 32768) * 1000) / 1000)
+            cur = 0
+            n = 0
+          }
+        }
+        carry = whole < b.length ? b.subarray(whole) : null
+      })
+      p.on('error', reject)
+      p.on('close', (c) => {
+        if (c !== 0) return reject(new Error('Reading the sound failed'))
+        if (n > 0) peaks.push(Math.round((cur / 32768) * 1000) / 1000)
+        resolve({ rate: PEAKS_PER_SECOND, peaks })
+      })
+    }),
+  )
+}
+
+// The pauses in the sound: stretches quieter than `noise` dB for at least `min` seconds.
+function silencesOf(file: string, noise: number, min: number) {
+  return cached(file, `silence ${noise} ${min}`, async () => {
+    const out = await new Promise<string>((resolve, reject) => {
+      const p = spawn('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-vn', '-af', `silencedetect=noise=${noise}dB:d=${min}`, '-f', 'null', '-'], { stdio: ['ignore', 'ignore', 'pipe'] })
+      let err = ''
+      p.stderr.on('data', (d) => (err += d))
+      p.on('error', reject)
+      p.on('close', (c) => (c === 0 ? resolve(err) : reject(new Error('Finding the pauses failed'))))
+    })
+    const list: { start: number; end: number }[] = []
+    let start: number | null = null
+    for (const line of out.split('\n')) {
+      const a = line.match(/silence_start: (-?[0-9.]+)/)
+      if (a) start = Math.max(0, Number(a[1]))
+      const b = line.match(/silence_end: (-?[0-9.]+)/)
+      if (b && start !== null) {
+        list.push({ start, end: Number(b[1]) })
+        start = null
+      }
+    }
+    // A pause running to the end of the file has no silence_end.
+    if (start !== null) {
+      const dur = Number((await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]).catch(() => '')).trim())
+      if (dur > start) list.push({ start, end: dur })
+    }
+    return list
+  })
+}
+
 function recordingsPlugin(): Plugin {
   return {
     name: 'demo-studio-recordings',
@@ -236,6 +349,24 @@ function recordingsPlugin(): Plugin {
               res.setHeader('Content-Type', 'application/json')
               res.end(JSON.stringify({ error: e.message }))
             },
+          )
+          return
+        }
+        // A recording's waveform and pauses (see "Sound analysis" above).
+        const an = url.pathname.match(/^\/api\/recordings\/([^/]+)\/(peaks|silences)$/)
+        if (an && req.method === 'GET') {
+          const reply = (code: number, body: unknown) => {
+            res.statusCode = code
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify(body))
+          }
+          const file = soundFileOf(decodeURIComponent(an[1]))
+          if (!file) return reply(200, an[2] === 'peaks' ? { rate: PEAKS_PER_SECOND, peaks: [] } : [])
+          const noise = Math.min(-10, Math.max(-90, Number(url.searchParams.get('noise')) || -35))
+          const min = Math.min(10, Math.max(0.1, Number(url.searchParams.get('min')) || 0.5))
+          ;(an[2] === 'peaks' ? peaksOf(file) : silencesOf(file, noise, min)).then(
+            (v) => reply(200, v),
+            (e: Error) => reply(500, { error: e.message }),
           )
           return
         }
@@ -837,9 +968,13 @@ function uniqueOutput(name: string) {
 interface AudioPlan {
   total: number
   tracks: { sound: string; at: number; volume: number; offset?: number; loop?: boolean; fadeIn?: number; fadeOut?: number }[]
-  // Each clip's own sound: the kept stretches of its recording, starting `at` seconds in.
-  sources?: { media: string; at: number; volume: number; runs: { a: number; b: number; rate: number }[] }[]
+  // Each clip's own sound: the kept stretches of its recording, starting `at` seconds in,
+  // with fades at transitions and, for "Clean up voice", noise reduction.
+  sources?: (MixSource & { media: string })[]
+  fades?: { in?: number; out?: number } // fades of the whole mix (from and to black)
+  loudness?: boolean // normalise to -14 LUFS
 }
+type MixSource = { at: number; volume: number; runs: { a: number; b: number; rate: number }[]; fadeIn?: number; fadeOut?: number; clean?: boolean }
 
 // ffmpeg's atempo takes 0.5 to 100 per step, so slower speeds are chained.
 function tempo(rate: number) {
@@ -855,7 +990,7 @@ function tempo(rate: number) {
 
 // Mixes the plan's music and sounds under the rendered video, without re-encoding the video.
 // `sources` are the clips' own sounds, with the file each one comes from.
-function mixAudio(video: string, out: string, plan: AudioPlan, total: number, sources: { file: string; at: number; volume: number; runs: { a: number; b: number; rate: number }[] }[]) {
+function mixAudio(video: string, out: string, plan: AudioPlan, total: number, sources: (MixSource & { file: string })[]) {
   const inputs: string[] = ['-i', video]
   const chains: string[] = []
   const labels: string[] = []
@@ -868,7 +1003,13 @@ function mixAudio(video: string, out: string, plan: AudioPlan, total: number, so
     inputs.push('-i', src.file)
     const parts = runs.map((r, i) => `[s${n}_${i}]${['atrim=start=' + r.a.toFixed(3) + ':end=' + r.b.toFixed(3), 'asetpts=PTS-STARTPTS', ...tempo(r.rate)].join(',')}[r${n}_${i}]`)
     const split = runs.length > 1 ? `[${n}:a]asplit=${runs.length}${runs.map((_, i) => `[s${n}_${i}]`).join('')}` : `[${n}:a]anull[s${n}_0]`
-    const tail = [`volume=${src.volume.toFixed(3)}`]
+    const tail: string[] = []
+    // Clean up voice: rumble below 80 Hz off, then FFT noise reduction (tracking the noise floor).
+    if (src.clean) tail.push('highpass=f=80', 'afftdn=nr=18:nf=-50')
+    tail.push(`volume=${src.volume.toFixed(3)}`)
+    const len = runs.reduce((n, r) => n + (r.b - r.a) / r.rate, 0)
+    if (src.fadeIn) tail.push(`afade=t=in:st=0:d=${src.fadeIn.toFixed(3)}`)
+    if (src.fadeOut) tail.push(`afade=t=out:st=${Math.max(0, len - src.fadeOut).toFixed(3)}:d=${src.fadeOut.toFixed(3)}`)
     if (src.at > 0) tail.push(`adelay=${Math.round(src.at * 1000)}:all=1`)
     chains.push(split, ...parts, `${runs.map((_, i) => `[r${n}_${i}]`).join('')}concat=n=${runs.length}:v=0:a=1,aresample=48000,aformat=channel_layouts=stereo,${tail.join(',')}[a${n}]`)
     labels.push(`[a${n}]`)
@@ -893,15 +1034,72 @@ function mixAudio(video: string, out: string, plan: AudioPlan, total: number, so
     fs.copyFileSync(video, out)
     return Promise.resolve()
   }
-  const mixf = `${labels.join('')}amix=inputs=${labels.length}:normalize=0:dropout_transition=0,alimiter=limit=0.95,apad=whole_dur=${total.toFixed(3)},atrim=end=${total.toFixed(3)}[mix]`
-  const args = ['-y', '-loglevel', 'error', ...inputs, '-filter_complex', [...chains, mixf].join(';'),
-    '-map', '0:v', '-map', '[mix]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', total.toFixed(3), '-movflags', '+faststart', out]
+  // Fades from and to black take the whole mix with them.
+  const master: string[] = []
+  const fin = plan.fades?.in ?? 0
+  const fout = plan.fades?.out ?? 0
+  if (fin > 0) master.push(`afade=t=in:st=0:d=${fin.toFixed(3)}`)
+  if (fout > 0) master.push(`afade=t=out:st=${Math.max(0, total - fout).toFixed(3)}:d=${fout.toFixed(3)}`)
+  const mixf = `${labels.join('')}amix=inputs=${labels.length}:normalize=0:dropout_transition=0,alimiter=limit=0.95,apad=whole_dur=${total.toFixed(3)},atrim=end=${total.toFixed(3)}${master.length ? ',' + master.join(',') : ''}[mix]`
+  const graph = [...chains, mixf].join(';')
+  if (!plan.loudness) {
+    const args = ['-y', '-loglevel', 'error', ...inputs, '-filter_complex', graph,
+      '-map', '0:v', '-map', '[mix]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', total.toFixed(3), '-movflags', '+faststart', out]
+    return ffmpegRun(args, 'Adding the audio failed')
+  }
+  // Loudness to YouTube's level (-14 LUFS). The mix goes to a WAV and is measured, turned up
+  // or down by the difference with a limiter keeping peaks under -1 dB, then measured again and
+  // nudged by what the limiter took off, as it goes into the MP4. (loudnorm alone falls back to
+  // its dynamic mode, about 1.5 dB short, whenever the gain would push peaks past -1 dB.)
+  return (async () => {
+    const wav = `${out}.mix.wav`
+    const wav2 = `${out}.level.wav`
+    const LIMIT = 'alimiter=limit=0.891:level=false:attack=5:release=50'
+    try {
+      await ffmpegRun(['-y', '-loglevel', 'error', ...inputs, '-filter_complex', graph, '-map', '[mix]', '-c:a', 'pcm_s16le', '-t', total.toFixed(3), wav], 'Adding the audio failed')
+      const i1 = await loudnessOf(wav)
+      let af = 'anull'
+      // A (nearly) silent mix is left as it is: there's nothing to turn up.
+      if (i1 !== null && i1 > -70) {
+        const g1 = Math.min(30, -14 - i1)
+        await ffmpegRun(['-y', '-loglevel', 'error', '-i', wav, '-af', `volume=${g1.toFixed(2)}dB,${LIMIT}`, '-c:a', 'pcm_f32le', wav2], 'Evening out the loudness failed')
+        const i2 = await loudnessOf(wav2)
+        const g2 = i2 === null ? 0 : Math.max(-3, Math.min(3, -14 - i2))
+        af = `volume=${(g1 + g2).toFixed(2)}dB,${LIMIT},aresample=48000`
+      }
+      await ffmpegRun(['-y', '-loglevel', 'error', '-i', video, '-i', wav, '-map', '0:v', '-map', '1:a', '-af', af,
+        '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', total.toFixed(3), '-movflags', '+faststart', out], 'Evening out the loudness failed')
+    } finally {
+      fs.rmSync(wav, { force: true })
+      fs.rmSync(wav2, { force: true })
+    }
+  })()
+}
+
+// Integrated loudness of a sound file in LUFS (EBU R128, ffmpeg's ebur128 meter, the one the
+// export is checked with), or null if it can't be measured. loudnorm's own first-pass figure
+// reads about a dB low on short clips, so it isn't used for this.
+function loudnessOf(file: string) {
+  return new Promise<number | null>((resolve) => {
+    const p = spawn('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-af', 'ebur128=framelog=quiet', '-f', 'null', '-'], { stdio: ['ignore', 'ignore', 'pipe'] })
+    let err = ''
+    p.stderr.on('data', (d) => (err += d))
+    p.on('close', () => {
+      const m = err.slice(err.lastIndexOf('Summary:')).match(/I:\s*(-?[\d.]+|-inf)\s*LUFS/)
+      const v = m ? Number(m[1]) : NaN
+      resolve(Number.isFinite(v) ? v : null)
+    })
+    p.on('error', () => resolve(null))
+  })
+}
+
+function ffmpegRun(args: string[], what: string) {
   return new Promise<void>((resolve, reject) => {
     const p = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] })
     let err = ''
     p.stderr.on('data', (d) => (err += d))
     p.on('error', reject)
-    p.on('close', (c) => (c === 0 ? resolve() : reject(new Error(`Adding the audio failed: ${err.trim().split('\n').pop()}`))))
+    p.on('close', (c) => (c === 0 ? resolve() : reject(new Error(`${what}: ${err.trim().split('\n').pop()}`))))
   })
 }
 
@@ -963,7 +1161,8 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
         const dir = path.join(RECORDINGS, s.media)
         const ev = JSON.parse(fs.readFileSync(path.join(dir, 'events.json'), 'utf8')) as { video: { file: string } }
         const f = path.join(dir, ev.video.file)
-        if (dir.startsWith(RECORDINGS + path.sep) && f.startsWith(dir + path.sep) && fs.existsSync(f)) sources.push({ file: f, at: s.at, volume: s.volume, runs: s.runs })
+        if (dir.startsWith(RECORDINGS + path.sep) && f.startsWith(dir + path.sep) && fs.existsSync(f))
+          sources.push({ file: f, at: s.at, volume: s.volume, runs: s.runs, fadeIn: s.fadeIn, fadeOut: s.fadeOut, clean: s.clean })
       } catch {
         /* a clip whose recording can't be read plays silent */
       }

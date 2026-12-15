@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { STATUS_LABEL, type ReviewStatus, type VersionInfo } from './types'
 
-const STATUSES = Object.keys(STATUS_LABEL) as ReviewStatus[]
 
 function ago(iso: string) {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)
@@ -33,6 +32,25 @@ export function Versions({
   const [confirmN, setConfirmN] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const root = useRef<HTMLSpanElement>(null)
+  const [statusOpen, setStatusOpen] = useState(false)
+  const statusRoot = useRef<HTMLSpanElement>(null)
+  const pick = (s: ReviewStatus) => {
+    onStatus(s)
+    setStatusOpen(false)
+  }
+  useEffect(() => {
+    if (!statusOpen) return
+    const away = (e: PointerEvent) => {
+      if (!statusRoot.current?.contains(e.target as Node)) setStatusOpen(false)
+    }
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setStatusOpen(false)
+    window.addEventListener('pointerdown', away)
+    window.addEventListener('keydown', esc)
+    return () => {
+      window.removeEventListener('pointerdown', away)
+      window.removeEventListener('keydown', esc)
+    }
+  }, [statusOpen])
   const base = `/api/projects/${encodeURIComponent(name)}/versions`
 
   const load = () =>
@@ -106,13 +124,33 @@ export function Versions({
 
   return (
     <span className="versions" ref={root}>
-      <select className={`status-pick ${status}`} value={status} onChange={(e) => onStatus(e.target.value as ReviewStatus)} aria-label="Review status" title="Review status">
-        {STATUSES.map((s) => (
-          <option key={s} value={s}>
-            {STATUS_LABEL[s]}
-          </option>
-        ))}
-      </select>
+      {/* The review status, quietly. Leaving a comment sets Changes requested by itself and the
+          agent sets In review; this is where you mark a video Approved. */}
+      <span className="status-quiet" ref={statusRoot}>
+        <button className={`status-btn ${status}`} onClick={() => setStatusOpen((o) => !o)} aria-haspopup="menu" aria-expanded={statusOpen} title="Review status">
+          <span className="status-dot" aria-hidden />
+          {STATUS_LABEL[status]}
+        </button>
+        {statusOpen && (
+          <div className="status-pop" role="menu" aria-label="Review status">
+            {status !== 'approved' ? (
+              <button role="menuitem" className="btn primary" onClick={() => pick('approved')}>
+                Mark approved
+              </button>
+            ) : (
+              <button role="menuitem" className="btn" onClick={() => pick('in_review')}>
+                Not approved yet
+              </button>
+            )}
+            <p className="muted small">A new comment sets Changes requested by itself, and the review agent sets In review when it's done.</p>
+            {status !== 'draft' && (
+              <button role="menuitem" className="link-btn" onClick={() => pick('draft')}>
+                Back to draft
+              </button>
+            )}
+          </div>
+        )}
+      </span>
       <button className="btn" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         Versions
       </button>

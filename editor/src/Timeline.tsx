@@ -5,9 +5,10 @@ import { MIN_GLIDE, resolveZoom, type PanPoint, type Zoom, type ZoomSettings } f
 
 // What is selected on the timeline: a clip's tile (id: clip id # piece), a zoom, a pan inside
 // one or a speed section (these three say which clip they belong to), a click (id: clip id |
-// milliseconds), a sound effect, the music, a text block, a marker or a layer.
+// milliseconds), a sound effect, the music, a text block, a marker, a layer, or a join between
+// two tiles (id: the key of the tile after it).
 export type Sel = {
-  kind: 'zoom' | 'pan' | 'speed' | 'click' | 'sound' | 'music' | 'text' | 'clip' | 'marker' | 'layer'
+  kind: 'zoom' | 'pan' | 'speed' | 'click' | 'sound' | 'music' | 'text' | 'clip' | 'marker' | 'layer' | 'join'
   id: string
   clip?: string
 }

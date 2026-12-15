@@ -79,7 +79,14 @@ export function TextLayer(props: {
             title={props.interactive ? 'Drag to move. Double-click to change the text.' : undefined}
             onPointerDown={props.interactive ? press(o) : undefined}
           >
-            {o.text}
+            {o.template === 'lower-third' && o.text.includes('\n') ? (
+              <>
+                {o.text.slice(0, o.text.indexOf('\n'))}
+                <span className="ov-sub">{o.text.slice(o.text.indexOf('\n') + 1)}</span>
+              </>
+            ) : (
+              o.text
+            )}
           </div>
         ),
       )}

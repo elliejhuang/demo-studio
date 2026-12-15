@@ -18,7 +18,46 @@ export interface TextOverlay {
   align: TextAlign
   fadeIn: number // seconds of finished video
   fadeOut: number
+  // The ready-made title it was made from (left out: plain text). 'lower-third' shows the lines
+  // after the first one smaller, as the place or role under a name.
+  template?: TextTemplate
 }
+
+export type TextTemplate = 'title' | 'lower-third' | 'note'
+export const TEXT_TEMPLATE_IDS: TextTemplate[] = ['title', 'lower-third', 'note']
+
+// The Text button's menu: plain text, then the ready-made titles. Each is an ordinary text
+// overlay with its style filled in, so everything about it can still be changed.
+export const TEXT_TEMPLATES: { id: TextTemplate | 'plain'; title: string; note: string; seconds: number; make: Omit<TextOverlay, 'id' | 'start' | 'end'> }[] = [
+  {
+    id: 'plain',
+    title: 'Text',
+    note: 'A label in the middle',
+    seconds: 2,
+    make: { text: 'Your text', x: 0.5, y: 0.5, size: 3, weight: 'bold', preset: 'dark', align: 'center', fadeIn: 0.3, fadeOut: 0.3 },
+  },
+  {
+    id: 'title',
+    title: 'Big title',
+    note: 'Large and centred, for the opening',
+    seconds: 3,
+    make: { text: 'Your title', x: 0.5, y: 0.5, size: 7, weight: 'bold', preset: 'plain', align: 'center', fadeIn: 0.5, fadeOut: 0.5, template: 'title' },
+  },
+  {
+    id: 'lower-third',
+    title: 'Name and place',
+    note: 'A label low on the left, with a smaller second line',
+    seconds: 4,
+    make: { text: 'Your name\nWhere or who', x: 0.05, y: 0.84, size: 3.2, weight: 'bold', preset: 'dark', align: 'left', fadeIn: 0.4, fadeOut: 0.4, template: 'lower-third' },
+  },
+  {
+    id: 'note',
+    title: 'Small note',
+    note: 'A quiet aside in the top corner',
+    seconds: 3,
+    make: { text: 'A small note', x: 0.95, y: 0.1, size: 2.2, weight: 'regular', preset: 'light', align: 'right', fadeIn: 0.3, fadeOut: 0.3, template: 'note' },
+  },
+]
 
 export type TextPreset = 'plain' | 'dark' | 'light'
 export type TextWeight = 'regular' | 'bold'
@@ -56,6 +95,7 @@ export function normalizeOverlay(o: Partial<TextOverlay> & { id: string; start: 
     align: pick(o.align, ['left', 'center', 'right'] as const, TEXT_DEFAULTS.align),
     fadeIn: Math.max(0, num(o.fadeIn, TEXT_DEFAULTS.fadeIn)),
     fadeOut: Math.max(0, num(o.fadeOut, TEXT_DEFAULTS.fadeOut)),
+    ...(TEXT_TEMPLATE_IDS.includes(o.template as TextTemplate) ? { template: o.template } : {}),
   }
 }
 

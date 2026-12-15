@@ -20,6 +20,7 @@ import type { Cover } from './Chrome'
 import type { LookSettings } from './look'
 import type { TextOverlay } from './overlay'
 import type { ZoomSettings } from './zoom'
+import type { ClipColor, Fades, Transition } from './vlog'
 import { migrateProject as migrate } from './sequence.js'
 
 // Where a video is in review. The Phase 3 agent loop moves it between these.
@@ -48,6 +49,12 @@ export interface Clip {
   // Where the main video sits while this clip plays (fractions of the recording area).
   // Left out: the whole area.
   box?: Box
+  // Noise reduction and a gentle high-pass on this clip's own sound, in the export.
+  cleanVoice?: boolean
+  // Brightness, contrast, saturation and warmth, -100 to 100 (left out: as recorded).
+  color?: ClipColor
+  // How this clip comes in after the one before it (left out: a plain cut).
+  transition?: Transition
 }
 
 // What spans the whole project, in project time (seconds into the finished video).
@@ -111,6 +118,10 @@ export interface ProjectFile {
   // Markers dropped with M: places in the video (project time) to come back to.
   markers?: Marker[]
   layers?: Layer[]
+  // Fades from black at the start and to black at the end, in seconds (left out: none).
+  fades?: Fades
+  // Loudness normalisation of the export's sound to YouTube's level (-14 LUFS). Left out: on.
+  loudness?: boolean
 }
 
 export interface Marker {

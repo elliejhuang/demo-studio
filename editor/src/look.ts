@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import { frameGeometry } from './sequence.js'
+import type { ColorLook } from './vlog'
 
 // The recording area inside the output frame: `x`, `w` are fractions of the frame's width,
 // `y`, `h` of its height; `aspect` is the frame's width / height.
@@ -31,6 +32,8 @@ export interface LookSettings {
   padding: number
   radius: number
   shadow: number
+  // A colour look over the whole video (left out: none).
+  grade?: ColorLook
 }
 
 export const DEFAULT_LOOK: LookSettings = {

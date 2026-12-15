@@ -9,6 +9,7 @@ import type { Cover } from './Chrome'
 import { normalizeTrim, subtractRange, trimEdge, type EditState } from './edit'
 import { keptPieces, keptRuns, type Layout } from './sequence.js'
 import type { Box, ClipFit } from './types'
+import type { ClipColor, Transition } from './vlog'
 import { newId, zoomSpan, type ZoomSettings } from './zoom'
 
 // One clip as the editor holds it: every field filled in.
@@ -20,6 +21,9 @@ export interface ClipState {
   useTest: boolean
   cover: Cover
   box?: Box // where the main video sits while this clip plays (left out: the whole area)
+  cleanVoice?: boolean // noise reduction on its sound in the export
+  color?: ClipColor
+  transition?: Transition // how it comes in after the clip before it
 }
 
 export interface Tile {
@@ -87,7 +91,10 @@ function restrict(c: ClipState, a: number, b: number, gaps: { start: number; end
           return intersects(s.start, s.end, a, b)
         }),
   }
-  return { ...c, id, edit: normalizeTrim(edit) }
+  const out: ClipState = { ...c, id, edit: normalizeTrim(edit) }
+  // A new clip made from part of this one starts with a plain cut (a split changes nothing).
+  if (id !== c.id) delete out.transition
+  return out
 }
 
 // Splits clip i at recording time r into two clips that play one after the other, exactly as
