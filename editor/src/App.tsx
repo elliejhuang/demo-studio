@@ -69,6 +69,9 @@ function Studio() {
   const [draft, setDraft] = useState('')
   const [renameError, setRenameError] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<string | null>(null)
+  // The right-click menu on a project in the sidebar.
+  const [menu, setMenu] = useState<{ name: string; x: number; y: number } | null>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
   const [titleEditing, setTitleEditing] = useState(false)
   const [titleDraft, setTitleDraft] = useState('')
   const [importing, setImporting] = useState<string | null>(null)
@@ -120,6 +123,34 @@ function Studio() {
       setSelected(open)
     }
   }
+
+  // The menu closes on Escape, a click anywhere else, scrolling or leaving the window.
+  useEffect(() => {
+    if (!menu) return
+    menuRef.current?.querySelector('button')?.focus()
+    const close = () => setMenu(null)
+    const down = (e: PointerEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) close()
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        close()
+      }
+    }
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('keydown', key)
+    window.addEventListener('blur', close)
+    window.addEventListener('resize', close)
+    document.addEventListener('scroll', close, true)
+    return () => {
+      window.removeEventListener('pointerdown', down, true)
+      window.removeEventListener('keydown', key)
+      window.removeEventListener('blur', close)
+      window.removeEventListener('resize', close)
+      document.removeEventListener('scroll', close, true)
+    }
+  }, [menu])
 
   useEffect(() => {
     refresh()
@@ -209,15 +240,15 @@ function Studio() {
         }}
       >
         <h1>Demo Studio</h1>
-        <h2>Projects</h2>
         <button
           className="import-btn"
           disabled={!!importing}
           onClick={() => fileInput.current?.click()}
           title="Bring in videos, or images as 10-second stills you can zoom and trim. Pick several (up to 50) to make one project with a clip for each. You can also drop files here."
         >
-          {importing ? `Importing ${importing}…` : '+ Import video or image'}
+          {importing ? `Importing ${importing}…` : 'Import media'}
         </button>
+        <h2>Projects</h2>
         <input
           ref={fileInput}
           type="file"
@@ -265,17 +296,23 @@ function Studio() {
                   <>
                     <button
                       className="pick"
+                      title="Double-click to rename. Right-click for more."
+                      aria-haspopup="menu"
                       onClick={() => setSelected(n)}
                       onDoubleClick={() => {
                         setDraft(n)
                         setRenaming(n)
                       }}
+                      onContextMenu={(e) => {
+                        e.preventDefault()
+                        // From the keyboard (Shift-F10, the menu key) there's no pointer, so it opens under the row.
+                        const r = e.currentTarget.getBoundingClientRect()
+                        const kb = e.clientX === 0 && e.clientY === 0
+                        setMenu({ name: n, x: kb ? r.left + 12 : e.clientX, y: kb ? r.bottom : e.clientY })
+                      }}
                     >
                       {n}
                       {clips > 1 && <span className="clip-count">{clips} clips</span>}
-                    </button>
-                    <button className="del" title="Move to Trash" aria-label={`Delete ${n}`} onClick={() => setConfirming(n)}>
-                      ×
                     </button>
                   </>
                 )
@@ -284,6 +321,43 @@ function Studio() {
           ))}
         </ul>
         {renameError && <p className="side-error">{renameError}</p>}
+        {menu && (
+          <div
+            ref={menuRef}
+            className="ctx-menu"
+            role="menu"
+            aria-label={menu.name}
+            style={{ left: Math.min(menu.x, window.innerWidth - 168), top: Math.min(menu.y, window.innerHeight - 92) }}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+              e.preventDefault()
+              const items = [...(menuRef.current?.querySelectorAll('button') ?? [])]
+              const at = items.indexOf(document.activeElement as HTMLButtonElement)
+              items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus()
+            }}
+          >
+            <button
+              role="menuitem"
+              onClick={() => {
+                setDraft(menu.name)
+                setRenaming(menu.name)
+                setMenu(null)
+              }}
+            >
+              Rename
+            </button>
+            <button
+              role="menuitem"
+              className="danger"
+              onClick={() => {
+                setConfirming(menu.name)
+                setMenu(null)
+              }}
+            >
+              Delete…
+            </button>
+          </div>
+        )}
       </aside>
       <main>
         {error && <p className="error">{error}</p>}

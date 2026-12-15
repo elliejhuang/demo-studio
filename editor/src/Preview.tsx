@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { BrowserHeader, type Cover } from './Chrome'
+import { avatarOf, BrowserHeader, type Avatar, type AvatarKind, type Cover } from './Chrome'
 import { AudioEngine, audioPlan, type AudioPlan, type LibraryItem, type SoundCue } from './audio'
 import { AudioPanel, type AudioEdit } from './AudioPanel'
 import { addSplit, fmt, frameTimes, inSection, outputTime, rateAt, trimEdge, type EditState, type SpeedSection } from './edit'
@@ -50,7 +50,7 @@ import {
   type StudioEvent,
 } from './types'
 import { Versions } from './Versions'
-import { Slider, Toggle } from './ui'
+import { ColorSwatch, Slider, Toggle } from './ui'
 import {
   DEFAULT_ZOOM,
   activeFocus,
@@ -136,7 +136,7 @@ const COMMENT_IDEAS: { title: string; examples: string[] }[] = [
   },
   {
     title: 'Text',
-    examples: ['Add a label here saying "Upload your photo"', 'Make this caption bigger', 'Fade the title out sooner'],
+    examples: ['Add a label here saying “Upload your photo”', 'Make this caption bigger', 'Fade the title out sooner'],
   },
   {
     title: 'Sound',
@@ -146,6 +146,13 @@ const COMMENT_IDEAS: { title: string; examples: string[] }[] = [
     title: 'Look',
     examples: ['Make the background darker', 'More padding around the screen', 'Hide my bookmarks bar', 'Make this 9:16 for a story'],
   },
+]
+
+const AVATAR_KINDS: { id: AvatarKind; label: string }[] = [
+  { id: 'none', label: 'None' },
+  { id: 'dot', label: 'Colour dot' },
+  { id: 'initial', label: 'Initial' },
+  { id: 'image', label: 'Image' },
 ]
 
 const FITS: { id: ClipFit; title: string; note: string }[] = [
@@ -1023,12 +1030,20 @@ export function Preview({
   const [commenting, setCommenting] = useState(false)
   const [draft, setDraft] = useState<{ t: number; x: number; y: number; text: string } | null>(null)
   const [activeComment, setActiveComment] = useState<string | null>(null)
+  // An example picked under Comments: the next pin placed starts with its words.
+  const [preset, setPreset] = useState<string | null>(null)
+  const [ideasOpen, setIdeasOpen] = useState(false)
   const { comments } = doc
   const openComments = comments.filter((c) => !c.resolved)
   const startCommenting = () => {
     pause()
     setDraft(null)
+    setPreset(null)
     setCommenting(true)
+  }
+  const startFromExample = (text: string) => {
+    startCommenting()
+    setPreset(text)
   }
   const placePin = (e: React.PointerEvent) => {
     const box = zoomRef.current?.getBoundingClientRect()
@@ -1038,7 +1053,8 @@ export function Preview({
     const x = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width))
     const y = Math.min(1, Math.max(0, (e.clientY - box.top) / box.height))
     const now = projectTimeOf(pos.current.i, pos.current.r)
-    setDraft({ t: Math.min(lay.total, Math.max(0, now)), x, y, text: '' })
+    setDraft({ t: Math.min(lay.total, Math.max(0, now)), x, y, text: preset ?? '' })
+    setPreset(null)
   }
   const saveDraft = () => {
     if (!draft || !draft.text.trim()) return
@@ -1549,6 +1565,34 @@ export function Preview({
   const cover = focus.cover
   const setCover = (f: (c: Cover) => Cover) => setClips((cs) => cs.map((c) => (c.id === focus.id ? { ...c, cover: f(c.cover) } : c)))
   const setC = <K extends keyof Cover>(key: K, value: Cover[K]) => setCover((c) => ({ ...c, [key]: value }))
+  const avatar = avatarOf(cover)
+  const setAvatar = (patch: Partial<Avatar>) => setCover((c) => ({ ...c, avatar: { ...avatarOf(c), ...patch } }))
+  const avatarInput = useRef<HTMLInputElement>(null)
+  const bgInput = useRef<HTMLInputElement>(null)
+  // The profile picture is drawn tiny, so the picked image is cropped square and shrunk to
+  // 128 px before it goes into the edit file.
+  const pickAvatar = (file: File | undefined) => {
+    if (!file) return
+    if (file.size > 12 * 1024 * 1024) {
+      setNotice('That image is too big (the limit is 12 MB). Pick a smaller one.')
+      return
+    }
+    const url = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => {
+      const side = Math.min(img.naturalWidth, img.naturalHeight)
+      const c = document.createElement('canvas')
+      c.width = c.height = 128
+      c.getContext('2d')?.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 128, 128)
+      URL.revokeObjectURL(url)
+      setAvatar({ kind: 'image', image: c.toDataURL('image/png') })
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      setNotice("Couldn't read that image.")
+    }
+    img.src = url
+  }
 
   // Each style section can go back to its defaults on its own.
   const SHAPE_KEYS = ['ratio'] as const
@@ -1948,6 +1992,7 @@ export function Preview({
                   <div className="pin-form">
                     <textarea
                       autoFocus
+                      onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
                       rows={3}
                       placeholder="What should change here?"
                       value={draft.text}
@@ -2434,27 +2479,54 @@ export function Preview({
                 ))}
               </ol>
             )}
-            <details className="ideas">
-              <summary>
-                What can I ask for?
+            {commenting && !draft && (
+              <p className="comment-placing">
+                <span>
+                  {preset ? (
+                    <>
+                      Now click the spot in the video for <q>{preset}</q>
+                    </>
+                  ) : (
+                    'Now click the spot in the video you want changed.'
+                  )}
+                </span>
+                <button
+                  className="reset-btn"
+                  onClick={() => {
+                    setCommenting(false)
+                    setPreset(null)
+                  }}
+                >
+                  Cancel
+                </button>
+              </p>
+            )}
+            <div className={`ideas ${ideasOpen ? 'open' : ''}`}>
+              <button type="button" className="ideas-toggle" aria-expanded={ideasOpen} aria-controls="comment-ideas" onClick={() => setIdeasOpen((o) => !o)}>
                 <svg className="caret" viewBox="0 0 12 12" aria-hidden>
                   <path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
-              </summary>
-              <div className="ideas-grid">
-                {COMMENT_IDEAS.map((g) => (
-                  <div key={g.title}>
-                    <h4>{g.title}</h4>
-                    <ul>
-                      {g.examples.map((e) => (
-                        <li key={e}>{e}</li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
+                <span>Example comments</span>
+                <span className="ideas-hint">{ideasOpen ? 'Pick one to start a comment with it' : 'Things the agent can do'}</span>
+              </button>
+              <div className="ideas-reveal" id="comment-ideas" inert={!ideasOpen}>
+                <div className="ideas-inner">
+                  {COMMENT_IDEAS.map((g) => (
+                    <div className="idea-group" key={g.title}>
+                      <h4>{g.title}</h4>
+                      <div className="idea-chips">
+                        {g.examples.map((e) => (
+                          <button key={e} type="button" className="idea-chip" onClick={() => startFromExample(e)} title="Start a comment with this, then click the spot in the video">
+                            {e}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                  <p className="muted small">Say what you want; the agent picks the timing from where you pin it, and tells you if something is outside what the editor can do.</p>
+                </div>
               </div>
-              <p className="muted small">The agent works from where you pinned the comment, so say what you want and it picks the timing. It tells you when something is outside what the editor can do.</p>
-            </details>
+            </div>
           </section>
 
           <AudioPanel
@@ -2594,14 +2666,8 @@ export function Preview({
                     />
                   ))}
                 </div>
-                <label className="color">
-                  <input type="color" value={look.colorA} onChange={(e) => setL('colorA', e.target.value)} />
-                  From
-                </label>
-                <label className="color">
-                  <input type="color" value={look.colorB} onChange={(e) => setL('colorB', e.target.value)} />
-                  To
-                </label>
+                <ColorSwatch label="From" value={look.colorA} onChange={(v) => setL('colorA', v)} />
+                <ColorSwatch label="To" value={look.colorB} onChange={(v) => setL('colorB', v)} />
                 <div className="angle">
                   <Slider label="Angle" value={look.angle} min={0} max={360} step={5} unit="°" onChange={(v) => setL('angle', v)} />
                 </div>
@@ -2609,25 +2675,26 @@ export function Preview({
             )}
             {look.kind === 'solid' && (
               <div className="bg-row">
-                <label className="color">
-                  <input type="color" value={look.solid} onChange={(e) => setL('solid', e.target.value)} />
-                  Color
-                </label>
+                <ColorSwatch label="Colour" value={look.solid} onChange={(v) => setL('solid', v)} showHex />
               </div>
             )}
             {look.kind === 'image' && (
               <div className="bg-row">
-                <label className="file">
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => {
-                      pickImage(e.target.files?.[0])
-                      e.target.value = '' // so picking the same file again still counts
-                    }}
-                  />
-                </label>
-                <span className="muted small bg-note">{look.image ? 'Using your image. Choose another to replace it.' : 'Choose an image to use as the background.'}</span>
+                <button className="reset-btn image-pick" onClick={() => bgInput.current?.click()}>
+                  {look.image && <span className="image-thumb" style={{ backgroundImage: `url(${look.image})` }} aria-hidden />}
+                  {look.image ? 'Replace image' : 'Choose image'}
+                </button>
+                <input
+                  ref={bgInput}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(e) => {
+                    pickImage(e.target.files?.[0])
+                    e.target.value = '' // so picking the same file again still counts
+                  }}
+                />
+                {!look.image && <span className="muted small bg-note">Pick an image to use as the background.</span>}
               </div>
             )}
             <div className="fields">
@@ -2668,6 +2735,54 @@ export function Preview({
                   <option value="dark">Dark</option>
                 </select>
               </label>
+            </div>
+            <div className="avatar-row" data-disabled={!cover.enabled}>
+              <span className="avatar-title">Profile picture</span>
+              <div className="tabs">
+                {AVATAR_KINDS.map((k) => (
+                  <button
+                    key={k.id}
+                    className={avatar.kind === k.id ? 'on' : ''}
+                    onClick={() => {
+                      if (k.id === 'image' && !avatar.image) avatarInput.current?.click()
+                      else if (k.id === 'initial' && !avatar.letter.trim()) setAvatar({ kind: 'initial', letter: (cover.label.trim()[0] ?? 'A').toUpperCase() })
+                      else setAvatar({ kind: k.id })
+                    }}
+                  >
+                    {k.label}
+                  </button>
+                ))}
+              </div>
+              {(avatar.kind === 'dot' || avatar.kind === 'initial') && <ColorSwatch label="Colour" value={avatar.color} onChange={(v) => setAvatar({ color: v })} />}
+              {avatar.kind === 'initial' && (
+                <label className="avatar-letter">
+                  <span>Letter</span>
+                  <input
+                    className="text"
+                    type="text"
+                    maxLength={1}
+                    value={avatar.letter}
+                    onChange={(e) => setAvatar({ letter: e.target.value.toUpperCase() })}
+                    aria-label="Letter on the profile picture"
+                  />
+                </label>
+              )}
+              {avatar.kind === 'image' && avatar.image && (
+                <button className="reset-btn avatar-pick" onClick={() => avatarInput.current?.click()} title="Use another image">
+                  <span className="avatar-thumb" style={{ backgroundImage: `url(${avatar.image})` }} aria-hidden />
+                  Replace image
+                </button>
+              )}
+              <input
+                ref={avatarInput}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(e) => {
+                  pickAvatar(e.target.files?.[0])
+                  e.target.value = ''
+                }}
+              />
             </div>
             {multi && <p className="muted small">Each clip has its own header. Pick a clip on the timeline (Edit) to change its header.</p>}
           </section>

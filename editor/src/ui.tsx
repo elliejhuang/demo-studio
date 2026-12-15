@@ -35,7 +35,7 @@ export function Slider(props: {
       <span>{props.label}</span>
       <div className="stepper">
         <button type="button" aria-label={`Less ${props.label.toLowerCase()}`} disabled={props.value <= min + 1e-9} onClick={() => nudge(-1)}>
-          −
+          <StepGlyph plus={false} />
         </button>
         <label>
           <input
@@ -61,11 +61,35 @@ export function Slider(props: {
           {unit && <span className="unit">{unit}</span>}
         </label>
         <button type="button" aria-label={`More ${props.label.toLowerCase()}`} disabled={props.value >= max - 1e-9} onClick={() => nudge(1)}>
-          +
+          <StepGlyph plus />
         </button>
       </div>
       {props.note && <small className="muted">{props.note}</small>}
     </div>
+  )
+}
+
+// Drawn rather than typed: the − and + characters sit on the font's maths axis, a pixel or so
+// below the middle of the button.
+function StepGlyph({ plus }: { plus: boolean }) {
+  return (
+    <svg className="step-glyph" viewBox="0 0 10 10" aria-hidden>
+      <path d={plus ? 'M1.5 5h7M5 1.5v7' : 'M1.5 5h7'} />
+    </svg>
+  )
+}
+
+// A colour you pick: a swatch of the colour on a flat grey button, which opens the system
+// colour picker. The real <input type="color"> lies invisibly on top, so it gets the click
+// and the keyboard focus, and the picker opens where the button is.
+export function ColorSwatch(props: { value: string; onChange: (v: string) => void; label: string; showHex?: boolean }) {
+  return (
+    <label className="color-swatch" title={`${props.label}: ${props.value.toUpperCase()}`}>
+      <input type="color" value={props.value} onChange={(e) => props.onChange(e.target.value)} aria-label={props.label} />
+      <span className="chip" style={{ background: props.value }} aria-hidden />
+      <span className="color-label">{props.label}</span>
+      {props.showHex && <span className="hex">{props.value.replace('#', '').toUpperCase()}</span>}
+    </label>
   )
 }
 

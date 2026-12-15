@@ -1,9 +1,46 @@
+export type AvatarKind = 'none' | 'dot' | 'initial' | 'image'
+
+// The profile picture at the right of the header. Optional in saved files: without one the
+// header shows the light blue dot it always has.
+export interface Avatar {
+  kind: AvatarKind
+  color: string
+  letter: string
+  image: string | null // a small data URL, saved in the edit file like the background image
+}
+
+export const DEFAULT_AVATAR: Avatar = { kind: 'dot', color: '#8ab4f8', letter: '', image: null }
+
 export interface Cover {
   enabled: boolean
   height: number
   theme: 'light' | 'dark'
   label: string
   url: string
+  avatar?: Partial<Avatar>
+}
+
+export const avatarOf = (cover: Cover): Avatar => ({ ...DEFAULT_AVATAR, ...cover.avatar })
+
+// A letter needs a colour it can be read on, so pick white or near-black from the background.
+function inkOn(hex: string) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex)
+  if (!m) return '#fff'
+  const n = parseInt(m[1], 16)
+  const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255
+  return lum > 0.62 ? '#1f1f24' : '#fff'
+}
+
+function AvatarMark({ avatar }: { avatar: Avatar }) {
+  if (avatar.kind === 'none') return null
+  if (avatar.kind === 'image' && avatar.image) return <span className="avatar" style={{ background: `center / cover no-repeat url(${avatar.image})` }} />
+  if (avatar.kind === 'initial')
+    return (
+      <span className="avatar initial" style={{ background: avatar.color, color: inkOn(avatar.color) }}>
+        {(avatar.letter.trim()[0] ?? '').toUpperCase()}
+      </span>
+    )
+  return <span className="avatar" style={{ background: avatar.color }} />
 }
 
 const icon = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
@@ -18,7 +55,6 @@ export function BrowserHeader({ cover }: { cover: Cover }) {
           <i />
         </span>
         <span className="tab">
-          <span className="fav" />
           <span className="tab-title">{cover.label || 'New Tab'}</span>
           <span className="x">×</span>
         </span>
@@ -41,7 +77,7 @@ export function BrowserHeader({ cover }: { cover: Cover }) {
           </svg>
           <span className="omni-text">{cover.url}</span>
         </span>
-        <span className="avatar" />
+        <AvatarMark avatar={avatarOf(cover)} />
         <svg viewBox="0 0 24 24" fill="currentColor">
           <circle cx="12" cy="5" r="1.8" />
           <circle cx="12" cy="12" r="1.8" />
