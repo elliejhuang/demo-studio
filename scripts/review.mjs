@@ -35,7 +35,14 @@ const TEXT = {
   weights: ['regular', 'bold'],
   aligns: ['left', 'center', 'right'],
   defaults: { size: 3, weight: 'bold', preset: 'dark', align: 'center', fadeIn: 0.3, fadeOut: 0.3 },
+  // The ready-made titles (the Text button's menu). A template only marks how it was made;
+  // 'lower-third' also shows the lines after the first one smaller (a place or role under a name).
+  templates: { title: 'big centred title', 'lower-third': 'name and place label, low on the left', note: 'small note in the top corner' },
 }
+// Vlog tools (editor/src/vlog.ts): transitions on the join before a clip, colour, looks, fades.
+const TRANSITIONS = ['dissolve', 'dip']
+const COLOR_KEYS = ['brightness', 'contrast', 'saturation', 'warmth']
+const LOOKS = ['none', 'warm', 'film', 'clean', 'cool', 'bw']
 
 // Every sound an edit can use: the four built-in ones and everything in the sound library.
 function availableSounds() {
@@ -250,7 +257,30 @@ function problems(spec, current, media) {
       const v = e.videoSound
       if (typeof v?.on !== 'boolean' || !inRange(v.volume, 0, 1)) out.push(`${at}.edit.videoSound must be {on: true/false, volume 0 to 1}`)
     }
+    // Noise reduction on the clip's sound in the export.
+    if (c.cleanVoice !== undefined && typeof c.cleanVoice !== 'boolean') out.push(`${at}.cleanVoice must be true or false`)
+    // Its colour: whole numbers -100 to 100, 0 (or left out) changes nothing.
+    if (c.color !== undefined) {
+      if (!c.color || typeof c.color !== 'object') out.push(`${at}.color must be an object`)
+      else
+        for (const [k, v] of Object.entries(c.color))
+          if (!COLOR_KEYS.includes(k) || !inRange(v, -100, 100)) out.push(`${at}.color may only have ${COLOR_KEYS.join(', ')}, each -100 to 100`)
+    }
+    // How the join before this clip looks; the first clip has no join before it.
+    if (c.transition !== undefined) {
+      const t = c.transition
+      if (i === 0) out.push(`${at}.transition: the first clip has no join before it (use fades for the start of the video)`)
+      else if (!t || !TRANSITIONS.includes(t.kind) || !inRange(t.duration, 0.1, 3))
+        out.push(`${at}.transition must be {kind: ${TRANSITIONS.join(' or ')}, duration 0.1 to 3 seconds}, or left out for a straight cut`)
+    }
   })
+  if (spec.fades !== undefined) {
+    const f = spec.fades
+    if (!f || typeof f !== 'object' || (f.in !== undefined && !inRange(f.in, 0, 5)) || (f.out !== undefined && !inRange(f.out, 0, 5)))
+      out.push('fades must be {in, out}, each 0 to 5 seconds (0 or left out: no fade)')
+  }
+  if (spec.loudness !== undefined && typeof spec.loudness !== 'boolean') out.push('loudness must be true or false (left out: true)')
+  if (spec.look?.grade !== undefined && !LOOKS.includes(spec.look.grade)) out.push(`look.grade must be one of ${LOOKS.join(', ')}`)
   if (out.length) return out
   const total = layout(spec.clips).total
   if (!(total > 0)) return [...out, 'the clips leave nothing to play']
@@ -288,6 +318,7 @@ function problems(spec, current, media) {
       if (o.align !== undefined && !TEXT.aligns.includes(o.align)) out.push(`${at}.align must be one of ${TEXT.aligns.join(', ')}`)
       if (o.size !== undefined && !inRange(o.size, 0.5, 20)) out.push(`${at}.size must be between 0.5 and 20 (percent of the video's width)`)
       for (const k of ['fadeIn', 'fadeOut']) if (o[k] !== undefined && !inRange(o[k], 0, 5)) out.push(`${at}.${k} must be 0 to 5 seconds`)
+      if (o.template !== undefined && !(o.template in TEXT.templates)) out.push(`${at}.template must be one of ${Object.keys(TEXT.templates).join(', ')}, or left out`)
     })
   }
   // Markers are the editor's own bookmarks (dropped with M): they follow their footage by
@@ -396,6 +427,10 @@ if (cmd === 'list') {
             media: c.media,
             plays: { from: round(lay.slots[i].start), to: round(lay.slots[i].end) },
             ...(c.box ? { box: c.box } : {}),
+            sound: c.edit.videoSound ?? { on: true, volume: 1 },
+            ...(c.cleanVoice ? { cleanVoice: true } : {}),
+            ...(c.color ? { color: c.color } : {}),
+            ...(i > 0 ? { joinBefore: c.transition ?? 'straight cut' } : {}),
             recording: {
               duration: rec.video.duration,
               width: rec.video.width,
@@ -421,9 +456,18 @@ if (cmd === 'list') {
           x: o.x,
           y: o.y,
           preset: o.preset ?? TEXT.defaults.preset,
+          ...(o.template ? { template: o.template } : {}),
           ...(o.start >= lay.total ? { note: 'never shows: it starts after the video ends' } : {}),
         })),
         textStyles: TEXT,
+        finish: {
+          fades: spec.fades ?? {},
+          loudness: spec.loudness !== false ? 'evened out to -14 LUFS on export' : 'as mixed',
+          look: spec.look?.grade ?? 'none',
+          looks: LOOKS,
+          transitions: TRANSITIONS,
+          colorKeys: COLOR_KEYS,
+        },
         layers: assignTracks(spec.layers ?? []).map((l, i) => ({
           layer: i + 1,
           id: l.id,
