@@ -32,7 +32,7 @@ When clips change (trimmed, cut, sped up, reordered, removed), the editor moves 
                 "hiddenClicks" },  // clicks taken out, see Clicks (optional)
       "fit": "blur",          // a clip of another shape than the frame: blur | bars | crop
       "useTest": false,       // use made-up test clicks when the take has none
-      "cover": { … },         // fake browser header on this clip
+      "cover": { … },         // fake browser header on this clip, see Browser header
       "box": { "x", "y", "w", "h" }  // where this clip sits on the frame while it plays (optional)
     }
   ],
@@ -180,6 +180,28 @@ Only `id`, `start`, `end`, `text`, `x` and `y` are required; anything else left 
 - **Where it sits.** `y` is the middle of the text. `x` is its left edge, middle or right edge, by `align`, so left-aligned text grows to the right of `x`. Because `x`, `y` and `size` are measured against the recording area, an overlay stays in the same place on the recording when you change the shape, padding or export size.
 - **Zoom.** Overlays are pinned to the frame: a zoom moves and enlarges the recording under the text, but the text keeps its place and size. The preview and the export draw them the same way.
 - **When it shows.** `start` and `end` are project time: the text is on screen for exactly that stretch of the finished video, fading in and out over `fadeIn` and `fadeOut` seconds.
+
+## Browser header
+
+`clips[].cover` draws a fake Chrome window header over the top of that clip:
+
+```jsonc
+"cover": {
+  "enabled": true,
+  "height": 13,               // % of the recording's height it covers
+  "theme": "light",           // light | dark
+  "label": "Joy Cards",       // tab title
+  "url": "joycards.com",      // address bar
+  "avatar": {                 // profile picture at the right (optional)
+    "kind": "dot",            // none | dot | initial | image
+    "color": "#8ab4f8",       // the dot, or the circle behind the letter
+    "letter": "J",            // for initial: one letter
+    "image": null             // for image: a data URL (the editor saves a 128 px square)
+  }
+}
+```
+
+Without `avatar` (every file saved before it existed), or with fields left out, the header shows the light blue dot (`dot`, `#8ab4f8`), the avatar older files always had. (The small coloured favicon dot next to the tab title is gone from every header.) An `image` avatar with no image falls back to the dot.
 
 ## Imported videos
 

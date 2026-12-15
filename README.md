@@ -75,7 +75,7 @@ Music and sounds you add are kept in `audio/` (not in git) and are mixed into th
 
 ## Imported videos and images
 
-You can edit any video file, not just recordings from the recorder. Press **+ Import video or image** in the sidebar, or drop files on it (mp4, mov, m4v, webm, mkv or avi). The editor copies the video into `recordings/`, converting it to H.264 first if it needs to (phone HEVC, rotated video, webm).
+You can edit any video file, not just recordings from the recorder. Press **Import media** in the sidebar, or drop files on it (mp4, mov, m4v, webm, mkv or avi). The editor copies the video into `recordings/`, converting it to H.264 first if it needs to (phone HEVC, rotated video, webm).
 
 Imported videos have no cursor or click data, so there are no auto zooms, click ripples or click sounds. Trim, cuts, speed, zooms you add with **Zoom**, text, music, sound effects, styling and export all work. If the video has sound, the Audio panel gets a **Video** row to mute it or turn it down, and the export keeps it in step with your cuts and speed changes.
 
@@ -85,7 +85,7 @@ Images (png, jpg, heic, webp, tiff or bmp) become a 10-second still clip, up to 
 
 A project can be a sequence of up to 50 clips (recordings, imported videos and images), played one after another.
 
-- **Make one:** pick several files at once with **+ Import video or image** (or drop them on the sidebar). They become one project, with a clip per file in file-name order ("Step 2" before "Step 10"). One file still makes a project of its own.
+- **Make one:** pick several files at once with **Import media** (or drop them on the sidebar). They become one project, with a clip per file in file-name order ("Step 2" before "Step 10"). One file still makes a project of its own.
 - **Add to one:** **Add clips** in the Edit tab, or drop files on the timeline, adds them to the end.
 - **One timeline**, along the finished video, from the top: the ruler with markers, the overlay tracks (once something is on one), the clips as filmstrip tiles, then the Zoom, Speed, Text and Sound lanes. Zooms and speed sections belong to their clip's footage, so they move with it when clips are trimmed or reordered.
 - **Editing clips, like iMovie:** click a tile to select it (purple outline and edge bars). Drag its bars to trim it, **Split** (⌘B) cuts the clip under the playhead into two clips, Delete (or **Remove** in its pop-up) takes it out, and dragging a tile left or right moves it (the others make room). ⌘Z undoes any of these. A clip with cuts from before shows each kept piece as its own tile.
@@ -96,7 +96,7 @@ A project can be a sequence of up to 50 clips (recordings, imported videos and i
 - **Export** renders the whole sequence, with each clip's own sound in its place.
 - **Overlays** put another clip, recording or image on top: see below.
 
-The sidebar lists projects; a file brought in as a clip doesn't show up on its own. Deleting a project moves it to the Trash with the clips no other project uses. Projects saved before multi-clip support open as one-clip projects and look and export exactly as they did; the first save keeps the old file as a version.
+The sidebar lists projects; a file brought in as a clip doesn't show up on its own. Double-click a project to rename it, or right-click it for **Rename** and **Delete**. Deleting a project (you confirm in the row) moves it to the Trash with the clips no other project uses. Projects saved before multi-clip support open as one-clip projects and look and export exactly as they did; the first save keeps the old file as a version.
 
 ## Overlays: picture in picture and side by side
 
@@ -134,7 +134,7 @@ Text stays put on the frame when the video zooms, and keeps its place when you c
 
 Leave notes on the video and let Claude Code make the changes. It uses your normal Claude Code login, so no API key is needed.
 
-1. In the editor, press **Comment**, click the spot in the video you want changed, and type what should change ("zoom in more on this button", "speed this part up").
+1. In the editor, press **Comment**, click the spot in the video you want changed, and type what should change ("zoom in more on this button", "speed this part up"). Not sure what to ask? Open **Example comments** under Comments and pick one: it starts a comment with those words, and you click the spot it's about.
 2. Press **Send to the agent**. The video's status becomes **Changes requested**.
 3. Have Claude Code apply them, either way:
    - leave the watcher running in a terminal: `node scripts/watch-reviews.mjs`. It notices the status change and runs Claude Code headless (about a minute per video), or
