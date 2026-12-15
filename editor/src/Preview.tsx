@@ -3,9 +3,9 @@ import { createPortal } from 'react-dom'
 import { BrowserHeader, type Cover } from './Chrome'
 import { AudioEngine, audioPlan, type AudioPlan, type LibraryItem, type SoundCue } from './audio'
 import { AudioPanel, type AudioEdit } from './AudioPanel'
-import { addSplit, fmt, frameTimes, inSection, outputTime, rateAt, trimEdge, type EditState, type SpeedSection } from './edit'
+import { fmt, frameTimes, inSection, outputTime, rateAt, type EditState, type SpeedSection } from './edit'
 import { importFile, MEDIA_ACCEPT, MEDIA_HINT, pickMedia } from './importing'
-import { dragBox, LayerHandles, useDismiss } from './Layers'
+import { BoxEditor, BoxGrid, dragBox, useDismiss, type Guides } from './Layers'
 import {
   DEFAULT_LOOK,
   GRADIENT_PRESETS,
@@ -16,12 +16,17 @@ import {
   type BackgroundKind,
   type LookSettings,
 } from './look'
-import { ClipThumb, ProjectTimeline, type ClipTile, type LayerMedia } from './ProjectTimeline'
+import { ClipThumb, ProjectTimeline, type ClipMeta, type LayerMedia } from './ProjectTimeline'
+import { moveTileEdge, rearrange, segsOf, splitClip, tilesOf, uniformRate, type ClipState, type Seg, type Tile } from './clipOps'
 import {
+  assignTracks,
   clicksIn,
   clipRect,
+  drawOrder,
+  fillClipEdit,
   fitInBox,
   followFootage,
+  freeTrack,
   layerShows,
   layerSourceTime,
   layout,
@@ -29,16 +34,17 @@ import {
   locate,
   mainBoxAt,
   openClip,
-  recordingTimeAt,
+  shownClicks,
+  zoomLimit,
   type Layout,
 } from './sequence.js'
-import { Timeline, zoomOfSel, type Sel } from './Timeline'
+import { zoomOfSel, type Sel } from './Timeline'
 import { normalizeOverlay, overlayOpacity, type TextOverlay } from './overlay'
 import { TextLayer } from './TextLayer'
 import {
   migrateProject,
+  type Box,
   type Clip,
-  type ClipFit,
   type EventsFile,
   type Layer,
   type LayerLayout,
@@ -148,21 +154,6 @@ const COMMENT_IDEAS: { title: string; examples: string[] }[] = [
   },
 ]
 
-const FITS: { id: ClipFit; title: string; note: string }[] = [
-  { id: 'blur', title: 'Blur', note: 'On a blurred, enlarged copy of itself' },
-  { id: 'bars', title: 'Black bars', note: 'On black' },
-  { id: 'crop', title: 'Crop', note: 'Cropped to fill the frame' },
-]
-
-// One clip as the editor holds it: every field filled in.
-interface ClipState {
-  id: string
-  media: string
-  edit: EditState
-  fit: ClipFit
-  useTest: boolean
-  cover: Cover
-}
 
 // Everything that moves together when clips change: text, sounds, comments and markers
 // follow the footage they're on (see followFootage in sequence.js).
@@ -211,7 +202,10 @@ interface Rect {
   h: number
   full: boolean
 }
-const contentRect = (screenAspect: number, clipAspect: number, fit: ClipFit): Rect => clipRect(screenAspect, clipAspect, fit)
+const contentRect = (screenAspect: number, clipAspect: number, fit: ClipState['fit']): Rect => clipRect(screenAspect, clipAspect, fit)
+const FULL: Box = { x: 0, y: 0, w: 1, h: 1 }
+const isBox = (b: unknown): b is Box =>
+  !!b && typeof b === 'object' && (['x', 'y', 'w', 'h'] as const).every((k) => typeof (b as Box)[k] === 'number' && Number.isFinite((b as Box)[k])) && (b as Box).w > 0 && (b as Box).h > 0
 
 // A zoom with its point (and its pans' points) moved from the clip's picture onto the frame,
 // which is what the camera moves over.
@@ -283,7 +277,9 @@ export function Preview({
     }
     return i
   }
-  const clicksOf = (c: { media: string; useTest: boolean }) => (c.useTest ? infoOf(c.media).testClicks : infoOf(c.media).realClicks)
+  // A clip's clicks: every one it has (hidden ones too), and the ones still shown.
+  const allClicksOf = (c: { media: string; useTest: boolean }) => (c.useTest ? infoOf(c.media).testClicks : infoOf(c.media).realClicks)
+  const clicksOf = (c: { media: string; useTest: boolean; edit?: EditState }) => shownClicks(allClicksOf(c), c.edit)
 
   const [time, setTime] = useState(0) // project time of the playhead
   const [clipTime, setClipTime] = useState(0) // recording time in the clip playing
@@ -308,6 +304,7 @@ export function Preview({
       fit: c.fit && ['blur', 'bars', 'crop'].includes(c.fit) ? c.fit : 'blur',
       useTest,
       cover: { ...defaultCover(info.data), ...c.cover },
+      ...(isBox(c.box) ? { box: c.box } : {}),
     }
   }
   const loadDoc = (f: ProjectFile | null): Doc => {
@@ -322,7 +319,8 @@ export function Preview({
       },
       comments: f.comments ?? [],
       markers: (f.markers ?? []).filter((m) => m && typeof m.t === 'number').sort((a, b) => a.t - b.t),
-      layers: f.layers ?? [],
+      // Layers from before overlay tracks get one each, drawn just as before.
+      layers: assignTracks(f.layers ?? []),
     }
   }
   const [doc, setDocState] = useState<Doc>(() => loadDoc(saved))
@@ -332,13 +330,22 @@ export function Preview({
   const { clips } = doc
   const lay: Layout = useMemo(() => layout(clips), [clips])
 
-  const setClips = (f: (cs: ClipState[]) => ClipState[]) =>
+  // `commit` is for one-off changes (a split, a move, a clip taken out or put on a track):
+  // what follows the footage is pinned to the result. A drag isn't committed, so dragging a
+  // trim past a text and back leaves the text where it was.
+  const setClips = (f: (cs: ClipState[]) => ClipState[], opts: { commit?: boolean; layers?: (ls: Layer[]) => Layer[] } = {}) =>
     setDocState((d) => {
       const next = f(d.clips)
-      if (next === d.clips) return d
-      if (sameTiming(d.clips, next)) return { ...d, clips: next }
-      const moved = followFootage(anchor.current, { clips: next, edit: d.edit, comments: d.comments, markers: d.markers, layers: d.layers })
-      return { ...d, clips: next, edit: moved.edit, comments: moved.comments, markers: moved.markers ?? d.markers, layers: moved.layers ?? d.layers }
+      if (next === d.clips && !opts.layers) return d
+      let n: Doc
+      if (sameTiming(d.clips, next)) n = { ...d, clips: next }
+      else {
+        const moved = followFootage(anchor.current, { clips: next, edit: d.edit, comments: d.comments, markers: d.markers, layers: d.layers })
+        n = { ...d, clips: next, edit: moved.edit, comments: moved.comments, markers: moved.markers ?? d.markers, layers: moved.layers ?? d.layers }
+      }
+      if (opts.layers) n = { ...n, layers: opts.layers(n.layers) }
+      if (opts.commit) anchor.current = n
+      return n
     })
   const setProject = (f: (p: ProjectEdit) => ProjectEdit) =>
     setDocState((d) => {
@@ -374,17 +381,23 @@ export function Preview({
   const patchClip = (id: string, patch: Partial<ClipState>) => setClips((cs) => cs.map((c) => (c.id === id ? { ...c, ...patch } : c)))
   const setClipEdit = (id: string, f: (e: EditState) => EditState) => setClips((cs) => cs.map((c) => (c.id === id ? { ...c, edit: f(c.edit) } : c)))
 
-  // The clip open on the clip timeline. Toolbar buttons act on the clip under the playhead
-  // and open it there.
+  // The clip the clip settings act on (its sound, its browser header, its zooms on every click):
+  // the one selected on the timeline, or the one under the playhead.
   const [focusId, setFocusId] = useState<string>(doc.clips[0].id)
   const focusIdx = Math.max(0, clips.findIndex((c) => c.id === focusId))
   const focus = clips[focusIdx]
   const focusInfo = infoOf(focus.media)
   const focusClicks = clicksOf(focus)
-  const candidates = useMemo(() => zoomsFromClicks(focusClicks), [focusClicks])
   useEffect(() => {
     if (!clips.some((c) => c.id === focusId)) setFocusId(clips[Math.min(focusIdx, clips.length - 1)].id)
   }, [clips, focusId, focusIdx])
+  // There is one timeline now, so the clip settings follow the selected clip, or else the
+  // clip under the playhead (not while playing, so the panel doesn't flicker).
+  useEffect(() => {
+    const id = selected?.kind === 'clip' ? selected.id.split('#')[0] : selected?.clip ?? (playing ? null : clips[activeIdx]?.id)
+    if (id && id !== focusId && clips.some((c) => c.id === id)) setFocusId(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, activeIdx, playing])
 
   // The frame's recording area takes the first clip's shape.
   const first = infoOf(clips[0].media).data.video
@@ -617,26 +630,33 @@ export function Preview({
   // sequence into a layer's mainBox. In the editor a playing layer runs on its own and is
   // nudged back toward T (a little faster or slower), or put straight back when it's far
   // out; paused, it is put exactly on T. The export seeks them itself (renderFrame).
-  const paintLayers = (T: number) => {
+  // `clipBox` is where the clip playing has been put on the video (its own size), if anywhere.
+  const paintLayers = (T: number, clipBox?: Box) => {
     const { doc, lay, look } = live.current
     const total = lay.total
-    const shown = doc.layers.filter((l) => mediaRef.current[l.media])
+    const shown = drawOrder(doc.layers.filter((l) => mediaRef.current[l.media]))
     const main = mainRef.current
     const screen = screenRef.current
     const pins = pinsBoxRef.current
     const mb = mainBoxAt(shown, T, total)
     if (main && screen) {
       const boxes = pins ? [main, pins] : [main]
+      // The main video glides from its clip's box (or the whole area) into a layer's mainBox.
+      let cur: Box | null = null
       if (mb && mb.f > 0) {
         const to = fitInBox(mb.box, screenAspect, screenAspect, 'fit')
+        const from = clipBox ? fitInBox(clipBox, screenAspect, screenAspect, 'fit') : FULL
         const f = mb.f
+        cur = { x: from.x + (to.x - from.x) * f, y: from.y + (to.y - from.y) * f, w: from.w + (to.w - from.w) * f, h: from.h + (to.h - from.h) * f }
+      } else if (clipBox) cur = fitInBox(clipBox, screenAspect, screenAspect, 'fit')
+      if (cur) {
         const fl = frameLayout(look, first.width, first.height)
         const u = 1 / Math.max(fl.screenW, 0.01) // the look's sizes are in % of the frame; these are in % of the recording area
         for (const b of boxes) {
-          b.style.left = `${to.x * f * 100}%`
-          b.style.top = `${to.y * f * 100}%`
-          b.style.width = `${(1 + (to.w - 1) * f) * 100}%`
-          b.style.height = `${(1 + (to.h - 1) * f) * 100}%`
+          b.style.left = `${cur.x * 100}%`
+          b.style.top = `${cur.y * 100}%`
+          b.style.width = `${cur.w * 100}%`
+          b.style.height = `${cur.h * 100}%`
         }
         main.dataset.split = '1'
         main.style.overflow = 'hidden'
@@ -711,7 +731,7 @@ export function Preview({
     const rect = rectOf(c)
     // Zoom targets are spots on the clip; the camera moves over the whole frame.
     const zooms = rect.full ? edit.zooms : edit.zooms.map((z) => zoomOnFrame(z, rect))
-    const cam = cameraAt(zooms, r, zoom, edit.trim.end)
+    const cam = cameraAt(zooms, r, zoom, zoomLimit(doc.clips, i))
     stage.style.transform = cameraTransform(cam)
     // The crosshair on the point a drag moves keeps its size whatever the zoom.
     stage.style.setProperty('--cam-scale', String(cam.scale))
@@ -724,7 +744,7 @@ export function Preview({
     // Text overlays show between their start and end and fade at the edges. The one you
     // are working on shows fully while paused, so you can see what you're changing.
     const T = (lay.slots[i]?.start ?? 0) + outputTime(edit, r)
-    paintLayers(at ?? T)
+    paintLayers(at ?? T, c.box)
     for (const o of doc.edit.overlays) {
       const el = textEls.current.get(o.id)
       if (!el) continue
@@ -1098,7 +1118,7 @@ export function Preview({
   const [confirmRegen, setConfirmRegen] = useState(false)
   const regenerate = (fromTest = focus.useTest) => {
     const info = infoOf(focus.media)
-    setClipEdit(focus.id, (e) => ({ ...e, zooms: zoomsFromClicks(fromTest ? info.testClicks : info.realClicks) }))
+    setClipEdit(focus.id, (e) => ({ ...e, zooms: zoomsFromClicks(shownClicks(fromTest ? info.testClicks : info.realClicks, e)) }))
     setSelected(null)
   }
 
@@ -1119,7 +1139,7 @@ export function Preview({
     JSON.stringify({
       version: 3,
       status: s.status,
-      clips: s.doc.clips.map((c) => ({ id: c.id, media: c.media, edit: c.edit, fit: c.fit, useTest: c.useTest, cover: c.cover })),
+      clips: s.doc.clips.map((c) => ({ id: c.id, media: c.media, edit: c.edit, fit: c.fit, useTest: c.useTest, cover: c.cover, ...(c.box ? { box: c.box } : {}) })),
       edit: s.doc.edit,
       zoom: s.zoom,
       look: s.look,
@@ -1353,12 +1373,16 @@ export function Preview({
     const inside = p && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1
     const z = { id: newId(), t: r, x: inside ? p.x : 0.5, y: inside ? p.y : 0.5 }
     setClipEdit(c.id, (e) => ({ ...e, zooms: [...e.zooms, z] }))
-    setSelected({ kind: 'zoom', id: z.id })
+    setSelected({ kind: 'zoom', id: z.id, clip: c.id })
   }
 
-  const cutAtPlayhead = () => {
-    const { r, c } = here()
-    setClipEdit(c.id, (e) => addSplit(e, r, infoOf(c.media).data.video.duration))
+  // ⌘B: splits the clip under the playhead into two clips there. It plays exactly as before.
+  const splitAtPlayhead = () => {
+    const { i, r } = pos.current
+    const next = splitClip(live.current.doc.clips, i, r, live.current.zoom)
+    if (!next) return
+    setClips(() => next, { commit: true })
+    setSelected(null)
   }
 
   const addSpeed = () => {
@@ -1368,21 +1392,21 @@ export function Preview({
     // Speed sections never stack: on one already, open it instead of adding a second on top.
     const under = speeds.find((s) => start >= s.start - 0.01 && start < s.end)
     if (under) {
-      setSelected({ kind: 'speed', id: under.id })
+      setSelected({ kind: 'speed', id: under.id, clip: c.id })
       return
     }
     const next = Math.min(...speeds.filter((s) => s.start > start).map((s) => s.start), Infinity)
     const end = Math.min(start + 2, trim.end, next)
     if (end - start < 0.3) {
       const nextSpeed = speeds.find((s) => s.start === next)
-      if (nextSpeed) setSelected({ kind: 'speed', id: nextSpeed.id })
+      if (nextSpeed) setSelected({ kind: 'speed', id: nextSpeed.id, clip: c.id })
       return
     }
     const prevEnd = Math.max(...speeds.filter((s) => s.end <= start + 0.01).map((s) => s.end), trim.start)
     start = Math.max(prevEnd, Math.min(start, end - 0.5))
     const sp: SpeedSection = { id: newId(), start, end, rate: 2 }
     setClipEdit(c.id, (e) => ({ ...e, speeds: [...e.speeds, sp] }))
-    setSelected({ kind: 'speed', id: sp.id })
+    setSelected({ kind: 'speed', id: sp.id, clip: c.id })
   }
 
   const nowT = () => projectTimeOf(pos.current.i, pos.current.r)
@@ -1428,80 +1452,143 @@ export function Preview({
   }
   const addMarkerRef = useRef(addMarker)
   addMarkerRef.current = addMarker
-  const goToMarker = (id: string) => {
-    const m = live.current.doc.markers.find((x) => x.id === id)
-    if (!m) return
-    pause()
-    seekProject(m.t)
-    // Open the clip it's in below, as scrubbing there would.
-    const { doc, lay } = live.current
-    const at = locate(lay, doc.clips, m.t)
-    if (doc.clips[at.index]) setFocusId(doc.clips[at.index].id)
-    setSelected({ kind: 'marker', id })
-  }
   const patchText = (id: string, patch: Partial<TextOverlay>) =>
     setProject((e) => ({ ...e, overlays: e.overlays.map((o) => (o.id === id ? { ...o, ...patch } : o)) }))
 
-  // ---- Clips --------------------------------------------------------------------------
-  const moveClip = (id: string, to: number) => {
-    setClips((cs) => {
-      const from = cs.findIndex((c) => c.id === id)
-      if (from < 0 || from === to) return cs
-      const arr = [...cs]
-      const [c] = arr.splice(from, 1)
-      arr.splice(to, 0, c)
-      return arr
-    })
-    afterRender.current = () => {
-      const { doc, lay } = live.current
-      const i = doc.clips.findIndex((c) => c.id === id)
-      if (i >= 0) seekProject(lay.slots[i].start)
-    }
-  }
-  const deleteClip = (id: string) => {
-    if (live.current.doc.clips.length < 2) {
-      setNotice('A project needs at least one clip. To remove the whole project, delete it in the sidebar.')
-      return
-    }
-    const i = live.current.doc.clips.findIndex((c) => c.id === id)
-    setClips((cs) => cs.filter((c) => c.id !== id))
-    setSelected(null)
-    afterRender.current = () => {
-      const { doc, lay } = live.current
-      const j = Math.min(i, doc.clips.length - 1)
-      setFocusId(doc.clips[j].id)
-      seekProject(lay.slots[j].start)
-    }
-  }
+  // ---- Clips on the timeline -----------------------------------------------------------
+  // Each tile is a kept piece of a clip (see clipOps.ts). These change the clip list; what
+  // follows the footage (text, sounds, comments, markers, layers) moves with it.
+  const tilesNow = () => tilesOf(live.current.doc.clips, live.current.lay)
   const afterRender = useRef<(() => void) | null>(null)
   useEffect(() => {
     const f = afterRender.current
     afterRender.current = null
     f?.()
   })
-
-  // Trimming a clip from its tile on the project timeline (dt is seconds on screen).
-  const trimBase = useRef<{ id: string; edit: EditState } | null>(null)
-  const trimClip = (id: string, which: 'start' | 'end', phase: 'start' | 'move' | 'end', dt: number) => {
-    const i = live.current.doc.clips.findIndex((c) => c.id === id)
+  // After a change, select the tile at place k and put the playhead at its start.
+  const landOn = (k: number, select = true) => {
+    afterRender.current = () => {
+      const ts = tilesNow()
+      const t = ts[Math.max(0, Math.min(k, ts.length - 1))]
+      if (!t) return
+      setFocusId(t.clip.id)
+      seekClip(t.index, t.a)
+      if (select) setSelected({ kind: 'clip', id: t.key })
+    }
+  }
+  // Drag a tile along the main row: it moves to place `to` among the others. A piece of a clip
+  // with cuts becomes a clip of its own.
+  const moveTile = (t: Tile, to: number) => {
+    const all = tilesNow()
+    const me = all.find((x) => x.key === t.key)
+    if (!me) return
+    const segs: Seg[] = segsOf(all.filter((x) => x.key !== t.key))
+    segs.splice(to, 0, { clip: me.clip, piece: me.piece, a: me.a, b: me.b })
+    setClips(() => rearrange(segs, live.current.zoom), { commit: true })
+    landOn(to)
+  }
+  // Delete on a tile takes it out (the clip, or that piece of it); the rest closes up.
+  const deleteTile = (t: Tile) => {
+    const all = tilesNow()
+    if (all.length < 2) {
+      setNotice('A video needs at least one clip. To remove the whole project, delete it in the sidebar.')
+      return
+    }
+    const k = all.findIndex((x) => x.key === t.key)
+    if (k < 0) return
+    setClips(() => rearrange(segsOf(all.filter((x) => x.key !== t.key)), live.current.zoom), { commit: true })
+    setSelected(null)
+    landOn(k, false)
+  }
+  // Dragging a tile's edge bars (dt is seconds on screen; inside a sped-up stretch a second on
+  // screen is more of the recording, so the edge stays under the pointer).
+  const trimBase = useRef<{ key: string; edit: EditState; a: number; b: number } | null>(null)
+  const trimTile = (t: Tile, which: 'l' | 'r', phase: 'start' | 'move' | 'end', dt: number) => {
+    const i = live.current.doc.clips.findIndex((c) => c.id === t.clip.id)
     const c = live.current.doc.clips[i]
     if (!c) return
     if (phase === 'start') {
-      trimBase.current = { id, edit: c.edit }
+      trimBase.current = { key: t.key, edit: c.edit, a: t.a, b: t.b }
       return
     }
     const base = trimBase.current
-    if (!base || base.id !== id) return
+    if (!base || base.key !== t.key) return
     if (phase === 'end') {
       trimBase.current = null
-      seekClip(i, which === 'start' ? startOf(c.edit) : c.edit.trim.end - 0.04)
+      const piece = tilesNow().find((x) => x.key === t.key)
+      if (piece) seekClip(i, which === 'l' ? piece.a : Math.max(piece.a, piece.b - 0.04))
       return
     }
     const { duration } = infoOf(c.media).data.video
-    const t0 = base.edit.trim[which]
-    const next = which === 'start' ? Math.min(Math.max(t0 + dt, 0), base.edit.trim.end - 0.5) : Math.min(Math.max(t0 + dt, base.edit.trim.start + 0.5), duration)
-    setClipEdit(id, () => trimEdge(base.edit, which, next))
-    seekClip(i, next, true)
+    const edge = which === 'l' ? base.a : base.b
+    const growing = which === 'l' ? dt < 0 : dt > 0
+    const rate = rateAt(base.edit, edge + (growing === (which === 'r') ? 1e-3 : -1e-3))
+    const target = Math.min(Math.max(edge + dt * rate, 0), duration)
+    setClipEdit(c.id, () => moveTileEdge(base.edit, base.a, which, target, duration))
+    seekClip(i, target, true)
+  }
+  // Dragging a tile up onto an overlay track: it leaves the main row (which closes up) and
+  // plays on top of the video from `start`, in the bottom-right corner to begin with.
+  const tileToLayer = (t: Tile, start: number, trackNo: number) => {
+    const all = tilesNow()
+    if (all.length < 2) {
+      setNotice('A video needs at least one clip in the main row, so this one has to stay there. Add another clip first.')
+      return
+    }
+    const c = t.clip
+    const rate = uniformRate(c.edit, t.a, t.b) ?? 1
+    const len = (t.b - t.a) / rate
+    const next = rearrange(segsOf(all.filter((x) => x.key !== t.key)), live.current.zoom)
+    const total = layout(next).total
+    const s0 = Math.min(Math.max(start, 0), Math.max(0, total - Math.min(len, total)))
+    const preset: LayerLayout = 'pip-bottom-right'
+    const b = layoutBoxes(preset, screenAspect, mediaAspect(c.media))!
+    const l: Layer = {
+      id: newId(),
+      media: c.media,
+      start: Math.round(s0 * 1000) / 1000,
+      end: Math.round(Math.min(s0 + len, total) * 1000) / 1000,
+      offset: Math.round(t.a * 1000) / 1000,
+      rate,
+      box: b.box,
+      fit: b.fit,
+      radius: b.radius,
+      shadow: b.shadow,
+      opacity: 1,
+      sound: { on: c.edit.videoSound.on, volume: c.edit.videoSound.volume },
+      layout: preset,
+    }
+    setClips(() => next, { commit: true, layers: (ls) => [...ls, { ...l, track: freeTrack(ls, l.start, l.end, trackNo) }] })
+    setSelected({ kind: 'layer', id: l.id })
+    afterRender.current = () => seekProject(l.start)
+  }
+  // Dragging a layer down into the main row puts it back in the sequence at place `to`.
+  const layerToClip = (id: string, to: number) => {
+    const l = live.current.doc.layers.find((x) => x.id === id)
+    const data = l && mediaRef.current[l.media]
+    if (!l || !data) return
+    const dur = data.video.duration
+    const a = Math.min(l.offset, Math.max(0, dur - 0.1))
+    const b = Math.min(dur, a + (Math.min(l.end, live.current.lay.total) - l.start) * l.rate)
+    if (b - a < 0.1) return
+    const clicks = infoOf(l.media).realClicks.filter((k) => k.t >= a && k.t <= b)
+    const filled = fillClipEdit({ trim: { start: a, end: b }, speeds: l.rate !== 1 ? [{ id: newId(), start: a, end: b, rate: l.rate }] : [], zooms: zoomsFromClicks(clicks) }, dur)
+    const clip: ClipState = { id: newId(), media: l.media, edit: { ...filled, videoSound: { on: l.sound.on, volume: l.sound.volume } }, fit: 'blur', useTest: false, cover: defaultCover(data) }
+    const segs = segsOf(tilesNow())
+    segs.splice(to, 0, { clip, piece: 0, a: clip.edit.trim.start, b: clip.edit.trim.end })
+    setClips(() => rearrange(segs, live.current.zoom), { commit: true, layers: (ls) => ls.filter((x) => x.id !== id) })
+    landOn(to)
+  }
+  // Takes a click out (no ripple, click sound or auto zoom), or brings it back.
+  const hideClick = (clipId: string, t: number, hide: boolean) => {
+    const ms = Math.round(t * 1000)
+    setClipEdit(clipId, (e) => {
+      const list = (e.hiddenClicks ?? []).filter((x) => Math.round(x * 1000) !== ms)
+      if (hide) return { ...e, hiddenClicks: [...list, ms / 1000].sort((x, y) => x - y), zooms: e.zooms.filter((z) => z.id !== `auto-${ms}`) }
+      const rest = { ...e }
+      delete rest.hiddenClicks
+      return list.length ? { ...rest, hiddenClicks: list } : rest
+    })
   }
 
   // Add clips, or files dropped on the timeline: each becomes a recording and a new clip
@@ -1765,7 +1852,7 @@ export function Preview({
       sound: { on: true, volume: 1 },
       layout: preset,
     }
-    setLayers((ls) => [...ls, l])
+    setLayers((ls) => [...ls, { ...l, track: freeTrack(ls, l.start, l.end) }])
     setMode('edit')
     setSelected({ kind: 'layer', id: l.id })
     if (Math.abs(nowT() - l.start) > 1e-3) seekProject(l.start)
@@ -1806,7 +1893,29 @@ export function Preview({
   }
 
   const shadowCss = (s: number) => (s > 0 ? `0 ${s * 1.6}cqw ${s * 4}cqw rgba(0,0,0,${0.15 + s * 0.35})` : 'none')
-  const layerCardsEl = doc.layers.map((l) => {
+  // While a box is dragged on the video: the grid, the margins and the lines it snapped to.
+  const [guides, setGuides] = useState<Guides | null>(null)
+  // Where the main video is at the playhead: a layer's mainBox while one moves it, else the
+  // clip's own box (or the whole area). Changing it changes whichever that is.
+  const mainBoxNow = (): { box: Box; layer?: string } => {
+    const shown = drawOrder(doc.layers.filter((l) => mediaMap[l.media]))
+    const mb = mainBoxAt(shown, time, lay.total)
+    if (mb && mb.f > 0) return { box: mb.box, layer: mb.layer.id }
+    return { box: clips[activeIdx]?.box ?? FULL }
+  }
+  // The pictures on the video at the playhead, to snap a dragged box to.
+  const boxesNow = (except?: string): Box[] => {
+    const out: Box[] = []
+    const m = mainBoxNow().box
+    if (except !== 'main' && (m.w < 0.999 || m.h < 0.999)) out.push(fitInBox(m, screenAspect, screenAspect, 'fit'))
+    for (const l of doc.layers) {
+      const data = mediaMap[l.media]
+      if (l.id === except || !data || !layerShowsNow(l)) continue
+      out.push(fitInBox(l.box, screenAspect, data.video.width / data.video.height, l.fit))
+    }
+    return out
+  }
+  const layerCardsEl = drawOrder(doc.layers).map((l) => {
     const data = mediaMap[l.media]
     if (!data) return null
     const r = fitInBox(l.box, screenAspect, data.video.width / data.video.height, l.fit)
@@ -1834,7 +1943,7 @@ export function Preview({
             : (e) => {
                 setSelected({ kind: 'layer', id: l.id })
                 pause()
-                dragBox(e, l.box, 'move', screenBox, screenAspect, (box) => patchLayer(l.id, { box }), () => {})
+                dragBox(e, l.box, 'move', screenBox, screenAspect, (box) => patchLayer(l.id, { box }), setGuides, undefined, boxesNow(l.id))
               }
         }
       >
@@ -1853,9 +1962,33 @@ export function Preview({
   })
   const screenBox = () => screenRef.current?.getBoundingClientRect()
   const selLayer = selected?.kind === 'layer' ? doc.layers.find((l) => l.id === selected.id) : undefined
+  // The selected clip's tile, when that clip is what the video shows: its box can be moved and
+  // resized on the video like a layer's.
+  const selClipId = selected?.kind === 'clip' ? selected.id.split('#')[0] : null
+  const mainNow = selClipId && clips[activeIdx]?.id === selClipId ? mainBoxNow() : null
   const layerHandlesEl =
-    !exportMode && selLayer && !playing && !commenting && mediaMap[selLayer.media] && layerShowsNow(selLayer) ? (
-      <LayerHandles box={selLayer.box} area={screenBox} areaAspect={screenAspect} onChange={(box) => patchLayer(selLayer.id, { box })} onClick={() => {}} />
+    exportMode || playing || commenting ? null : selLayer && mediaMap[selLayer.media] && layerShowsNow(selLayer) ? (
+      <BoxEditor
+        box={selLayer.box}
+        area={screenBox}
+        areaAspect={screenAspect}
+        others={boxesNow(selLayer.id)}
+        onChange={(box) => patchLayer(selLayer.id, { box })}
+        onGuides={setGuides}
+        onClick={() => {}}
+        label={layerMedia(selLayer.media)?.name}
+      />
+    ) : mainNow && selClipId ? (
+      <BoxEditor
+        box={mainNow.box}
+        area={screenBox}
+        areaAspect={screenAspect}
+        others={boxesNow('main')}
+        onChange={(box) => (mainNow.layer ? patchLayer(mainNow.layer, { mainBox: box }) : patchClip(selClipId, { box }))}
+        onGuides={setGuides}
+        onClick={() => {}}
+        label="The main video"
+      />
     ) : null
   function layerShowsNow(l: Layer) {
     return layerShows(l, time, lay.total) || (Math.abs(time - lay.total) < 1e-3 && l.end >= lay.total && l.start < lay.total)
@@ -2000,6 +2133,7 @@ export function Preview({
           </div>
         )}
         {layerHandlesEl}
+        {guides && !exportMode && <BoxGrid areaAspect={screenAspect} guides={guides} />}
         <TextLayer
           overlays={doc.edit.overlays}
           selectedId={selected?.kind === 'text' ? selected.id : null}
@@ -2019,29 +2153,16 @@ export function Preview({
 
   const multi = clips.length > 1
   const clipLabel = `Clip ${focusIdx + 1}`
-  const focusRect = rectOf(focus)
-  const tiles: ClipTile[] = clips.map((c, i) => ({
-    id: c.id,
-    name: infoOf(c.media).data.source.title || c.media,
-    src: mediaSrc(c.media, infoOf(c.media).data),
-    thumbAt: startOf(c.edit) + 0.05,
-    start: lay.slots[i].start,
-    end: lay.slots[i].end,
-    canTrim: true,
-  }))
-  const clickMarks: number[] = []
-  clips.forEach((c, i) => {
-    if (!c.edit.clickSound.on) return
-    for (const k of clicksOf(c)) {
-      if (k.t < c.edit.trim.start || k.t >= c.edit.trim.end || inSection(c.edit.cuts, k.t)) continue
-      clickMarks.push(lay.slots[i].start + outputTime(c.edit, k.t))
+  const clipMeta = (c: ClipState): ClipMeta => {
+    const info = infoOf(c.media)
+    return {
+      name: info.data.source.title || c.media,
+      src: mediaSrc(c.media, info.data),
+      duration: info.data.video.duration,
+      clicks: allClicksOf(c),
+      needsFit: !rectOf(c).full,
     }
-  })
-  // Markers in the clip open below, in its recording time.
-  const focusSlot = lay.slots[focusIdx]
-  const focusMarkers = doc.markers
-    .filter((m) => focusSlot && m.t >= focusSlot.start - 1e-6 && (m.t < focusSlot.end || (focusIdx === clips.length - 1 && m.t <= focusSlot.end + 1e-6)))
-    .map((m) => ({ id: m.id, t: recordingTimeAt(focus.edit, m.t - focusSlot.start) }))
+  }
   const audioEdit: AudioEdit = { ...focus.edit, ...doc.edit }
   const setAudioEdit = (f: (e: AudioEdit) => AudioEdit) => {
     const next = f({ ...focus.edit, ...doc.edit })
@@ -2229,8 +2350,8 @@ export function Preview({
                 </div>
               </FloatingCard>
             )}
-            <button onClick={cutAtPlayhead} title="Cut the clip at the playhead (⌘B)">
-              Cut <kbd>⌘B</kbd>
+            <button onClick={splitAtPlayhead} title="Split the clip at the playhead into two clips (⌘B)">
+              Split <kbd>⌘B</kbd>
             </button>
             <button
               className={commenting ? 'on' : ''}
@@ -2283,13 +2404,21 @@ export function Preview({
           <button className="btn primary" disabled={!canUndo} onClick={undo} title="Undo the last change (⌘Z)">
             Undo
           </button>
+          {/* Purple while there are changes to save; a quiet grey "Saved" once they're on disk
+              (edits also save by themselves after a few quiet seconds). */}
           <button
-            className={`btn primary${saveState === 'error' ? ' save-error' : ''}`}
+            className={`btn primary save-btn${saveState === 'error' ? ' save-error' : ''}`}
             disabled={saveState === 'saved' || saveState === 'saving'}
             onClick={() => void saveNow()}
-            title={saveState === 'error' ? "Couldn't save. Click to retry (⌘S)" : 'Save (⌘S)'}
+            title={
+              saveState === 'error'
+                ? "Couldn't save. Click to retry (⌘S)"
+                : saveState === 'dirty'
+                  ? 'Save your changes (⌘S). They also save by themselves after a few quiet seconds.'
+                  : 'All changes are saved'
+            }
           >
-            Save
+            {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : 'Save'}
           </button>
         </div>
       </div>
@@ -2300,28 +2429,29 @@ export function Preview({
             total={lay.total}
             time={time}
             playing={playing}
-            clips={tiles}
-            focusId={focus.id}
+            clips={clips}
+            lay={lay}
+            meta={clipMeta}
+            zoom={zoom}
             project={doc.edit}
             setProject={setProject}
-            clickMarks={clickMarks}
+            setClipEdit={setClipEdit}
+            patchClip={patchClip}
             commentMarks={openComments.map((c) => c.t)}
             markers={doc.markers}
-            onMarker={goToMarker}
-            onDeleteMarker={(id) => {
-              setMarkers((ms) => ms.filter((m) => m.id !== id))
-              setSelected(null)
-            }}
+            setMarkers={setMarkers}
             selected={selected}
             setSelected={setSelected}
             onSeek={seekProject}
-            onFocusClip={(id, at) => {
-              setFocusId(id)
-              if (at !== undefined) seekProject(at)
-            }}
-            onMoveClip={moveClip}
-            onDeleteClip={deleteClip}
-            onTrimClip={trimClip}
+            onSeekClip={seekClip}
+            onFocusClip={setFocusId}
+            onSplit={splitAtPlayhead}
+            onDeleteTile={deleteTile}
+            onMoveTile={moveTile}
+            onTrimTile={trimTile}
+            onTileToLayer={tileToLayer}
+            onLayerToClip={layerToClip}
+            onHideClick={hideClick}
             onAddFiles={(files) => void addFiles(files)}
             hoverSave={hoverSave}
             hoverRestore={hoverRestore}
@@ -2332,52 +2462,6 @@ export function Preview({
             setLayers={setLayers}
             layerMedia={layerMedia}
             areaAspect={screenAspect}
-          />
-
-          {multi && (
-            <div className="clip-head">
-              <strong>{clipLabel}</strong>
-              <span className="muted small clip-name">{infoOf(focus.media).data.source.title || focus.media}</span>
-              {!focusRect.full && (
-                <div className="chips fit-chips" role="group" aria-label="How this clip fits the frame">
-                  <span className="muted small">Fit</span>
-                  {FITS.map((f) => (
-                    <button key={f.id} className={focus.fit === f.id ? 'on' : ''} title={f.note} onClick={() => patchClip(focus.id, { fit: f.id })}>
-                      {f.title}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <button className="reset-btn clip-remove" onClick={() => deleteClip(focus.id)} title="Take this clip out of the project (Undo brings it back)">
-                Remove clip
-              </button>
-            </div>
-          )}
-
-          <Timeline
-            key={focus.id}
-            src={mediaSrc(focus.media, focusInfo.data)}
-            duration={focusInfo.data.video.duration}
-            time={activeIdx === focusIdx ? clipTime : NaN}
-            getTime={() => (pos.current.i === focusIdx ? pos.current.r : focus.edit.trim.start)}
-            edit={focus.edit}
-            setEdit={(f) => setClipEdit(focus.id, f)}
-            defaults={zoom}
-            clicks={focusClicks.map((c) => c.t)}
-            selected={selected}
-            setSelected={setSelected}
-            onSeek={(r, free) => seekClip(focusIdx, r, free)}
-            candidates={candidates}
-            onRestoreZoom={(z) => {
-              setClipEdit(focus.id, (e) => ({ ...e, zooms: [...e.zooms, z] }))
-              setSelected({ kind: 'zoom', id: z.id })
-            }}
-            playing={playing}
-            hoverSave={hoverSave}
-            hoverRestore={hoverRestore}
-            hoverCommit={hoverCommit}
-            markers={focusMarkers}
-            onMarker={goToMarker}
           />
 
           <section className="panel comments">

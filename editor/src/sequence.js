@@ -120,7 +120,22 @@ export function fillClipEdit(edit, duration, clicks = []) {
     zooms: Array.isArray(e.zooms) ? e.zooms : zoomsFromClicks(clicks),
     clickSound: { ...DEFAULT_CLICK_SOUND, ...(e.clickSound ?? {}) },
     videoSound: { ...DEFAULT_VIDEO_SOUND, ...(e.videoSound ?? {}) },
+    ...(Array.isArray(e.hiddenClicks) && e.hiddenClicks.length ? { hiddenClicks: e.hiddenClicks } : {}),
   }
+}
+
+// Clicks you took out (Delete on a click's tick): recording times, matched to the millisecond.
+// A hidden click has no ripple, no click sound and no auto zoom.
+const msOf = (t) => Math.round(t * 1000)
+export function isHiddenClick(edit, t) {
+  const h = edit && Array.isArray(edit.hiddenClicks) ? edit.hiddenClicks : null
+  return !!h && h.some((x) => msOf(x) === msOf(t))
+}
+export function shownClicks(clicks, edit) {
+  const h = edit && Array.isArray(edit.hiddenClicks) ? edit.hiddenClicks : null
+  if (!h || !h.length) return clicks
+  const set = new Set(h.map(msOf))
+  return clicks.filter((c) => !set.has(msOf(c.t)))
 }
 
 // A recording's clicks (from events.json). Takes with no logged clicks can still try the
@@ -157,8 +172,38 @@ export function openClip(clip, events) {
       zooms: e.zooms,
       clickSound: e.clickSound,
       videoSound: e.videoSound,
+      ...(Array.isArray(e.hiddenClicks) && e.hiddenClicks.length ? { hiddenClicks: e.hiddenClicks } : {}),
     },
   }
+}
+
+// The end a clip's zooms are squeezed to finish by (cameraAt's limit): the end of its trim,
+// unless the clips after it carry straight on in the same recording (a clip split in two with
+// ⌘B), in which case a zoom running across the split carries on into the next clip.
+export function zoomLimit(clips, i) {
+  let end = clips[i].edit.trim.end
+  for (let k = i; k + 1 < clips.length; k++) {
+    const a = clips[k]
+    const b = clips[k + 1]
+    if (b.media !== a.media || Math.abs(b.edit.trim.start - a.edit.trim.end) > 1e-6) break
+    end = b.edit.trim.end
+  }
+  return end
+}
+
+// The kept pieces of a clip, in recording time: its trim with the cuts taken out.
+export function keptPieces(edit) {
+  const cuts = [...edit.cuts].sort((a, b) => a.start - b.start)
+  const out = []
+  let a = edit.trim.start
+  for (const c of cuts) {
+    if (c.end <= a + 1e-6) continue
+    if (c.start >= edit.trim.end - 1e-6) break
+    if (c.start > a + 1e-6) out.push({ a, b: Math.min(c.start, edit.trim.end) })
+    a = Math.max(a, c.end)
+  }
+  if (edit.trim.end > a + 1e-6) out.push({ a, b: edit.trim.end })
+  return out
 }
 
 // Where a clip's picture sits in the frame (which has the first clip's shape), as fractions
@@ -268,7 +313,40 @@ export function normalizeLayer(raw, clips = []) {
   }
   if (preset) out.layout = preset
   if (isBox(raw.mainBox)) out.mainBox = raw.mainBox
+  if (Number.isInteger(raw.track) && raw.track >= 0) out.track = Math.min(raw.track, 50)
   return out
+}
+
+// Overlay tracks. Each layer sits on a track above the main video; a higher track is drawn on
+// top. A layer without one (files from before tracks) gets the lowest track above every
+// earlier layer it overlaps in time, so it draws exactly as it did when later layers were
+// simply drawn over earlier ones. Returns the same list when nothing needed a track.
+const overlaps = (a, b) => a.start < b.end - 1e-6 && b.start < a.end - 1e-6
+export function assignTracks(layers) {
+  if (layers.every((l) => Number.isInteger(l.track))) return layers
+  const out = []
+  for (const l of layers) {
+    if (Number.isInteger(l.track)) {
+      out.push(l)
+      continue
+    }
+    let track = 0
+    for (const o of out) if (overlaps(o, l)) track = Math.max(track, o.track + 1)
+    out.push({ ...l, track })
+  }
+  return out
+}
+// The order layers are drawn in, bottom first: by track, then by their place in the list.
+export function drawOrder(layers) {
+  return layers
+    .map((l, i) => ({ l, i }))
+    .sort((a, b) => (a.l.track ?? 0) - (b.l.track ?? 0) || a.i - b.i)
+    .map((x) => x.l)
+}
+// The lowest track from `from` up where a layer from start to end doesn't run into another one.
+export function freeTrack(layers, start, end, from = 0, except) {
+  for (let t = from; t < 60; t++) if (!layers.some((l) => l.id !== except && (l.track ?? 0) === t && overlaps(l, { start, end }))) return t
+  return from
 }
 
 // The recording time a layer shows at project time T (held on its last frame past the end).
@@ -384,13 +462,22 @@ export function followFootage(from, to, opts = {}) {
   const lb = layout(to.clips)
   const keep = opts.keep ?? (() => false)
   const where = new Map(to.clips.map((c, i) => [c.id, i]))
+  const fromIds = new Set(from.clips.map((c) => c.id))
+  // Whether clip c still plays recording time r (inside its trim, not in a cut).
+  const plays = (c, r) => r >= c.edit.trim.start - 1e-6 && r <= c.edit.trim.end + 1e-6 && !inSection(c.edit.cuts, r)
   const map = (T) => {
     if (!(T >= 0)) return T
     // A time that didn't move keeps its exact value, so nothing drifts by rounding.
     const out = (v) => (Math.abs(v - T) < 1e-6 ? T : round6(v))
     const { index, r } = locate(la, from.clips, T)
     if (index < 0) return T
-    const j = where.get(from.clips[index].id)
+    const was = from.clips[index]
+    const j = where.get(was.id)
+    if (j !== undefined && plays(to.clips[j], r)) return out(projectTime(lb, to.clips, j, r))
+    // Its footage went to a new clip of the same recording (a clip split in two, or a piece of
+    // it moved somewhere else): follow it there.
+    const k = to.clips.findIndex((c) => !fromIds.has(c.id) && c.media === was.media && plays(c, r))
+    if (k >= 0) return out(projectTime(lb, to.clips, k, r))
     if (j !== undefined) return out(projectTime(lb, to.clips, j, r))
     // The clip is gone: stay where it was, which is now where the next surviving clip starts.
     for (let k = index + 1; k < from.clips.length; k++) {

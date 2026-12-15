@@ -1,80 +1,101 @@
 import { useEffect, useRef, useState } from 'react'
 import { soundTitle, type LibraryItem, type MusicTrack, type SoundCue } from './audio'
-import { fmt } from './edit'
+import { tilesOf, type ClipState, type Tile } from './clipOps'
+import { fmt, type EditState, type SpeedSection } from './edit'
 import type { TextOverlay } from './overlay'
 import { LAYER_POP_W, LayerPopover, MusicPopover, SoundPopover, TEXT_POP_W, TextPopover, type LayerInfo } from './Popovers'
-import { layoutBoxes } from './sequence.js'
-import type { Sel } from './Timeline'
-import type { Layer, LayerLayout, ProjectEdit } from './types'
+import { freeTrack, inSection, isHiddenClick, layoutBoxes, projectTime, recordingTimeAt, shownClicks, zoomsFromClicks, type Layout } from './sequence.js'
+import { dropEmpty, MIN_TOTAL, round3, SpeedPopover, useReveal, ZoomPopover, zoomOfSel, type Sel } from './Timeline'
+import type { Layer, LayerLayout, Marker, ProjectEdit } from './types'
+import { focusAt as panFocusAt, newId, panTimes, resolveZoom, zoomSpan, type ClickPoint, type PanPoint, type Zoom, type ZoomSettings } from './zoom'
 
-// The project timeline: the clips in order, then text and sounds, all in project time
-// (seconds into the finished video). One second is the same width everywhere, so a clip's
-// tile is as long as it plays.
+// The one timeline, in project time (seconds into the finished video). Top to bottom: the
+// ruler with markers, the overlay tracks (layers, highest track on top), the main row of clips
+// as filmstrip tiles, then the Zoom, Speed, Text and Sound lanes. One second is the same width
+// everywhere. Zooms and speed sections belong to their clip's footage (recording time) and are
+// shown and edited where that footage plays.
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 const round = (v: number) => Math.round(v * 100) / 100
 const MIN_LEN = 0.3
+const MIN_WIN = 1 // the closest you can zoom the timeline, in seconds
 
-// Kept in step with the CSS (.ptl) so pop-ups can sit under their lane.
+// Vertical layout, kept in step with the CSS (.ptl) so drags and pop-ups know the rows.
 const RULER_H = 22
-const CLIPS_H = 44
+const OV_ROW = 28 // one overlay track
+const OV_EMPTY = 16 // the empty overlay track shown before there are any layers
+const MAIN_H = 44
 const LANE_GAP = 6
-const LANE_H = 34
-const LAYER_ROW = 30 // one more row of the Layers lane, for layers that overlap in time
+const LANE_H = 30
+const GHOST_ROW = 22 // the row of dotted "add back" buttons under the zoom lane
 const POP_W = 340
 
-// A layer's recording, as the Layers lane and its pop-up show it.
+// A layer's recording, as the overlay tracks and the layer pop-up show it.
 export interface LayerMedia extends LayerInfo {
   src: string
   aspect: number // width / height
 }
 
-export interface ClipTile {
-  id: string
+// What the timeline needs to know about a clip's recording.
+export interface ClipMeta {
   name: string
   src: string
-  thumbAt: number // recording time of the frame on the tile
-  start: number // project time
-  end: number
-  // Pull the start or end of the clip's trim by `dt` seconds of footage (drag the tile's edge bars).
-  canTrim: boolean
+  duration: number
+  clicks: ClickPoint[] // every click, hidden ones too (recording time)
+  needsFit: boolean // its shape differs from the frame's, so Fit matters
 }
+
+type Phase = 'start' | 'move' | 'end'
 
 interface Props {
   total: number
   time: number
   playing: boolean
-  clips: ClipTile[]
-  focusId: string | null
+  clips: ClipState[]
+  lay: Layout
+  meta: (c: ClipState) => ClipMeta
+  zoom: ZoomSettings
   project: ProjectEdit
   setProject: (f: (p: ProjectEdit) => ProjectEdit) => void
-  clickMarks: number[] // project times of click sounds
+  setClipEdit: (id: string, f: (e: EditState) => EditState) => void
+  patchClip: (id: string, patch: Partial<ClipState>) => void
   commentMarks: number[] // open comments
-  markers: { id: string; t: number }[] // dropped with M
-  onMarker: (id: string) => void
-  onDeleteMarker: (id: string) => void
+  markers: Marker[] // dropped with M
+  setMarkers: (f: (ms: Marker[]) => Marker[]) => void
   selected: Sel | null
   setSelected: (s: Sel | null) => void
   onSeek: (T: number) => void
-  onFocusClip: (id: string, at?: number) => void
-  onMoveClip: (id: string, to: number) => void
-  onDeleteClip: (id: string) => void
-  onTrimClip: (id: string, which: 'start' | 'end', phase: 'start' | 'move' | 'end', dt: number) => void
+  onSeekClip: (i: number, r: number, free?: boolean) => void
+  onFocusClip: (id: string) => void
+  onSplit: () => void
+  onDeleteTile: (t: Tile) => void
+  onMoveTile: (t: Tile, to: number) => void
+  onTrimTile: (t: Tile, which: 'l' | 'r', phase: Phase, dt: number) => void
+  onTileToLayer: (t: Tile, start: number, track: number) => void
+  onLayerToClip: (id: string, to: number) => void
+  onHideClick: (clipId: string, t: number, hide: boolean) => void
   onAddFiles: (files: File[]) => void
   hoverSave: () => void
   hoverRestore: () => void
   hoverCommit: () => void
   library: LibraryItem[]
   onListen: (sound: string, volume: number) => void
-  // Recordings shown on top of the video (project time), and what they show.
   layers: Layer[]
   setLayers: (f: (ls: Layer[]) => Layer[]) => void
   layerMedia: (media: string) => LayerMedia | null
   areaAspect: number // the recording area's width / height, for the layouts
 }
 
+// A tile or a layer being dragged somewhere: along its row, up onto an overlay track, or
+// down into the main row.
+type Drag =
+  | { kind: 'tile'; key: string; dx: number; zone: 'main'; to: number }
+  | { kind: 'tile'; key: string; dx: number; zone: 'track'; track: number; start: number }
+  | { kind: 'layer'; id: string; zone: 'track'; track: number; start: number }
+  | { kind: 'layer'; id: string; zone: 'main'; to: number }
+
 export function ProjectTimeline(p: Props) {
-  const { total, project, setProject, selected, setSelected } = p
+  const { total, project, setProject, selected, setSelected, clips, lay, zoom: defaults } = p
   const ref = useRef<HTMLDivElement>(null)
   const [w, setW] = useState(0)
   const [dragging, setDragging] = useState(false)
@@ -82,9 +103,13 @@ export function ProjectTimeline(p: Props) {
   const [hoverT, setHoverT] = useState<number | null>(null)
   const hovering = useRef(false)
   const snapAt = useRef<number | null>(null)
-  // A clip being dragged to a new place: where the pointer has it, and where it would land.
-  const [move, setMove] = useState<{ id: string; dx: number; to: number } | null>(null)
+  const [drag, setDrag] = useState<Drag | null>(null)
   const [dropping, setDropping] = useState(false)
+  // A zoom opened by double-clicking it: the timeline closes in on it.
+  const [openZoom, setOpenZoom] = useState<{ id: string; clip: string } | null>(null)
+  const lastTap = useRef<{ id: string; at: number } | null>(null)
+  // Zoomed-in stretch of the timeline (+ / - / ⌘-scroll), or null to show everything.
+  const [win, setWin] = useState<{ vs: number; len: number } | null>(null)
   const live = useRef(p)
   live.current = p
 
@@ -98,6 +123,17 @@ export function ProjectTimeline(p: Props) {
     return () => ro.disconnect()
   }, [])
 
+  // ---- Where things are ---------------------------------------------------------------
+  const tiles = tilesOf(clips, lay)
+  const slotStart = (i: number) => lay.slots[i]?.start ?? 0
+  // Project time of recording time r in clip i (clamped into its kept footage), and back.
+  const P = (i: number, r: number) => projectTime(lay, clips, i, r)
+  const R = (i: number, T: number, edit = clips[i].edit) => {
+    const s = lay.slots[i]
+    return recordingTimeAt(edit, Math.max(0, Math.min(T, s ? s.end : T) - slotStart(i)))
+  }
+  const clipIndex = (id: string | undefined) => clips.findIndex((c) => c.id === id)
+
   // While a clip's edge is dragged the scale holds still, so the edge stays under the pointer.
   const [frozen, setFrozen] = useState<number | null>(null)
   // The scale never shrinks while the project is open: trimming, cutting or removing clips
@@ -105,16 +141,44 @@ export function ProjectTimeline(p: Props) {
   const widest = useRef(total)
   widest.current = Math.max(widest.current, total)
   const len = Math.max(total, frozen ?? 0, widest.current, 0.01)
-  const lp = (t: number) => `${(clamp(t, 0, len) / len) * 100}%`
-  const lw = (a: number, b: number) => `${((clamp(b, 0, len) - clamp(a, 0, len)) / len) * 100}%`
+
+  // The stretch on screen: everything, a stretch zoomed into, or the zoom that's open.
+  const selZoomClip = selected?.clip ? clipIndex(selected.clip) : -1
+  const openIdx = openZoom ? clipIndex(openZoom.clip) : -1
+  const openZ = openIdx >= 0 ? clips[openIdx].edit.zooms.find((z) => z.id === openZoom!.id) : undefined
+  const focusView = (() => {
+    if (!openZ || openIdx < 0) return null
+    const s = zoomSpan(openZ, defaults)
+    const a = P(openIdx, Math.max(s.start, clips[openIdx].edit.trim.start))
+    const b = P(openIdx, Math.min(s.end, clips[openIdx].edit.trim.end))
+    const pad = Math.max(1.2, (b - a) * 0.8)
+    const vs = Math.max(0, a - pad)
+    return { vs, len: Math.max(MIN_WIN, Math.min(len, b + pad) - vs) }
+  })()
+  const view = focusView ?? win ?? { vs: 0, len }
+  const vs = view.vs
+  const vlen = Math.max(view.len, 0.01)
+  const frac = (t: number) => (t - vs) / vlen
+  const lp = (t: number) => `${frac(t) * 100}%`
+  const lw = (a: number, b: number) => `${((b - a) / vlen) * 100}%`
+  const inV = (t: number) => t >= vs - 1e-6 && t <= vs + vlen + 1e-6
   const timeAt = (clientX: number) => {
     const r = ref.current!.getBoundingClientRect()
-    return clamp(((clientX - r.left) / r.width) * len, 0, len)
+    return clamp(vs + ((clientX - r.left) / r.width) * vlen, 0, len)
   }
 
-  const track = (e: React.PointerEvent, onMove: (clientX: number) => void, onEnd?: () => void) => {
+  useEffect(() => {
+    if (openZoom && !(selected && (selected.kind === 'zoom' || selected.kind === 'pan') && selected.clip === openZoom.clip && zoomOfSel(clips[clipIndex(openZoom.clip)]?.edit.zooms ?? [], selected)?.id === openZoom.id)) setOpenZoom(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected])
+
+  // ---- Dragging -----------------------------------------------------------------------
+  const track = (e: React.PointerEvent, onMove: (clientX: number, clientY: number, ev: PointerEvent) => void, onEnd?: () => void) => {
     e.preventDefault()
     e.stopPropagation()
+    // preventDefault keeps focus where it was: let go of a text field (the project name,
+    // say), so Delete, ⌘B and ⌘Z reach the timeline instead of editing that text.
+    blurField()
     setDragging(true)
     const end = () => {
       window.removeEventListener('pointermove', mv)
@@ -125,40 +189,41 @@ export function ProjectTimeline(p: Props) {
     }
     const mv = (ev: PointerEvent) => {
       if (ev.buttons === 0) return end()
-      onMove(ev.clientX)
+      onMove(ev.clientX, ev.clientY, ev)
     }
     window.addEventListener('pointermove', mv)
     window.addEventListener('pointerup', end)
     window.addEventListener('pointercancel', end)
   }
+  // dt is seconds of project time on screen.
   const startDrag = (e: React.PointerEvent, onMove: (dt: number) => void, onEnd?: () => void) => {
     const rect = ref.current!.getBoundingClientRect()
     const x0 = e.clientX
-    track(e, (x) => onMove(((x - x0) / rect.width) * len), onEnd)
+    track(e, (x) => onMove(((x - x0) / rect.width) * vlen), onEnd)
   }
 
-  // Scrubbing the ruler moves the playhead; where you let go, that clip opens below.
+  // Scrubbing the ruler moves the playhead.
   const scrub = (e: React.PointerEvent) => {
-    setSelected(null)
+    if (!focusView) setSelected(null)
     let at = timeAt(e.clientX)
     p.onSeek(at)
     track(
       e,
       (x) => p.onSeek((at = timeAt(x))),
-      () => focusAt(at),
+      () => focusClipAt(at),
     )
   }
-  const focusAt = (t: number) => {
-    const tiles = live.current.clips
-    const c = tiles.find((x, i) => t < x.end || i === tiles.length - 1)
-    if (c && c.id !== live.current.focusId) p.onFocusClip(c.id)
+  const focusClipAt = (t: number) => {
+    const ts = tilesOf(live.current.clips, live.current.lay)
+    const c = ts.find((x, i) => t < x.end || i === ts.length - 1)
+    if (c) p.onFocusClip(c.clip.id)
   }
 
   // Hovering previews that moment; leaving puts the playhead back.
   const onHover = (e: React.PointerEvent) => {
     if (dragging || p.playing || e.buttons !== 0) return
-    if ((e.target as Element).closest('.tl-pop')) return endHover()
-    const t = timeAt(e.clientX)
+    if ((e.target as Element).closest('.tl-pop, .tl-zoomctl')) return endHover()
+    const t = Math.min(timeAt(e.clientX), total)
     if (!hovering.current) {
       hovering.current = true
       snapAt.current = null
@@ -184,7 +249,7 @@ export function ProjectTimeline(p: Props) {
   // Pulls a time onto the playhead when it is within about 10px of it.
   const snapper = () => {
     const at = snapAt.current ?? p.time
-    const threshold = (10 / Math.max(w, 1)) * len
+    const threshold = (10 / Math.max(w, 1)) * vlen
     return (t: number) => {
       const hit = Math.abs(t - at) < threshold
       setSnap({ t: at, hit })
@@ -192,81 +257,357 @@ export function ProjectTimeline(p: Props) {
     }
   }
 
-  // ---- Clips --------------------------------------------------------------------
-  // Press a clip to open it on the clip timeline below (and put the playhead where you
-  // pressed). Press and drag to move it: the others make room, and the viewer shows it.
-  const pressClip = (c: ClipTile, index: number) => (e: React.PointerEvent) => {
+  // ---- Zooming the timeline -------------------------------------------------------------
+  const zoomBy = (factor: number, anchor = 0.5) => {
+    if (focusView) return
+    const cur = win ?? { vs: 0, len }
+    const n = clamp(cur.len / factor, MIN_WIN, len)
+    if (n >= len - 1e-6) return setWin(null)
+    const at = cur.vs + anchor * cur.len
+    setWin({ vs: clamp(at - anchor * n, 0, Math.max(0, len - n)), len: n })
+  }
+  const playAnchor = () => {
+    const f = frac(live.current.time)
+    return f >= 0 && f <= 1 ? f : 0.5
+  }
+  const api = useRef({ zoomBy, playAnchor, win, focus: false, vlen, len })
+  api.current = { zoomBy, playAnchor, win, focus: !!focusView, vlen, len }
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      const a = api.current
+      if (a.focus) return
+      const rect = el.getBoundingClientRect()
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault()
+        a.zoomBy(Math.exp(clamp(-e.deltaY * 0.02, -0.25, 0.25)), clamp((e.clientX - rect.left) / rect.width, 0, 1))
+      } else if (a.win && (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey)) {
+        e.preventDefault()
+        const d = e.shiftKey && Math.abs(e.deltaX) < Math.abs(e.deltaY) ? e.deltaY : e.deltaX
+        const wv = a.win
+        setWin({ vs: clamp(wv.vs + (d / rect.width) * a.vlen, 0, Math.max(0, a.len - wv.len)), len: wv.len })
+      }
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+  // While playing, a zoomed timeline turns the page to follow the playhead.
+  useEffect(() => {
+    if (!win || focusView || dragging) return
+    if (p.time < win.vs - 1e-6 || p.time > win.vs + win.len) setWin({ vs: clamp(p.time - win.len * 0.15, 0, Math.max(0, len - win.len)), len: win.len })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.time])
+
+  // ---- Vertical rows ---------------------------------------------------------------------
+  const tracks = p.layers.length ? Math.max(...p.layers.map((l) => l.track ?? 0)) + 1 : 0
+  const ovH = tracks ? tracks * OV_ROW : OV_EMPTY
+  const ovTop = RULER_H
+  const mainTop = ovTop + ovH + LANE_GAP
+  const mainBottom = mainTop + MAIN_H
+  const zoomTop = mainBottom + LANE_GAP
+  // The overlay track at a height on the timeline (above the top one makes a new one), or
+  // 'main' for the main row and below.
+  const zoneAt = (y: number): number | 'main' => {
+    if (y >= mainTop - LANE_GAP / 2) return 'main'
+    if (!tracks) return 0
+    if (y < ovTop) return tracks
+    return clamp(tracks - 1 - Math.floor((y - ovTop) / OV_ROW), 0, tracks - 1)
+  }
+  const trackTop = (t: number) => (t >= tracks ? ovTop - OV_ROW + 2 : ovTop + (tracks - 1 - t) * OV_ROW)
+
+  // ---- Clips -----------------------------------------------------------------------------
+  // Press a tile to select it (purple outline and edge bars) and put the playhead there. Drag
+  // it along to move it, or up onto an overlay track to put it on top of the video there.
+  const pressTile = (t: Tile, k: number) => (e: React.PointerEvent) => {
     if (e.button !== 0) return
     const x0 = e.clientX
-    const at = timeAt(e.clientX)
-    setSelected({ kind: 'clip', id: c.id })
-    p.onFocusClip(c.id, at)
+    const y0 = e.clientY
+    const grab = timeAt(e.clientX) - t.start
+    setSelected({ kind: 'clip', id: t.key })
+    p.onFocusClip(t.clip.id)
+    p.onSeek(clamp(timeAt(e.clientX), t.start, Math.max(t.start, t.end - 0.02)))
     const rect = ref.current!.getBoundingClientRect()
-    const tiles = live.current.clips
+    const all = tilesOf(live.current.clips, live.current.lay)
+    const others = all.filter((x) => x.key !== t.key)
+    const tlen = t.end - t.start
     let moved = false
-    let landAt = index
+    let last: Drag | null = null
     track(
       e,
-      (x) => {
-        if (!moved && Math.abs(x - x0) < 4) return
-        if (!moved) p.onSeek(c.start) // show the clip you're moving
+      (x, y) => {
+        if (!moved && Math.hypot(x - x0, y - y0) < 4) return
         moved = true
-        const dx = x - x0
-        // Where the dragged clip's middle is now, against the middles of the others.
-        const mid = ((c.start + c.end) / 2 / len) * rect.width + dx
-        let to = 0
-        tiles.forEach((o, k) => {
-          if (k === index) return
-          const om = ((o.start + o.end) / 2 / len) * rect.width
-          if (mid > om) to++
-        })
-        landAt = to
-        setMove({ id: c.id, dx, to })
+        const zone = zoneAt(y - rect.top)
+        if (zone === 'main') {
+          // Where the dragged tile's middle is now, against the middles of the others.
+          const mid = (frac((t.start + t.end) / 2) * rect.width) + (x - x0)
+          let to = 0
+          others.forEach((o) => {
+            if (mid > frac((o.start + o.end) / 2) * rect.width) to++
+          })
+          last = { kind: 'tile', key: t.key, dx: x - x0, zone: 'main', to }
+        } else {
+          // Its place in time once the main row closes up behind it.
+          const rest = total - tlen
+          const start = round(clamp(timeAt(x) - grab, 0, Math.max(0, rest - Math.min(tlen, rest))))
+          last = { kind: 'tile', key: t.key, dx: x - x0, zone: 'track', track: zone, start }
+        }
+        setDrag(last)
       },
       () => {
-        setMove(null)
-        if (moved && landAt !== index) p.onMoveClip(c.id, landAt)
+        setDrag(null)
+        const d = last as Drag | null
+        if (!moved || !d || d.kind !== 'tile') return
+        if (d.zone === 'main') {
+          if (d.to !== k) p.onMoveTile(t, d.to)
+        } else p.onTileToLayer(t, d.start, d.track)
       },
     )
   }
 
-  // While a clip is being moved, the others close up and open a gap where it would land.
+  // While a tile is being moved, the others close up and open a gap where it would land (or
+  // just close up, when it's going onto an overlay track).
   const landing = new Map<string, number>()
-  if (move) {
-    const order = p.clips.filter((c) => c.id !== move.id)
-    order.splice(move.to, 0, p.clips.find((c) => c.id === move.id)!)
+  let insertAt: number | null = null
+  if (drag) {
+    const moving = drag.kind === 'tile' ? tiles.find((x) => x.key === drag.key) : undefined
+    const order = tiles.filter((x) => x !== moving)
+    if (drag.zone === 'main' && moving && drag.kind === 'tile') order.splice(drag.to, 0, moving)
     let acc = 0
-    for (const c of order) {
-      landing.set(c.id, acc)
-      acc += c.end - c.start
-    }
+    order.forEach((x, n) => {
+      if (drag.zone === 'main' && drag.kind === 'layer' && n === drag.to) insertAt = acc
+      landing.set(x.key, acc)
+      acc += x.end - x.start
+    })
+    if (drag.zone === 'main' && drag.kind === 'layer' && drag.to >= order.length) insertAt = acc
+    if (drag.zone === 'main' && drag.kind === 'tile' && moving) insertAt = landing.get(moving.key) ?? null
   }
-  const tileBox = (c: ClipTile) => {
-    if (!move) return { left: lp(c.start), width: lw(c.start, c.end) }
-    if (c.id === move.id) return { left: `calc(${lp(c.start)} + ${move.dx}px)`, width: lw(c.start, c.end) }
-    const at = landing.get(c.id) ?? c.start
-    return { left: lp(at), width: lw(at, at + c.end - c.start) }
+  const tileBox = (t: Tile) => {
+    if (!drag) return { left: lp(t.start), width: lw(t.start, t.end) }
+    if (drag.kind === 'tile' && t.key === drag.key) return { left: `calc(${lp(t.start)} + ${drag.dx}px)`, width: lw(t.start, t.end) }
+    const at = landing.get(t.key) ?? t.start
+    return { left: lp(at), width: lw(at, at + t.end - t.start) }
   }
 
-  const trimClip = (c: ClipTile, which: 'start' | 'end') => (e: React.PointerEvent) => {
-    p.onTrimClip(c.id, which, 'start', 0)
+  const trimTile = (t: Tile, which: 'l' | 'r') => (e: React.PointerEvent) => {
+    p.onTrimTile(t, which, 'start', 0)
     setFrozen(len)
     startDrag(
       e,
-      (dt) => p.onTrimClip(c.id, which, 'move', dt),
+      (dt) => p.onTrimTile(t, which, 'move', dt),
       () => {
         setFrozen(null)
-        p.onTrimClip(c.id, which, 'end', 0)
+        p.onTrimTile(t, which, 'end', 0)
       },
     )
   }
 
-  // ---- Text and sounds ------------------------------------------------------------
+  // ---- Zooms -------------------------------------------------------------------------------
+  const patchZoom = (clipId: string, id: string, patch: Partial<Zoom>) =>
+    p.setClipEdit(clipId, (e) => ({ ...e, zooms: e.zooms.map((z) => (z.id === id ? { ...z, ...patch } : z)) }))
+  const zoomPos = (i: number, z: Zoom) => {
+    const e = clips[i].edit
+    const s = zoomSpan(z, defaults)
+    const a = Math.max(s.start, e.trim.start)
+    const b = Math.min(s.end, e.trim.end)
+    if (b <= a) return null
+    const pa = P(i, a)
+    const pb = P(i, b)
+    return pb - pa > 1e-4 ? { pa, pb } : null
+  }
+  // Press a zoom to select it (the playhead goes where you pressed), drag it to move it,
+  // press twice quickly to open it on a closer timeline.
+  const pressZoom = (i: number, z: Zoom) => (e: React.PointerEvent) => {
+    const c = clips[i]
+    const x0 = e.clientX
+    const at0 = timeAt(e.clientX)
+    const p0 = P(i, z.t)
+    const t0 = z.t
+    const pans0 = z.pans
+    const rect = ref.current!.getBoundingClientRect()
+    let moved = false
+    track(
+      e,
+      (x) => {
+        if (Math.abs(x - x0) > 3) moved = true
+        if (!moved) return
+        setSelected({ kind: 'zoom', id: z.id, clip: c.id })
+        const nt = round3(R(i, p0 + ((x - x0) / rect.width) * vlen))
+        // Its pans move with it.
+        patchZoom(c.id, z.id, { t: nt, ...(pans0 ? { pans: pans0.map((q) => ({ ...q, t: round3(q.t + nt - t0) })) } : {}) })
+        p.onSeekClip(i, nt, true)
+      },
+      () => {
+        if (moved) return
+        const now = Date.now()
+        const prev = lastTap.current
+        setSelected({ kind: 'zoom', id: z.id, clip: c.id })
+        if (prev && prev.id === z.id && now - prev.at < 400) {
+          lastTap.current = null
+          setOpenZoom({ id: z.id, clip: c.id })
+        } else {
+          lastTap.current = { id: z.id, at: now }
+          const pos = zoomPos(i, z)
+          if (pos) p.onSeek(clamp(at0, pos.pa, Math.max(pos.pa, pos.pb - 0.02)))
+        }
+      },
+    )
+  }
+  // The edges of a selected zoom make it longer or shorter: the zoom-in and zoom-out times stay
+  // as they are and the hold takes up the change.
+  const dragZoomEdge = (i: number, which: 'l' | 'r', z: Zoom) => (e: React.PointerEvent) => {
+    const c = clips[i]
+    setSelected({ kind: 'zoom', id: z.id, clip: c.id })
+    const r = resolveZoom(z, defaults)
+    const t0 = z.t
+    const holdEnd0 = t0 + r.hold
+    const MIN_HOLD = Math.max(0, MIN_TOTAL - r.easeIn - r.easeOut)
+    const ps = P(i, t0 - r.easeIn)
+    const pe = P(i, holdEnd0 + r.easeOut)
+    const dur = p.meta(c).duration
+    startDrag(e, (dt) => {
+      if (which === 'l') {
+        const start = clamp(R(i, ps + dt), 0, Math.max(0, holdEnd0 - MIN_HOLD - r.easeIn))
+        const t = start + r.easeIn
+        patchZoom(c.id, z.id, { t: round(t), hold: round(holdEnd0 - t) })
+        p.onSeekClip(i, start, true)
+      } else {
+        const end = clamp(R(i, pe + dt), t0 + MIN_HOLD + r.easeOut, dur)
+        patchZoom(c.id, z.id, { hold: round(end - r.easeOut - t0) })
+        p.onSeekClip(i, end, true)
+      }
+    })
+  }
+  // The dividers of a selected zoom: the inner ones trade time between neighbouring parts; on an
+  // open zoom the outer ones change how long the zoom in and out take.
+  const dragDivider = (i: number, which: 0 | 1 | 2 | 3, z: Zoom) => (e: React.PointerEvent) => {
+    const c = clips[i]
+    const r = resolveZoom(z, defaults)
+    const t0 = z.t
+    const start0 = t0 - r.easeIn
+    const holdEnd0 = t0 + r.hold
+    const end0 = holdEnd0 + r.easeOut
+    const at0 = [P(i, start0), P(i, t0), P(i, holdEnd0), P(i, end0)][which]
+    startDrag(e, (dt) => {
+      const x = R(i, at0 + dt)
+      let t = t0
+      let easeIn = r.easeIn
+      let hold = r.hold
+      let easeOut = r.easeOut
+      if (which === 0) easeIn = t0 - Math.min(x, t0 - Math.max(0, MIN_TOTAL - r.hold - r.easeOut))
+      else if (which === 1) {
+        t = clamp(x, start0, holdEnd0)
+        easeIn = t - start0
+        hold = holdEnd0 - t
+      } else if (which === 2) {
+        const b = clamp(x, t0, end0)
+        hold = b - t0
+        easeOut = end0 - b
+      } else easeOut = Math.max(x, holdEnd0 + Math.max(0, MIN_TOTAL - r.easeIn - r.hold)) - holdEnd0
+      patchZoom(c.id, z.id, { t: round(t), easeIn: round(easeIn), hold: round(hold), easeOut: round(easeOut) })
+      p.onSeekClip(i, [t - easeIn, t, t + hold, t + hold + easeOut][which], true)
+    })
+  }
+  // Pans: press one to pick it (the playhead goes to it); drag it to change when it arrives.
+  const patchPan = (clipId: string, zid: string, id: string, patch: Partial<PanPoint>) =>
+    p.setClipEdit(clipId, (e) => ({
+      ...e,
+      zooms: e.zooms.map((x) => (x.id === zid ? { ...x, pans: (x.pans ?? []).map((q) => (q.id === id ? { ...q, ...patch } : q)).sort((a, b) => a.t - b.t) } : x)),
+    }))
+  const holdOf = (z: Zoom) => ({ a: z.t, b: z.t + resolveZoom(z, defaults).hold })
+  const dragPan = (i: number, z: Zoom, pan: PanPoint) => (e: React.PointerEvent) => {
+    const c = clips[i]
+    setSelected({ kind: 'pan', id: pan.id, clip: c.id })
+    const h = holdOf(z)
+    const t0 = clamp(pan.t, h.a, h.b)
+    const p0 = P(i, t0)
+    p.onSeekClip(i, t0, true)
+    startDrag(e, (dt) => {
+      const t = round(clamp(R(i, p0 + dt), h.a, h.b))
+      patchPan(c.id, z.id, pan.id, { t })
+      p.onSeekClip(i, t, true)
+    })
+  }
+  // The playhead's recording time in clip i, or NaN when it is in another clip.
+  const playR = (i: number) => {
+    const s = lay.slots[i]
+    if (!s || p.time < s.start - 1e-6 || (p.time >= s.end && i < clips.length - 1)) return NaN
+    return R(i, p.time)
+  }
+  const selZoomIdx = selected && (selected.kind === 'zoom' || selected.kind === 'pan') ? selZoomClip : -1
+  const selZoom = selZoomIdx >= 0 ? zoomOfSel(clips[selZoomIdx].edit.zooms, selected, clips[selZoomIdx].id) : undefined
+  const selPan = selected?.kind === 'pan' ? selZoom?.pans?.find((q) => q.id === selected.id) : undefined
+  const canPan = (() => {
+    if (!selZoom) return false
+    const r = playR(selZoomIdx)
+    const h = holdOf(selZoom)
+    return Number.isFinite(r) && r >= h.a - 1e-3 && r <= h.b + 1e-3
+  })()
+  const addPan = (): boolean => {
+    const z = selZoom
+    if (!z || !canPan) return false
+    const c = clips[selZoomIdx]
+    const r = resolveZoom(z, defaults)
+    const h = holdOf(z)
+    const t = clamp(playR(selZoomIdx), h.a, h.b)
+    const near = (z.pans ?? []).find((q) => Math.abs(q.t - t) < 0.1)
+    if (near) {
+      setSelected({ kind: 'pan', id: near.id, clip: c.id })
+      return true
+    }
+    const f = panFocusAt(z, r, t, defaults.easing)
+    const pan: PanPoint = { id: newId(), t: round3(t), x: round3(f.x), y: round3(f.y) }
+    patchZoom(c.id, z.id, { pans: [...(z.pans ?? []), pan].sort((a, b) => a.t - b.t) })
+    setSelected({ kind: 'pan', id: pan.id, clip: c.id })
+    return true
+  }
+
+  // ---- Speed -------------------------------------------------------------------------------
+  const patchSpeed = (clipId: string, id: string, patch: Partial<SpeedSection>) =>
+    p.setClipEdit(clipId, (e) => ({ ...e, speeds: e.speeds.map((s) => (s.id === id ? { ...s, ...patch } : s)) }))
+  const speedPos = (i: number, s: SpeedSection) => {
+    const e = clips[i].edit
+    const a = Math.max(s.start, e.trim.start)
+    const b = Math.min(s.end, e.trim.end)
+    if (b <= a) return null
+    const pa = P(i, a)
+    const pb = P(i, b)
+    return pb - pa > 1e-4 ? { pa, pb } : null
+  }
+  // Drag a speed block along, or an edge to change where it starts or ends, in its clip. The
+  // edge stays under the pointer even though the block plays faster or slower than the rest.
+  const dragSpeed = (i: number, s: SpeedSection, mode: 'move' | 'l' | 'r') => (e: React.PointerEvent) => {
+    const c = clips[i]
+    setSelected({ kind: 'speed', id: s.id, clip: c.id })
+    const pos = speedPos(i, s)
+    if (!pos) return
+    const orig = { start: s.start, end: s.end }
+    const span = orig.end - orig.start
+    const dur = p.meta(c).duration
+    const without = { ...c.edit, speeds: c.edit.speeds.filter((x) => x.id !== s.id) }
+    const reaching = { ...c.edit, speeds: [...c.edit.speeds.filter((x) => x.id !== s.id && x.start < orig.start), { ...s, end: dur }] }
+    const snapTo = mode === 'move' ? (t: number) => t : snapper()
+    startDrag(
+      e,
+      (dt) => {
+        let start = orig.start
+        let end = orig.end
+        if (mode === 'move') {
+          start = clamp(R(i, pos.pa + dt, without) - (Math.max(orig.start, c.edit.trim.start) - orig.start), 0, dur - span)
+          end = start + span
+        } else if (mode === 'l') start = clamp(R(i, snapTo(pos.pa + dt), without), 0, orig.end - MIN_LEN)
+        else end = clamp(R(i, snapTo(pos.pb + dt), reaching), orig.start + MIN_LEN, dur)
+        patchSpeed(c.id, s.id, { start: round3(start), end: round3(end) })
+        p.onSeekClip(i, mode === 'r' ? end : start, true)
+      },
+      () => setSnap(null),
+    )
+  }
+
+  // ---- Text and sounds -------------------------------------------------------------------
   const patchText = (id: string, patch: Partial<TextOverlay>) =>
     setProject((x) => ({ ...x, overlays: x.overlays.map((o) => (o.id === id ? { ...o, ...patch } : o)) }))
-
-  // Drag a text block along, or drag an edge to change when it shows or goes. The playhead
-  // follows, just inside the block so the text stays in view.
   const dragText = (o: TextOverlay, mode: 'move' | 'l' | 'r') => (e: React.PointerEvent) => {
     setSelected({ kind: 'text', id: o.id })
     const orig = { start: o.start, end: o.end }
@@ -288,7 +629,6 @@ export function ProjectTimeline(p: Props) {
       () => setSnap(null),
     )
   }
-
   const dragSound = (c: SoundCue) => (e: React.PointerEvent) => {
     e.stopPropagation()
     setSelected({ kind: 'sound', id: c.id })
@@ -305,64 +645,168 @@ export function ProjectTimeline(p: Props) {
     )
   }
 
-  // ---- Layers -----------------------------------------------------------------------
+  // ---- Markers -------------------------------------------------------------------------------
+  // Press a marker to go there; drag it to move it (the playhead follows).
+  const pressMarker = (m: Marker) => (e: React.PointerEvent) => {
+    if (e.button !== 0) return
+    setSelected({ kind: 'marker', id: m.id })
+    p.onSeek(m.t)
+    startDrag(e, (dt) => {
+      const t = Math.round(clamp(m.t + dt, 0, total) * 1000) / 1000
+      p.setMarkers((ms) => ms.map((x) => (x.id === m.id ? { ...x, t } : x)).sort((a, b) => a.t - b.t))
+      p.onSeek(t)
+    })
+  }
+
+  // ---- Layers --------------------------------------------------------------------------------
   const patchLayer = (id: string, patch: Partial<Layer>) => p.setLayers((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l)))
-  // The longest a layer can run from `offset` at `rate`: to the end of its recording (an
-  // image can run as long as you like).
   const maxLen = (l: Layer, offset = l.offset, rate = l.rate) => {
     const info = p.layerMedia(l.media)
     return !info || info.image ? Infinity : Math.max(MIN_LEN, (info.duration - offset) / rate)
   }
-  // Press a layer to select it (the playhead goes where you pressed, so it shows on the
-  // video). Drag it along to move it in time, or drag an edge to change when it comes on or
-  // goes: the left edge trims its start, so what it shows stays where it was. The playhead
-  // follows what you drag.
+  // Press a layer to select it (the playhead goes where you pressed, so it shows on the video).
+  // Drag it along to move it in time, up or down to another track (above the top one makes a
+  // new track), or down into the main row to put it back in the sequence there. Drag an edge to
+  // change when it comes on or goes: the left edge trims its start, so what it shows stays put.
   const dragLayer = (l: Layer, mode: 'move' | 'l' | 'r') => (e: React.PointerEvent) => {
     if (e.button !== 0) return
     setSelected({ kind: 'layer', id: l.id })
-    const orig = { start: l.start, end: l.end, offset: l.offset }
+    const orig = { start: l.start, end: l.end, offset: l.offset, track: l.track ?? 0 }
     const span = orig.end - orig.start
     if (mode === 'move') p.onSeek(clamp(timeAt(e.clientX), l.start, Math.max(l.start, l.end - 0.02)))
     const snapTo = mode === 'move' ? (t: number) => t : snapper()
     const end0 = Math.max(p.total, 0.01)
-    startDrag(
+    if (mode !== 'move') {
+      startDrag(
+        e,
+        (dt) => {
+          if (mode === 'l') {
+            const earliest = Math.max(0, orig.start - orig.offset / l.rate)
+            const start = round(clamp(snapTo(orig.start + dt), earliest, orig.end - MIN_LEN))
+            const offset = Math.max(0, Math.round((orig.offset + (start - orig.start) * l.rate) * 1000) / 1000)
+            patchLayer(l.id, { start, offset })
+            p.onSeek(start)
+          } else {
+            const end = round(clamp(snapTo(orig.end + dt), orig.start + MIN_LEN, Math.min(end0, orig.start + maxLen(l))))
+            patchLayer(l.id, { end })
+            p.onSeek(Math.max(orig.start, end - 0.02))
+          }
+        },
+        () => setSnap(null),
+      )
+      return
+    }
+    const rect = ref.current!.getBoundingClientRect()
+    const x0 = e.clientX
+    const y0 = e.clientY
+    let moved = false
+    let last: Drag | null = null
+    track(
       e,
-      (dt) => {
-        if (mode === 'move') {
+      (x, y) => {
+        if (!moved && Math.hypot(x - x0, y - y0) < 4) return
+        moved = true
+        const zone = zoneAt(y - rect.top)
+        const dt = ((x - x0) / rect.width) * vlen
+        if (zone === 'main') {
+          const at = timeAt(x)
+          const ts = tilesOf(live.current.clips, live.current.lay)
+          let to = 0
+          ts.forEach((o) => {
+            if (at > (o.start + o.end) / 2) to++
+          })
+          last = { kind: 'layer', id: l.id, zone: 'main', to }
+        } else {
           const start = round(clamp(orig.start + dt, 0, Math.max(0, end0 - span)))
+          last = { kind: 'layer', id: l.id, zone: 'track', track: zone, start }
           patchLayer(l.id, { start, end: round(start + span) })
           p.onSeek(start)
-        } else if (mode === 'l') {
-          // Not before the start of its recording.
-          const earliest = Math.max(0, orig.start - orig.offset / l.rate)
-          const start = round(clamp(snapTo(orig.start + dt), earliest, orig.end - MIN_LEN))
-          const offset = Math.max(0, Math.round((orig.offset + (start - orig.start) * l.rate) * 1000) / 1000)
-          patchLayer(l.id, { start, offset })
-          p.onSeek(start)
-        } else {
-          const end = round(clamp(snapTo(orig.end + dt), orig.start + MIN_LEN, Math.min(end0, orig.start + maxLen(l))))
-          patchLayer(l.id, { end })
-          p.onSeek(Math.max(orig.start, end - 0.02))
         }
+        setDrag(last)
       },
-      () => setSnap(null),
+      () => {
+        setDrag(null)
+        const d = last as Drag | null
+        if (!moved || !d || d.kind !== 'layer') return
+        if (d.zone === 'main') {
+          patchLayer(l.id, { start: orig.start, end: orig.end })
+          p.onLayerToClip(l.id, d.to)
+          return
+        }
+        // Onto its track, or the first one above it where it doesn't run into another layer.
+        p.setLayers((ls) => {
+          const me = ls.find((x) => x.id === l.id)
+          if (!me) return ls
+          const t = freeTrack(ls, me.start, me.end, Math.min(d.track, tracks), me.id)
+          return t === (me.track ?? 0) ? ls : ls.map((x) => (x.id === l.id ? { ...x, track: t } : x))
+        })
+      },
     )
   }
-  const layout = (l: Layer, name: LayerLayout) => {
+  const setLayout = (l: Layer, name: LayerLayout) => {
     const info = p.layerMedia(l.media)
     const b = info && layoutBoxes(name, p.areaAspect, info.aspect)
     if (!b) return
     patchLayer(l.id, { layout: name, box: b.box, mainBox: b.mainBox ?? undefined, fit: b.fit, radius: b.radius, shadow: b.shadow })
   }
 
-  // ---- Keys -------------------------------------------------------------------------
+  // ---- Keys -------------------------------------------------------------------------------
+  const keyApi = useRef({ addPan, deleteSel: () => {}, zoomBy, playAnchor })
+  const deleteSel = () => {
+    const sel = live.current.selected
+    if (!sel) return
+    const cur = live.current
+    if (sel.kind === 'clip') {
+      const t = tilesOf(cur.clips, cur.lay).find((x) => x.key === sel.id)
+      if (t) cur.onDeleteTile(t)
+    } else if (sel.kind === 'click') {
+      const [clipId, ms] = sel.id.split('|')
+      cur.onHideClick(clipId, Number(ms) / 1000, true)
+    } else if (sel.kind === 'marker') {
+      cur.setMarkers((ms) => ms.filter((m) => m.id !== sel.id))
+      cur.setSelected(null)
+    } else if (sel.kind === 'layer') {
+      cur.setLayers((ls) => ls.filter((l) => l.id !== sel.id))
+      cur.setSelected(null)
+    } else if (sel.kind === 'zoom' || sel.kind === 'speed') {
+      if (!sel.clip) return
+      cur.setClipEdit(sel.clip, (e) => ({
+        ...e,
+        zooms: sel.kind === 'zoom' ? e.zooms.filter((z) => z.id !== sel.id) : e.zooms,
+        speeds: sel.kind === 'speed' ? e.speeds.filter((s) => s.id !== sel.id) : e.speeds,
+      }))
+      cur.setSelected(null)
+    } else if (sel.kind === 'pan') {
+      // Deleting a pan keeps its zoom selected.
+      const i = cur.clips.findIndex((c) => c.id === sel.clip)
+      const z = i >= 0 ? zoomOfSel(cur.clips[i].edit.zooms, sel, sel.clip) : undefined
+      if (!z) return
+      patchZoom(cur.clips[i].id, z.id, { pans: dropEmpty((z.pans ?? []).filter((q) => q.id !== sel.id)) })
+      cur.setSelected({ kind: 'zoom', id: z.id, clip: sel.clip })
+    } else {
+      cur.setProject((x) => ({
+        ...x,
+        overlays: sel.kind === 'text' ? x.overlays.filter((o) => o.id !== sel.id) : x.overlays,
+        sounds: sel.kind === 'sound' ? x.sounds.filter((s) => s.id !== sel.id) : x.sounds,
+        music: sel.kind === 'music' ? null : x.music,
+      }))
+      cur.setSelected(null)
+    }
+  }
+  keyApi.current = { addPan, deleteSel, zoomBy, playAnchor }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement
       const tag = el.tagName
       const typing = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || el.isContentEditable
-      if (typing || e.metaKey || e.ctrlKey || e.altKey) return
+      if (typing) return
       const cur = live.current
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault()
+        cur.onSplit()
+        return
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         // A frame (or a second with Shift), across every clip.
         e.preventDefault()
@@ -370,73 +814,79 @@ export function ProjectTimeline(p: Props) {
         cur.onSeek(clamp(cur.time + step, 0, cur.total))
         return
       }
-      const sel = cur.selected
-      if (!sel || (e.key !== 'Delete' && e.key !== 'Backspace')) return
-      if (sel.kind === 'clip') {
+      if (e.key === '+' || e.key === '=') return keyApi.current.zoomBy(1.6, keyApi.current.playAnchor())
+      if (e.key === '-' || e.key === '_') return keyApi.current.zoomBy(1 / 1.6, keyApi.current.playAnchor())
+      if (e.key === '0') return setWin(null)
+      if (e.key.toLowerCase() === 'p' && keyApi.current.addPan()) {
         e.preventDefault()
-        cur.onDeleteClip(sel.id)
-      } else if (sel.kind === 'marker') {
-        e.preventDefault()
-        cur.onDeleteMarker(sel.id)
-      } else if (sel.kind === 'layer') {
-        e.preventDefault()
-        cur.setLayers((ls) => ls.filter((l) => l.id !== sel.id))
-        cur.setSelected(null)
-      } else if (sel.kind === 'text' || sel.kind === 'sound' || sel.kind === 'music') {
-        e.preventDefault()
-        cur.setProject((x) => ({
-          ...x,
-          overlays: sel.kind === 'text' ? x.overlays.filter((o) => o.id !== sel.id) : x.overlays,
-          sounds: sel.kind === 'sound' ? x.sounds.filter((s) => s.id !== sel.id) : x.sounds,
-          music: sel.kind === 'music' ? null : x.music,
-        }))
-        cur.setSelected(null)
+        return
       }
+      if (e.key === 'Escape' && cur.selected) {
+        cur.setSelected(null)
+        return
+      }
+      if (!cur.selected || (e.key !== 'Delete' && e.key !== 'Backspace')) return
+      e.preventDefault()
+      keyApi.current.deleteSel()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  // Clicking anywhere outside the timelines closes whatever is open.
+  // Clicking anywhere outside the timeline (and the things on the video it controls) closes
+  // whatever is open.
   useEffect(() => {
     if (!selected) return
     const onDown = (e: PointerEvent) => {
-      if (!(e.target as Element).closest('.timeline, .ov, .aim, .layer-card, .layer-handles')) setSelected(null)
+      if (!(e.target as Element).closest('.timeline, .ov, .aim, .layer-card, .box-editor, .floating-card')) setSelected(null)
     }
     document.addEventListener('pointerdown', onDown)
     return () => document.removeEventListener('pointerdown', onDown)
   }, [selected, setSelected])
 
-  // ---- Layout -------------------------------------------------------------------------
-  const steps = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300]
-  const labelStep = steps.find((s) => len / s <= 10) ?? 600
+  // ---- Layout -------------------------------------------------------------------------------
+  const steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300]
+  const labelStep = steps.find((s) => vlen / s <= 10) ?? 600
   const labels: number[] = []
-  for (let t = 0; t <= len + 1e-6; t += labelStep) labels.push(round(t))
+  for (let t = Math.ceil(vs / labelStep - 1e-9) * labelStep; t <= vs + vlen + 1e-6; t += labelStep) labels.push(round(t))
 
-  const hasLayers = p.layers.length > 0
-  // Layers that overlap in time stack in rows, so each block can still be grabbed.
-  const layerRow = new Map<string, number>()
-  const rowEnds: number[] = []
-  for (const l of [...p.layers].sort((a, b) => a.start - b.start)) {
-    let r = rowEnds.findIndex((end) => end <= l.start + 1e-6)
-    if (r < 0) r = rowEnds.length
-    rowEnds[r] = l.end
-    layerRow.set(l.id, r)
-  }
-  const layerLaneH = LANE_H + Math.max(0, rowEnds.length - 1) * LAYER_ROW
-  const layerLaneBottom = RULER_H + CLIPS_H + LANE_GAP + layerLaneH
-  const textLaneBottom = RULER_H + CLIPS_H + LANE_GAP + LANE_H + (hasLayers ? LANE_GAP + layerLaneH : 0)
-  const soundLaneBottom = textLaneBottom + LANE_GAP + LANE_H
+  const joins = tiles.slice(1).map((t) => t.start)
+  // Auto zooms you removed, as dotted buttons to add them back (for clicks you didn't hide).
+  const ghosts: { i: number; z: Zoom; at: number }[] = []
+  clips.forEach((c, i) => {
+    const cand = zoomsFromClicks(shownClicks(p.meta(c).clicks, c.edit))
+    for (const z of cand) {
+      if (c.edit.zooms.some((x) => x.id === z.id) || z.t < c.edit.trim.start || z.t > c.edit.trim.end || inSection(c.edit.cuts, z.t)) continue
+      ghosts.push({ i, z, at: P(i, z.t) })
+    }
+  })
+  const ghostRow = ghosts.length > 0 && !focusView ? GHOST_ROW : 0
+  const zoomLaneH = focusView ? 56 : LANE_H
+  const speedTop = zoomTop + zoomLaneH + ghostRow + LANE_GAP
+  const textTop = speedTop + LANE_H + LANE_GAP
+  const soundTop = textTop + LANE_H + LANE_GAP
+
   const popW = Math.min(POP_W, w || POP_W)
   const popPlace = (t: number, laneBottom: number, pw = popW) => {
-    const center = (clamp(t, 0, len) / len) * w
+    const center = clamp(frac(t), 0, 1) * w
     return { left: clamp(center - pw / 2, 0, Math.max(0, w - pw)), top: laneBottom + 8, width: pw }
   }
+  const selTile = selected?.kind === 'clip' ? tiles.find((t) => t.key === selected.id) : undefined
+  const selClick = (() => {
+    if (selected?.kind !== 'click') return undefined
+    const [clipId, ms] = selected.id.split('|')
+    const i = clipIndex(clipId)
+    if (i < 0) return undefined
+    const t = Number(ms) / 1000
+    return { i, clip: clips[i], t, hidden: isHiddenClick(clips[i].edit, t), at: P(i, t) }
+  })()
   const selText = selected?.kind === 'text' ? project.overlays.find((o) => o.id === selected.id) : undefined
   const selSound = selected?.kind === 'sound' ? project.sounds.find((s) => s.id === selected.id) : undefined
   const selMusic: MusicTrack | null = selected?.kind === 'music' ? project.music : null
   const selLayer = selected?.kind === 'layer' ? p.layers.find((l) => l.id === selected.id) : undefined
-  const joins = p.clips.slice(1).map((c) => c.start)
+  const selSpeedIdx = selected?.kind === 'speed' ? selZoomClip : -1
+  const selSpeed = selSpeedIdx >= 0 ? clips[selSpeedIdx].edit.speeds.find((s) => s.id === selected!.id) : undefined
+  const ghostTile = drag?.kind === 'tile' && drag.zone === 'track' ? tiles.find((t) => t.key === drag.key) : undefined
 
   return (
     <div
@@ -456,91 +906,257 @@ export function ProjectTimeline(p: Props) {
       }}
     >
       <div className={`tl ${dragging ? 'dragging' : ''}`} ref={ref} onPointerMove={onHover} onPointerLeave={endHover} onPointerDownCapture={commitHover}>
+        {!focusView && (
+          <div className="tl-zoomctl" onPointerDown={(e) => e.stopPropagation()}>
+            {win && (
+              <button onClick={() => setWin(null)} title="Show the whole timeline (0)">
+                Fit
+              </button>
+            )}
+            <button onClick={() => zoomBy(1 / 1.6, playAnchor())} disabled={!win} title="Zoom the timeline out (-)" aria-label="Zoom timeline out">
+              −
+            </button>
+            <button onClick={() => zoomBy(1.6, playAnchor())} title="Zoom the timeline in (+, or ⌘-scroll)" aria-label="Zoom timeline in">
+              +
+            </button>
+          </div>
+        )}
         <div className="tl-ruler" onPointerDown={scrub}>
           {p.commentMarks
-            .filter((m) => m >= 0 && m <= len)
+            .filter((m) => inV(m))
             .map((m, i) => (
               <span key={`m${i}`} className="tl-comment" style={{ left: lp(m) }} title="Comment" />
             ))}
-          {p.markers
-            .filter((m) => m.t >= 0 && m.t <= len)
-            .map((m) => (
-              <button
-                key={m.id}
-                className={`tl-marker ${selected?.kind === 'marker' && selected.id === m.id ? 'on' : ''}`}
-                style={{ left: lp(m.t) }}
-                title={`Marker at ${fmt(m.t)}. Click to go there, Delete to remove it.`}
-                aria-label={`Marker at ${fmt(m.t)}`}
-                onPointerDown={(e) => {
-                  e.stopPropagation()
-                  p.onMarker(m.id)
-                }}
-              />
-            ))}
           {labels
-            .filter((t) => (t / len) * w < w - 28)
+            .filter((t) => frac(t) * w < w - (focusView ? 28 : win ? 132 : 96))
             .map((t) => (
               <span key={t} className="tl-label" style={{ left: lp(t) }}>
                 {fmt(t)}
               </span>
             ))}
+          {p.markers
+            .filter((m) => inV(m.t))
+            .map((m) => (
+              <button
+                key={m.id}
+                className={`tl-marker ${selected?.kind === 'marker' && selected.id === m.id ? 'on' : ''}`}
+                style={{ left: lp(m.t) }}
+                title={`Marker at ${fmt(m.t)}. Click to go there, drag to move it, Delete to remove it.`}
+                aria-label={`Marker at ${fmt(m.t)}`}
+                onPointerDown={pressMarker(m)}
+              />
+            ))}
+        </div>
+
+        {/* Overlay tracks: the highest track at the top. */}
+        <div className={`ov-tracks ${tracks ? '' : 'empty'}`} style={{ height: ovH }} onPointerDown={() => setSelected(null)}>
+          {!tracks && <span className="ov-hint">{drag ? 'Drop here to put it on top of the video' : 'Drag a clip up here to play it on top of the video'}</span>}
+          {Array.from({ length: tracks }, (_, r) => (
+            <div key={r} className="ov-row" style={{ top: r * OV_ROW, height: OV_ROW }} />
+          ))}
+          {p.layers.map((l) => {
+            const on = selected?.kind === 'layer' && selected.id === l.id
+            if (!inV(l.start) && !inV(l.end) && !(l.start < vs && l.end > vs + vlen)) return null
+            const info = p.layerMedia(l.media)
+            const moving = drag?.kind === 'layer' && drag.id === l.id
+            const t = moving && drag.zone === 'track' ? drag.track : (l.track ?? 0)
+            const top = trackTop(t) - ovTop + 3
+            return (
+              <div
+                key={l.id}
+                className={`tl-block layer ${on ? 'on' : ''} ${moving ? 'moving' : ''} ${moving && drag.zone === 'main' ? 'leaving' : ''}`}
+                style={{ left: lp(l.start), width: lw(l.start, l.end), top, height: OV_ROW - 6, bottom: 'auto' }}
+                onPointerDown={dragLayer(l, 'move')}
+                title={`${info?.name ?? l.media}, on top of the video. Drag to move it, up or down to change its track, into the main row to put it back in the sequence. Drag its edges to choose when it shows.`}
+              >
+                {info && <ClipThumb src={info.src} t={l.offset + 0.05} />}
+                <span className={`edge l ${on ? 'bar' : ''}`} title="Drag to change when it comes on" onPointerDown={dragLayer(l, 'l')} />
+                <span className="ptl-name">{info?.name ?? l.media}</span>
+                <span className={`edge r ${on ? 'bar' : ''}`} title="Drag to change when it goes" onPointerDown={dragLayer(l, 'r')} />
+              </div>
+            )
+          })}
+          {ghostTile && drag?.kind === 'tile' && drag.zone === 'track' && (
+            <div
+              className="tl-block layer ghost"
+              style={{ left: lp(drag.start), width: lw(drag.start, drag.start + ghostTile.end - ghostTile.start), top: (tracks ? trackTop(drag.track) - ovTop : 0) + 3, height: (tracks ? OV_ROW : OV_EMPTY + 6) - 6, bottom: 'auto' }}
+            >
+              <span className="ptl-name">{p.meta(ghostTile.clip).name}</span>
+            </div>
+          )}
         </div>
 
         <div className="ptl-clips" onPointerDown={(e) => e.target === e.currentTarget && scrub(e)}>
-          {p.clips.map((c, i) => {
-            const on = p.focusId === c.id
-            const box = tileBox(c)
+          {tiles.map((t, k) => {
+            const on = selected?.kind === 'clip' && selected.id === t.key
+            const box = tileBox(t)
+            const m = p.meta(t.clip)
+            const moving = drag?.kind === 'tile' && drag.key === t.key
+            const lifting = moving && drag?.zone === 'track'
+            const clicks = m.clicks.filter((c) => c.t >= t.a && c.t < t.b && !inSection(t.clip.edit.cuts, c.t))
             return (
               <div
-                key={c.id}
-                className={`ptl-clip ${on ? 'on' : ''} ${move?.id === c.id ? 'moving' : ''} ${move ? 'shuffling' : ''}`}
-                style={{ left: `calc(${box.left} + 2px)`, width: `max(6px, calc(${box.width} - 4px))` }}
-                onPointerDown={pressClip(c, i)}
-                title={`${c.name} · ${(c.end - c.start).toFixed(1)}s. Click to edit it below, drag to move it, Delete to take it out.`}
+                key={t.key}
+                className={`ptl-clip ${on ? 'on' : ''} ${moving ? 'moving' : ''} ${drag ? 'shuffling' : ''} ${lifting ? 'lifting' : ''}`}
+                style={{ left: `calc(${box.left} + 1px)`, width: `max(6px, calc(${box.width} - 2px))` }}
+                onPointerDown={pressTile(t, k)}
+                title={`${m.name} · ${(t.end - t.start).toFixed(1)}s. Click to select it, drag to move it, drag it up to put it on top of the video, Delete to take it out.`}
               >
-                <ClipThumb src={c.src} t={c.thumbAt} />
-                <span className="ptl-name">{c.name}</span>
-                {on && c.canTrim && !move && (
+                <Filmstrip src={m.src} a={t.a} b={t.b} widthPx={((t.end - t.start) / vlen) * w} />
+                <span className="ptl-name">{m.name}</span>
+                {clicks.map((c) => {
+                  const hidden = isHiddenClick(t.clip.edit, c.t)
+                  const id = `${t.clip.id}|${Math.round(c.t * 1000)}`
+                  const sel = selected?.kind === 'click' && selected.id === id
+                  const x = ((P(t.index, c.t) - t.start) / Math.max(t.end - t.start, 1e-6)) * 100
+                  return (
+                    <span
+                      key={id}
+                      className={`tl-tick ${hidden ? 'hidden' : ''} ${sel ? 'on' : ''}`}
+                      style={{ left: `${x}%` }}
+                      title={hidden ? `Click at ${fmt(P(t.index, c.t))}, taken out. Click to bring it back.` : `Click at ${fmt(P(t.index, c.t))}. Select it and press Delete if you didn't mean to tap.`}
+                      onPointerDown={(e) => {
+                        e.stopPropagation()
+                        setSelected({ kind: 'click', id })
+                        p.onSeekClip(t.index, c.t)
+                      }}
+                    />
+                  )
+                })}
+                {on && !drag && (
                   <>
-                    <span className="edge l bar" title="Drag to trim the start of this clip" onPointerDown={trimClip(c, 'start')} />
-                    <span className="edge r bar" title="Drag to trim the end of this clip" onPointerDown={trimClip(c, 'end')} />
+                    <span className="edge l bar" title={t.piece === 0 ? 'Drag to trim the start of this clip' : 'Drag to change where this piece starts'} onPointerDown={trimTile(t, 'l')} />
+                    <span className="edge r bar" title={t.piece === t.pieces - 1 ? 'Drag to trim the end of this clip' : 'Drag to change where this piece ends'} onPointerDown={trimTile(t, 'r')} />
                   </>
                 )}
               </div>
             )
           })}
-          {move && <span className="ptl-insert" style={{ left: lp(landing.get(move.id) ?? 0) }} />}
+          {insertAt !== null && <span className="ptl-insert" style={{ left: lp(insertAt) }} />}
         </div>
 
-        {hasLayers && (
-          <div className="tl-lane layers" style={{ height: layerLaneH }} onPointerDown={() => setSelected(null)}>
-            <span className="tl-lanename">Layers</span>
-            {joins.map((t, i) => (
-              <span key={`j${i}`} className="ptl-join" style={{ left: lp(t) }} />
-            ))}
-            {p.layers.map((l) => {
-              const on = selected?.kind === 'layer' && selected.id === l.id
-              if (l.start >= len) return null
-              const info = p.layerMedia(l.media)
+        <div className={`tl-lane zoom-lane ${focusView ? 'focus' : ''}`} style={{ height: zoomLaneH }} onPointerDown={(e) => (focusView ? scrub(e) : setSelected(null))}>
+          {focusView ? (
+            <button className="tl-back" onPointerDown={(e) => e.stopPropagation()} onClick={() => setSelected(null)}>
+              ‹ All zooms
+            </button>
+          ) : (
+            <span className="tl-lanename">Zoom</span>
+          )}
+          {joins.map((t, i) => (
+            <span key={`j${i}`} className="ptl-join" style={{ left: lp(t) }} />
+          ))}
+          {clips.map((c, i) =>
+            c.edit.zooms.map((z) => {
+              const pos = zoomPos(i, z)
+              if (!pos) return null
+              const r = resolveZoom(z, defaults)
+              const on = selZoomIdx === i && selZoom?.id === z.id
+              const open = !!focusView && on
+              const span = zoomSpan(z, defaults)
+              // Where its parts meet, along the block.
+              const at = (x: number) => ((P(i, clamp(x, span.start, span.end)) - pos.pa) / Math.max(pos.pb - pos.pa, 1e-6)) * 100
+              const d1 = at(z.t)
+              const d2 = at(z.t + r.hold)
               return (
                 <div
-                  key={l.id}
-                  className={`tl-block layer ${on ? 'on' : ''}`}
-                  style={{ left: lp(l.start), width: lw(l.start, l.end), top: 8 + (layerRow.get(l.id) ?? 0) * LAYER_ROW, bottom: 'auto', height: 26 }}
-                  onPointerDown={dragLayer(l, 'move')}
-                  title={`${info?.name ?? l.media}. Drag to move it, drag its edges to choose when it shows. Click to change its layout.`}
+                  key={`${c.id}:${z.id}`}
+                  className={`tl-block zoom ${on ? 'on' : ''} ${open ? 'focused' : ''} ${focusView && !on ? 'hidden' : ''}`}
+                  style={{ left: lp(pos.pa), width: lw(pos.pa, pos.pb) }}
+                  onPointerDown={open ? scrub : pressZoom(i, z)}
                 >
-                  {info && <ClipThumb src={info.src} t={l.offset + 0.05} />}
-                  <span className={`edge l ${on ? 'bar' : ''}`} title="Drag to change when it comes on" onPointerDown={dragLayer(l, 'l')} />
-                  <span className="ptl-name">{info?.name ?? l.media}</span>
-                  <span className={`edge r ${on ? 'bar' : ''}`} title="Drag to change when it goes" onPointerDown={dragLayer(l, 'r')} />
+                  {!on && <span className="tl-text">{r.level.toFixed(1)}×</span>}
+                  <span className="segs">
+                    <span className="part in" style={{ flexGrow: Math.max(d1, 0.001) }}>
+                      {open ? `Zoom in ${r.easeIn.toFixed(1)}s` : ''}
+                    </span>
+                    <span className="part hold" style={{ flexGrow: Math.max(d2 - d1, 0.001) }}>
+                      {open && r.hold >= 0.4 ? `Hold ${r.hold.toFixed(1)}s` : ''}
+                    </span>
+                    <span className="part out" style={{ flexGrow: Math.max(100 - d2, 0.001) }}>
+                      {open ? `Zoom out ${r.easeOut.toFixed(1)}s` : ''}
+                    </span>
+                  </span>
+                  {on && (
+                    <>
+                      <span className="tl-div" style={{ left: `${d1}%` }} title="Drag to change where the zoom in ends" onPointerDown={dragDivider(i, 1, z)} />
+                      <span className="tl-div" style={{ left: `${d2}%` }} title="Drag to change where the zoom out starts" onPointerDown={dragDivider(i, 2, z)} />
+                    </>
+                  )}
+                  {panTimes(z, r).map(({ p: q, at: qa }) => (
+                    <span
+                      key={q.id}
+                      className={`tl-pan ${selected?.kind === 'pan' && selected.id === q.id && selected.clip === c.id ? 'on' : ''}`}
+                      style={{ left: `${at(qa)}%` }}
+                      title={`Pan at ${fmt(P(i, qa))}. Drag to change when it arrives, Delete to remove it.`}
+                      onPointerDown={dragPan(i, z, q)}
+                    />
+                  ))}
+                  <span
+                    className={`edge l ${on ? 'bar' : ''}`}
+                    title={open ? 'Drag to change how long the zoom in takes' : 'Drag to change where the zoom starts'}
+                    onPointerDown={open ? dragDivider(i, 0, z) : dragZoomEdge(i, 'l', z)}
+                  />
+                  <span
+                    className={`edge r ${on ? 'bar' : ''}`}
+                    title={open ? 'Drag to change how long the zoom out takes' : 'Drag to change where the zoom ends'}
+                    onPointerDown={open ? dragDivider(i, 3, z) : dragZoomEdge(i, 'r', z)}
+                  />
                 </div>
               )
-            })}
+            }),
+          )}
+        </div>
+        {ghostRow > 0 && (
+          <div className="tl-ghostrow" onPointerDown={() => setSelected(null)}>
+            {ghosts
+              .filter((g) => inV(g.at))
+              .map((g) => (
+                <button
+                  key={`${clips[g.i].id}:${g.z.id}`}
+                  className="tl-ghost"
+                  style={{ left: lp(g.at) }}
+                  title="Add this zoom back"
+                  aria-label={`Add zoom at ${fmt(g.at)} back`}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => {
+                    p.setClipEdit(clips[g.i].id, (e) => ({ ...e, zooms: [...e.zooms, g.z] }))
+                    setSelected({ kind: 'zoom', id: g.z.id, clip: clips[g.i].id })
+                  }}
+                >
+                  +
+                </button>
+              ))}
           </div>
         )}
 
-        <div className="tl-lane text" onPointerDown={() => setSelected(null)}>
+        <div className={`tl-lane ${focusView ? 'dim' : ''}`} onPointerDown={() => setSelected(null)}>
+          <span className="tl-lanename">Speed</span>
+          {joins.map((t, i) => (
+            <span key={`j${i}`} className="ptl-join" style={{ left: lp(t) }} />
+          ))}
+          {clips.map((c, i) =>
+            c.edit.speeds.map((s) => {
+              const pos = speedPos(i, s)
+              if (!pos) return null
+              const on = selSpeedIdx === i && selected?.id === s.id
+              return (
+                <div
+                  key={`${c.id}:${s.id}`}
+                  className={`tl-block speed ${s.rate < 1 ? 'slow' : ''} ${on ? 'on' : ''}`}
+                  style={{ left: lp(pos.pa), width: lw(pos.pa, pos.pb) }}
+                  onPointerDown={dragSpeed(i, s, 'move')}
+                >
+                  <span className={`edge l ${on ? 'bar' : ''}`} title="Drag to change where it starts" onPointerDown={dragSpeed(i, s, 'l')} />
+                  <span className="tl-text">{s.rate}×</span>
+                  <span className={`edge r ${on ? 'bar' : ''}`} title="Drag to change where it ends" onPointerDown={dragSpeed(i, s, 'r')} />
+                </div>
+              )
+            }),
+          )}
+        </div>
+
+        <div className={`tl-lane text ${focusView ? 'dim' : ''}`} onPointerDown={() => setSelected(null)}>
           <span className="tl-lanename">Text</span>
           {joins.map((t, i) => (
             <span key={`j${i}`} className="ptl-join" style={{ left: lp(t) }} />
@@ -558,7 +1174,7 @@ export function ProjectTimeline(p: Props) {
           })}
         </div>
 
-        <div className="tl-lane sound" onPointerDown={() => setSelected(null)}>
+        <div className={`tl-lane sound ${focusView ? 'dim' : ''}`} onPointerDown={() => setSelected(null)}>
           <span className="tl-lanename">Sound</span>
           {joins.map((t, i) => (
             <span key={`j${i}`} className="ptl-join" style={{ left: lp(t) }} />
@@ -566,7 +1182,7 @@ export function ProjectTimeline(p: Props) {
           {project.music && (
             <div
               className={`tl-block music ${selected?.kind === 'music' ? 'on' : ''}`}
-              style={{ left: 0, width: '100%' }}
+              style={{ left: lp(0), width: lw(0, total) }}
               title="Music. Click to change the volume and fades."
               onPointerDown={(e) => {
                 e.stopPropagation()
@@ -576,9 +1192,13 @@ export function ProjectTimeline(p: Props) {
               <span className="tl-text">♪ {soundTitle(project.music.sound, p.library)}</span>
             </div>
           )}
-          {p.clickMarks.map((t, i) => (
-            <span key={i} className="tl-clicksound" style={{ left: lp(t) }} title="Click sound" />
-          ))}
+          {clips.map((c, i) =>
+            c.edit.clickSound.on
+              ? shownClicks(p.meta(c).clicks, c.edit)
+                  .filter((k) => k.t >= c.edit.trim.start && k.t < c.edit.trim.end && !inSection(c.edit.cuts, k.t))
+                  .map((k) => <span key={`${c.id}:${k.t}`} className="tl-clicksound" style={{ left: lp(P(i, k.t)) }} title="Click sound" />)
+              : null,
+          )}
           {project.sounds.map((c) => {
             if (c.t < 0 || c.t >= len) return null
             const on = selected?.kind === 'sound' && selected.id === c.id
@@ -590,32 +1210,98 @@ export function ProjectTimeline(p: Props) {
           })}
         </div>
 
-        {hoverT !== null && !dragging && <div className="tl-hover" style={{ left: lp(hoverT) }} />}
-        {snap && <div className={`tl-snap ${snap.hit ? 'hit' : ''}`} style={{ left: lp(snap.t) }} />}
-        <div className="tl-playhead" style={{ left: lp(p.time) }} />
-        <div
-          className="tl-ph-grip"
-          style={{ left: lp(p.time) }}
-          title="Drag to move the playhead"
-          onPointerDown={(e) => {
-            let at = timeAt(e.clientX)
-            p.onSeek(at)
-            track(
-              e,
-              (x) => p.onSeek((at = timeAt(x))),
-              () => focusAt(at),
-            )
-          }}
-        />
+        {hoverT !== null && !dragging && inV(hoverT) && <div className="tl-hover" style={{ left: lp(hoverT) }} />}
+        {snap && inV(snap.t) && <div className={`tl-snap ${snap.hit ? 'hit' : ''}`} style={{ left: lp(snap.t) }} />}
+        {inV(p.time) && (
+          <>
+            <div className="tl-playhead" style={{ left: lp(p.time) }} />
+            <div
+              className="tl-ph-grip"
+              style={{ left: lp(p.time) }}
+              title="Drag to move the playhead"
+              onPointerDown={(e) => {
+                let at = timeAt(e.clientX)
+                p.onSeek(at)
+                track(
+                  e,
+                  (x) => p.onSeek((at = timeAt(x))),
+                  () => focusClipAt(at),
+                )
+              }}
+            />
+          </>
+        )}
 
-        {selLayer && w > 0 && (
+        {selTile && w > 0 && !drag && (
+          <ClipPopover
+            key={selTile.key}
+            tile={selTile}
+            meta={p.meta(selTile.clip)}
+            style={popPlace((selTile.start + selTile.end) / 2, mainBottom, Math.min(360, w))}
+            onFit={(fit) => p.patchClip(selTile.clip.id, { fit })}
+            onResetBox={() => p.patchClip(selTile.clip.id, { box: undefined })}
+            onRemove={() => p.onDeleteTile(selTile)}
+            onSplit={p.onSplit}
+          />
+        )}
+        {selClick && w > 0 && (
+          <ClickPopover
+            key={selected!.id}
+            at={selClick.at}
+            hidden={selClick.hidden}
+            style={popPlace(selClick.at, mainBottom, Math.min(300, w))}
+            onHide={(hide) => p.onHideClick(selClick.clip.id, selClick.t, hide)}
+          />
+        )}
+        {selZoom && w > 0 && (
+          <ZoomPopover
+            key={`${clips[selZoomIdx].id}:${selZoom.id}`}
+            zoom={selZoom}
+            at={P(selZoomIdx, selZoom.t)}
+            pan={selPan}
+            defaults={defaults}
+            style={(() => {
+              const pos = zoomPos(selZoomIdx, selZoom)
+              return popPlace(pos ? (pos.pa + pos.pb) / 2 : P(selZoomIdx, selZoom.t), zoomTop + zoomLaneH)
+            })()}
+            onChange={(patch) => patchZoom(clips[selZoomIdx].id, selZoom.id, patch)}
+            onParts={(patch) => patchZoom(clips[selZoomIdx].id, selZoom.id, patch)}
+            canPan={canPan}
+            onAddPan={() => void addPan()}
+            onPickPan={(q) => {
+              const id = clips[selZoomIdx].id
+              if (!q) {
+                setSelected({ kind: 'zoom', id: selZoom.id, clip: id })
+                p.onSeekClip(selZoomIdx, selZoom.t, true)
+                return
+              }
+              setSelected({ kind: 'pan', id: q.id, clip: id })
+              p.onSeekClip(selZoomIdx, clamp(q.t, holdOf(selZoom).a, holdOf(selZoom).b), true)
+            }}
+            onPan={(id, patch) => patchPan(clips[selZoomIdx].id, selZoom.id, id, patch)}
+            onRemovePan={() => deleteSel()}
+          />
+        )}
+        {selSpeed && w > 0 && (
+          <SpeedPopover
+            key={`${clips[selSpeedIdx].id}:${selSpeed.id}`}
+            rate={selSpeed.rate}
+            style={(() => {
+              const pos = speedPos(selSpeedIdx, selSpeed)
+              return popPlace(pos ? (pos.pa + pos.pb) / 2 : p.time, speedTop + LANE_H)
+            })()}
+            onChange={(rate) => patchSpeed(clips[selSpeedIdx].id, selSpeed.id, { rate })}
+          />
+        )}
+        {selLayer && w > 0 && !drag && (
           <LayerPopover
             key={selLayer.id}
             layer={selLayer}
             info={p.layerMedia(selLayer.media)}
-            style={popPlace((selLayer.start + selLayer.end) / 2, layerLaneBottom, Math.min(LAYER_POP_W, w || LAYER_POP_W))}
+            // Below the main row, so it never covers the other tracks or the clips.
+            style={popPlace((selLayer.start + selLayer.end) / 2, mainBottom, Math.min(LAYER_POP_W, w || LAYER_POP_W))}
             onChange={(patch) => patchLayer(selLayer.id, patch)}
-            onLayout={(name) => layout(selLayer, name)}
+            onLayout={(name) => setLayout(selLayer, name)}
             onOffset={(offset) => patchLayer(selLayer.id, { offset, end: round(Math.min(selLayer.end, selLayer.start + maxLen(selLayer, offset))) })}
             onRate={(rate) => patchLayer(selLayer.id, { rate, end: round(Math.min(selLayer.end, selLayer.start + maxLen(selLayer, selLayer.offset, rate))) })}
             onRemove={() => {
@@ -628,7 +1314,7 @@ export function ProjectTimeline(p: Props) {
           <TextPopover
             key={selText.id}
             overlay={selText}
-            style={popPlace((selText.start + selText.end) / 2, textLaneBottom, Math.min(TEXT_POP_W, w || TEXT_POP_W))}
+            style={popPlace((selText.start + selText.end) / 2, textTop + LANE_H, Math.min(TEXT_POP_W, w || TEXT_POP_W))}
             onChange={(patch) => patchText(selText.id, patch)}
           />
         )}
@@ -637,7 +1323,7 @@ export function ProjectTimeline(p: Props) {
             key={selSound.id}
             cue={selSound}
             library={p.library}
-            style={popPlace(selSound.t, soundLaneBottom)}
+            style={popPlace(selSound.t, soundTop + LANE_H)}
             onChange={(patch) => setProject((x) => ({ ...x, sounds: x.sounds.map((s) => (s.id === selSound.id ? { ...s, ...patch } : s)) }))}
             onListen={p.onListen}
           />
@@ -646,13 +1332,102 @@ export function ProjectTimeline(p: Props) {
           <MusicPopover
             music={selMusic}
             library={p.library}
-            style={popPlace(len / 2, soundLaneBottom)}
+            style={popPlace(total / 2, soundTop + LANE_H)}
             onChange={(patch) => setProject((x) => ({ ...x, music: x.music ? { ...x.music, ...patch } : x.music }))}
             onListen={p.onListen}
           />
         )}
       </div>
     </div>
+  )
+}
+
+const FITS = [
+  { id: 'blur', title: 'Blur', note: 'On a blurred, enlarged copy of itself' },
+  { id: 'bars', title: 'Black bars', note: 'On black' },
+  { id: 'crop', title: 'Crop', note: 'Cropped to fill the frame' },
+] as const
+
+// The selected clip's pop-up: how it fits the frame, its size on the video, split and remove.
+function ClipPopover(props: {
+  tile: Tile
+  meta: ClipMeta
+  style: React.CSSProperties
+  onFit: (fit: ClipState['fit']) => void
+  onResetBox: () => void
+  onRemove: () => void
+  onSplit: () => void
+}) {
+  const { tile, meta } = props
+  const ref = useReveal()
+  const c = tile.clip
+  return (
+    <div className="tl-pop clip-pop" style={props.style} ref={ref}>
+      <div className="pop-head">
+        <strong className="layer-pop-title">{meta.name}</strong>
+        <span className="muted small">
+          {fmt(tile.start)} · {(tile.end - tile.start).toFixed(1)}s
+        </span>
+      </div>
+      {meta.needsFit && (
+        <div className="chips" role="group" aria-label="How this clip fits the frame">
+          <span className="muted small chip-label">Fit</span>
+          {FITS.map((f) => (
+            <button key={f.id} className={c.fit === f.id ? 'on' : ''} title={f.note} onClick={() => props.onFit(f.id)}>
+              {f.title}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="pop-actions">
+        <button onClick={props.onSplit} title="Split the clip at the playhead (⌘B)">
+          Split <kbd>⌘B</kbd>
+        </button>
+        {c.box && (
+          <button onClick={props.onResetBox} title="Make it fill the frame again">
+            Full size
+          </button>
+        )}
+        <button onClick={props.onRemove} title="Take this out of the video (Delete). Undo brings it back.">
+          Remove
+        </button>
+      </div>
+      <p className="muted small pop-hint">Drag its edges to trim it. Drag the box on the video to move or resize it. Drag the clip up to play it on top of the video.</p>
+    </div>
+  )
+}
+
+// A click's pop-up: take a click you didn't mean out of the video, or bring it back.
+function ClickPopover(props: { at: number; hidden: boolean; style: React.CSSProperties; onHide: (hide: boolean) => void }) {
+  const ref = useReveal()
+  return (
+    <div className="tl-pop click-pop" style={props.style} ref={ref}>
+      <div className="pop-head">
+        <strong>Click at {fmt(props.at)}</strong>
+        <span className="muted small">{props.hidden ? 'Taken out' : 'Shown'}</span>
+      </div>
+      <div className="pop-actions">
+        <button onClick={() => props.onHide(!props.hidden)}>{props.hidden ? 'Bring it back' : 'Take out this click'}</button>
+      </div>
+      <p className="muted small pop-hint">A click taken out has no ripple, no click sound and no auto zoom. Delete does the same.</p>
+    </div>
+  )
+}
+
+function blurField() {
+  const el = document.activeElement as HTMLElement | null
+  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) el.blur()
+}
+
+// A tile's filmstrip: frames from across its stretch of the recording, side by side.
+function Filmstrip({ src, a, b, widthPx }: { src: string; a: number; b: number; widthPx: number }) {
+  const n = clamp(Math.round(widthPx / 70), 1, 10)
+  return (
+    <span className="ptl-strip">
+      {Array.from({ length: n }, (_, k) => (
+        <ClipThumb key={k} src={src} t={Math.round((a + ((k + 0.5) / n) * (b - a)) * 4) / 4} />
+      ))}
+    </span>
   )
 }
 

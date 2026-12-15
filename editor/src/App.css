@@ -2661,7 +2661,9 @@ aside.dropping {
 .tl-marker {
   position: absolute;
   bottom: 0;
-  z-index: 5;
+  /* Above the playhead's grip: hovering the ruler brings the playhead under the pointer,
+     and a press there should still pick up the marker. */
+  z-index: 7;
   width: 14px;
   height: 18px;
   margin-left: -1px;
@@ -3016,4 +3018,182 @@ aside.dropping {
 }
 .controls-right .versions {
   gap: 6px;
+}
+
+/* ---- One timeline: overlay tracks above the clips row ---- */
+.ov-tracks {
+  position: relative;
+  margin-bottom: 4px;
+}
+.ov-tracks.empty {
+  border: 1px dashed #d4d4da;
+  border-radius: 8px;
+  box-sizing: border-box;
+}
+.ov-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  color: #a0a0a8;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.ov-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-radius: 8px;
+  background: #f4f4f6;
+}
+.ov-row + .ov-row {
+  box-shadow: 0 -1px 0 #fff;
+}
+.ov-tracks .tl-block.layer {
+  min-width: 6px;
+}
+.ov-tracks .tl-block.layer .ptl-name {
+  bottom: 50%;
+  transform: translateY(50%);
+}
+.tl-block.layer.moving {
+  z-index: 4;
+  cursor: grabbing;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+}
+.tl-block.layer.leaving {
+  opacity: 0.35;
+}
+.tl-block.layer.ghost {
+  background: rgba(91, 91, 240, 0.18);
+  box-shadow: inset 0 0 0 2px #5b5bf0;
+  pointer-events: none;
+}
+.ptl-clip.lifting {
+  opacity: 0.35;
+  box-shadow: none;
+}
+
+/* A tile's filmstrip: a few frames side by side, each cropped to its slot. */
+.ptl-strip {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ptl-strip .ptl-thumb {
+  position: relative;
+  inset: auto;
+  flex: 1 1 0;
+  min-width: 0;
+  border-radius: 0;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+/* A click in a recorder take: a small tick on its tile. */
+.tl-tick {
+  position: absolute;
+  top: 4px;
+  width: 9px;
+  height: 9px;
+  margin-left: -4.5px;
+  border-radius: 50%;
+  background: #5b5bf0;
+  border: 1.5px solid #fff;
+  box-sizing: border-box;
+  z-index: 1;
+  cursor: pointer;
+}
+.tl-tick::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+}
+/* Taken out: a hollow ring, readable on light and dark footage. */
+.tl-tick.hidden {
+  background: rgba(255, 255, 255, 0.9);
+  border: 2px solid #8a8a94;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9);
+}
+.tl-tick.on {
+  box-shadow: 0 0 0 2px #5b5bf0;
+  width: 11px;
+  height: 11px;
+  margin-left: -5.5px;
+  top: 3px;
+}
+
+/* The box being moved or resized on the video: a light grid, the margins, and the centre lines. */
+.box-grid {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+.grid-line {
+  position: absolute;
+  background: rgba(255, 255, 255, 0.35);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+}
+.grid-line.v {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  margin-left: -0.5px;
+}
+.grid-line.h {
+  left: 0;
+  right: 0;
+  height: 1px;
+  margin-top: -0.5px;
+}
+.grid-line.mid {
+  background: rgba(255, 255, 255, 0.6);
+}
+.grid-margin {
+  position: absolute;
+  border: 1px dashed rgba(91, 91, 240, 0.7);
+}
+
+/* Clip and click pop-ups */
+.clip-pop .pop-head,
+.click-pop .pop-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.clip-pop .chips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+.btn.save-btn:disabled {
+  background: #e8e8ea;
+  color: #8a8a92;
+}
+
+/* A box being edited on the video: the outline and corner handles sit just inside it, so they
+   stay visible and grabbable even when the box fills the frame (the frame clips its edges). */
+.box-editor {
+  box-shadow: inset 0 0 0 2px #5b5bf0;
+}
+.box-editor .layer-handle {
+  margin: 0;
+}
+.box-editor .layer-handle.tr {
+  margin-left: -12px;
+}
+.box-editor .layer-handle.bl {
+  margin-top: -12px;
+}
+.box-editor .layer-handle.br {
+  margin: -12px 0 0 -12px;
 }

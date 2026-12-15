@@ -40,6 +40,10 @@ export const CLIP_FITS: readonly ['blur', 'bars', 'crop']
 export function clipRect(screenAspect: number, clipAspect: number, fit: string | undefined): { x: number; y: number; w: number; h: number; full: boolean }
 type Events = { events: { type: string; t: number }[] }
 export function clicksIn(events: Events): { real: ClickPoint[]; test: ClickPoint[] }
+export function isHiddenClick(edit: Pick<EditState, 'hiddenClicks'> | undefined, t: number): boolean
+export function shownClicks<T extends { t: number }>(clicks: T[], edit: Pick<EditState, 'hiddenClicks'> | undefined): T[]
+export function zoomLimit(clips: { media: string; edit: Pick<EditState, 'trim'> }[], i: number): number
+export function keptPieces(edit: Pick<EditState, 'trim' | 'cuts'>): { a: number; b: number }[]
 export function openClip(
   clip: { edit?: Partial<EditState>; useTest?: boolean },
   events: Events & { video: { duration: number } },
@@ -59,10 +63,13 @@ export function normalizeLayer(raw: unknown, clips?: { id: string; media: string
 export function layerSourceTime(l: Layer, T: number, duration: number): number
 export function layerShows(l: Layer, T: number, total: number): boolean
 export function mainBoxAt(layers: Layer[], T: number, total: number): { box: Box; f: number; layer: Layer } | null
+export function assignTracks(layers: Layer[]): Layer[]
+export function drawOrder(layers: Layer[]): Layer[]
+export function freeTrack(layers: Layer[], start: number, end: number, from?: number, except?: string): number
 export function fitInBox(box: Box, areaAspect: number, aspect: number, fit: LayerFit): Box
 
 interface Doc {
-  clips: { id: string; edit: Timing }[]
+  clips: { id: string; media?: string; edit: Timing }[]
   edit: ProjectEdit
   comments: ReviewComment[]
   markers?: Marker[]

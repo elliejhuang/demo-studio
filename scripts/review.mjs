@@ -18,7 +18,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { CLIP_FITS, LAYER_FITS, LAYOUTS, clipRect, followFootage, layout, layoutBoxes, locate, migrateProject, normalizeLayer, openClip } from '../editor/src/sequence.js'
+import { CLIP_FITS, LAYER_FITS, LAYOUTS, assignTracks, clipRect, followFootage, isHiddenClick, layout, layoutBoxes, locate, migrateProject, normalizeLayer, openClip } from '../editor/src/sequence.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PROJECTS = path.join(ROOT, 'projects')
@@ -162,6 +162,7 @@ function problems(spec, current, media) {
   }
   const sounds = new Set(availableSounds().map((s) => s.id))
   const soundOk = (id) => typeof id === 'string' && sounds.has(id)
+  const boxOk = (b) => b && typeof b === 'object' && inRange(b.x, 0, 1) && inRange(b.y, 0, 1) && inRange(b.w, 0.02, 1) && inRange(b.h, 0.02, 1) && b.x + b.w <= 1 + 1e-3 && b.y + b.h <= 1 + 1e-3
 
   // Clips: recordings already in the project, in any order, each with its own edit in its
   // own recording time.
@@ -177,12 +178,17 @@ function problems(spec, current, media) {
     if (c.fit !== undefined && !CLIP_FITS.includes(c.fit)) out.push(`${at}.fit must be one of ${CLIP_FITS.join(', ')}`)
     if (c.useTest !== undefined && typeof c.useTest !== 'boolean') out.push(`${at}.useTest must be true or false`)
     if (c.cover !== undefined && (typeof c.cover !== 'object' || c.cover === null)) out.push(`${at}.cover must be an object`)
+    // The clip's own box on the frame while it plays (left out = the whole recording area).
+    if (c.box !== undefined && !boxOk(c.box)) out.push(`${at}.box must be {x, y, w, h} inside the frame (0 to 1, x + w and y + h at most 1), or left out`)
     const duration = media[c.media].video.duration
     const e = c.edit
     if (!e || typeof e !== 'object') return out.push(`${at}.edit is missing`)
     if (!e.trim || !inRange(e.trim.start, 0, duration) || !inRange(e.trim.end, 0, duration) || e.trim.end - e.trim.start < 0.1)
       out.push(`${at}.edit.trim must be {start, end} inside 0 to ${duration} with end after start`)
     if (!Array.isArray(e.splits) || e.splits.some((t) => !inRange(t, 0, duration))) out.push(`${at}.edit.splits must be times inside the recording`)
+    // Clicks taken out (no ripple, no click sound, no auto zoom): recording times of clicks.
+    if (e.hiddenClicks !== undefined && (!Array.isArray(e.hiddenClicks) || e.hiddenClicks.some((t) => !inRange(t, 0, duration))))
+      out.push(`${at}.edit.hiddenClicks must be a list of click times inside the recording`)
     for (const key of ['cuts', 'speeds']) {
       if (!Array.isArray(e[key])) {
         out.push(`${at}.edit.${key} must be a list`)
@@ -275,7 +281,6 @@ function problems(spec, current, media) {
     if (!Array.isArray(spec.layers)) out.push('layers must be a list')
     else {
       const seen = new Set()
-      const boxOk = (b) => b && typeof b === 'object' && inRange(b.x, 0, 1) && inRange(b.y, 0, 1) && inRange(b.w, 0.02, 1) && inRange(b.h, 0.02, 1) && b.x + b.w <= 1 + 1e-3 && b.y + b.h <= 1 + 1e-3
       spec.layers.forEach((l, i) => {
         const at = `layers[${i}]`
         if (!l || typeof l !== 'object') return out.push(`${at} must be an object`)
@@ -292,6 +297,7 @@ function problems(spec, current, media) {
         if (l.box !== undefined && !boxOk(l.box)) out.push(`${at}.box must be {x, y, w, h} inside the frame (0 to 1, x + w and y + h at most 1)`)
         if (l.mainBox !== undefined && l.mainBox !== null && !boxOk(l.mainBox)) out.push(`${at}.mainBox must be {x, y, w, h} inside the frame, or left out`)
         if (l.fit !== undefined && !LAYER_FITS.includes(l.fit)) out.push(`${at}.fit must be one of ${LAYER_FITS.join(', ')}`)
+        if (l.track !== undefined && !(Number.isInteger(l.track) && l.track >= 0 && l.track <= 50)) out.push(`${at}.track must be a whole number from 0 (just above the main video) to 50`)
         if (l.radius !== undefined && !inRange(l.radius, 0, 20)) out.push(`${at}.radius must be 0 to 20 (percent of the frame's width)`)
         if (l.shadow !== undefined && !inRange(l.shadow, 0, 1)) out.push(`${at}.shadow must be 0 to 1`)
         if (l.opacity !== undefined && !inRange(l.opacity, 0, 1)) out.push(`${at}.opacity must be 0 to 1`)
@@ -365,6 +371,7 @@ if (cmd === 'list') {
             id: c.id,
             media: c.media,
             plays: { from: round(lay.slots[i].start), to: round(lay.slots[i].end) },
+            ...(c.box ? { box: c.box } : {}),
             recording: {
               duration: rec.video.duration,
               width: rec.video.width,
@@ -376,7 +383,9 @@ if (cmd === 'list') {
               image: rec.source?.kind === 'image',
               hasSound: !!rec.video.hasAudio,
             },
-            clicks: rec.events.filter((e) => e.type === 'down').map((e) => ({ t: e.t, x: e.x, y: e.y })),
+            clicks: rec.events
+              .filter((e) => e.type === 'down')
+              .map((e) => ({ t: e.t, x: e.x, y: e.y, ...(isHiddenClick(c.edit, e.t) ? { hidden: true } : {}) })),
           }
         }),
         sounds: availableSounds(),
@@ -391,10 +400,11 @@ if (cmd === 'list') {
           ...(o.start >= lay.total ? { note: 'never shows: it starts after the video ends' } : {}),
         })),
         textStyles: TEXT,
-        layers: (spec.layers ?? []).map((l, i) => ({
+        layers: assignTracks(spec.layers ?? []).map((l, i) => ({
           layer: i + 1,
           id: l.id,
           media: l.media,
+          track: l.track ?? 0,
           shows: { from: l.start, to: Math.min(l.end, round(lay.total)) },
           recordingFrom: l.offset,
           rate: l.rate,

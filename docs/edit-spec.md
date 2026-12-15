@@ -28,10 +28,12 @@ When clips change (trimmed, cut, sped up, reordered, removed), the editor moves 
       "id": "c1",             // unique within the project
       "media": "2026-12-14_Chrome", // a folder in recordings/
       "edit": { "trim", "splits", "cuts", "speeds", "zooms",  // this clip's recording time
-                "clickSound", "videoSound" },
+                "clickSound", "videoSound",
+                "hiddenClicks" },  // clicks taken out, see Clicks (optional)
       "fit": "blur",          // a clip of another shape than the frame: blur | bars | crop
       "useTest": false,       // use made-up test clicks when the take has none
-      "cover": { … }          // fake browser header on this clip
+      "cover": { … },         // fake browser header on this clip
+      "box": { "x", "y", "w", "h" }  // where this clip sits on the frame while it plays (optional)
     }
   ],
   "edit": { "overlays", "sounds", "music" },  // project time, see Audio and Overlays
@@ -49,12 +51,18 @@ When clips change (trimmed, cut, sped up, reordered, removed), the editor moves 
   ],
   "layers": [                 // recordings shown on top of the sequence, see Layers (optional)
     { "id", "media", "start", "end", "offset", "rate", "box", "mainBox", "fit",
-      "radius", "shadow", "opacity", "sound", "layout" }
+      "radius", "shadow", "opacity", "sound", "layout", "track" }
   ]
 }
 ```
 
 A clip saved without `edit` (just added to a project) opens untrimmed, with zooms from its clicks. Missing `fit` is `blur`.
+
+**Splitting and the same recording twice.** Two clips may use the same `media`. Splitting a clip in the editor (⌘B) makes two clips: the first keeps the id and the stretch before the split, the second gets a new id and the stretch after, and each keeps the cuts, speed sections and zooms that touch its own stretch (ids kept). When the second starts exactly where the first ended in the same recording, a zoom still running at the split carries on in the second clip as if nothing was split (`zoomLimit` in `sequence.js` lets the first clip's zooms run on to the end of that run of clips), so a split alone changes nothing in the export. Text, sounds, comments, markers and layers on the footage after the split follow it into the new clip (`followFootage`). A clip's `cuts` still work as before: each kept piece shows as its own tile on the timeline, and an older file with cuts looks and exports exactly as it did.
+
+**`box`** (optional) moves and resizes the clip on the frame while it plays: fractions of the recording area, like a layer's `box`. The clip's picture is fitted whole inside the box (keeping its shape), becomes a card with the look's corner rounding and shadow, and the background shows around it. Left out, the clip fills the recording area as before. A layer's `mainBox` takes over while that layer shows (the clip glides from its own box into it and back).
+
+**Clicks.** `hiddenClicks` (optional) lists the recording times of clicks taken out of a clip, as the take's `events.json` gives them (matched to the millisecond). A hidden click has no ripple, no click sound and no auto zoom ("Put a zoom on every click" skips it too); its cursor movement stays. Left out, every click shows.
 
 **Markers** (`markers`, optional) are the editor's bookmarks: `{ id, t }` with `t` in project time. Press M to drop one at the playhead. A file without them has none. They follow their footage like comments do.
 
@@ -107,7 +115,7 @@ Only `id`, `media`, `start` and `end` are required, plus a `box`; everything els
 
 - **Space.** `box` and `mainBox` are fractions of the frame's recording area, the same space as text and comments, so they keep their place when the look's shape, padding or export size changes.
 - **When it plays.** At project time `T` it shows `offset + (T - start) × rate` of its recording, from `start` to `end` (clamped to the video's length). It stops on its last frame if its recording runs out. An image is a still for the whole stretch.
-- **Order.** Later layers are drawn over earlier ones. Text is always above layers, and comment pins above both.
+- **Tracks and order.** `track` (optional, a whole number from 0) is the row the layer sits on in the editor, 0 just above the main video. Higher tracks are drawn over lower ones; on the same track, later layers over earlier ones. A layer without `track` goes on the lowest track where it doesn't overlap an earlier layer in time (`assignTracks` in `sequence.js`), which for files written before tracks keeps the same drawing order. Text is always above layers, and comment pins above both.
 - **Zoom.** The clip's zoom camera moves the main sequence only; layers keep their box.
 - **`mainBox`** moves the main sequence (its picture, cursor and zoom) into that box while the layer shows, which is how side by side and top and bottom work. The main sequence glides into the box over the layer's first 0.4 s and back over its last 0.4 s (`MAIN_GLIDE`). While it's moved it becomes a card of its own, with the look's corner rounding and shadow, on the background. If several layers with a `mainBox` show at once, the topmost one decides. Comment pins, and comment `x`, `y`, stay on the main sequence's picture.
 - **Sound.** A layer with sound and `sound.on` plays its own stretch (`offset` onward, at `rate`) from `start`, mixed with the clips' sound, sound effects and music in the preview and the export.
@@ -216,9 +224,9 @@ The editor and the review agent can both change a spec. Every editor save says w
 | Command | What it does |
 | --- | --- |
 | `list` | every saved edit with its status, clip count and open comments |
-| `show <name>` | read only: the video's length; each clip with its recording (length, size, imported, image, sound), clicks, and where it plays in project time; the sounds and text styles it can use; the text overlays; the layers (time, offset, rate, layout, box, mainBox, sound, and their recording's length, size, shape and sound); the layer layouts; every recording a layer can show; the open comments, each with the clip it's on, the recording time there and its spot on that clip; the spec (version 3, every clip's edit filled in) |
+| `show <name>` | read only: the video's length; each clip with its recording (length, size, imported, image, sound), clicks (`hidden: true` on the ones taken out), its `box` if it has one, and where it plays in project time; the sounds and text styles it can use; the text overlays; the layers (track, time, offset, rate, layout, box, mainBox, sound, and their recording's length, size, shape and sound); the layer layouts; every recording a layer can show; the open comments, each with the clip it's on, the recording time there and its spot on that clip; the spec (version 3, every clip's edit filled in) |
 | `draft <name>` | writes an editable copy to `projects/.review/<name>.json` (a large background image is replaced by `__image_kept__`) |
-| `apply <name>` | checks the draft (version 3; clips only from recordings already in the project, unique ids, each clip's edit inside its own recording; zoom pans with their own ids, `t` inside the zoom's hold and x, y 0 to 1; text and sounds inside the video's length; overlays with words, x and y 0 to 1 and a known preset; layers with their own ids, a recording that exists, a time inside the video, an offset inside their recording, rate 0.1 to 16, a `box` or a known `layout`, boxes inside the frame, fit, corners, shadow, opacity and sound in range; `markers` unchanged; no comments added, removed or reworded; same `revision` as on disk). A layer with a `layout` and no `box` gets that layout's `box`, `mainBox`, fit, corners and shadow. Text, sounds, layers and comments the draft didn't change, and markers, follow their footage if clips changed. Then it snapshots the file as it was as a version, writes the new one as version 3 with `revision + 1` and status `in_review` (`--keep-status` keeps it) |
+| `apply <name>` | checks the draft (version 3; clips only from recordings already in the project, unique ids, each clip's edit inside its own recording, `hiddenClicks` inside it too, a clip `box` inside the frame; zoom pans with their own ids, `t` inside the zoom's hold and x, y 0 to 1; text and sounds inside the video's length; overlays with words, x and y 0 to 1 and a known preset; layers with their own ids, a recording that exists, a time inside the video, an offset inside their recording, rate 0.1 to 16, a `box` or a known `layout`, boxes inside the frame, `track` a whole number 0 to 50, fit, corners, shadow, opacity and sound in range; `markers` unchanged; no comments added, removed or reworded; same `revision` as on disk). A layer with a `layout` and no `box` gets that layout's `box`, `mainBox`, fit, corners and shadow. Text, sounds, layers and comments the draft didn't change, and markers, follow their footage if clips changed. Then it snapshots the file as it was as a version, writes the new one as version 3 with `revision + 1` and status `in_review` (`--keep-status` keeps it) |
 | `status <name> <status>` | sets the status (an older file keeps its version) |
 | `search-audio <music\|sound> <words>` | finds free CC0 and CC BY audio on Openverse |
 | `add-audio <music\|sound> <words> <n>` | adds result `n` of that search to the sound library and prints its `library/<file>` id |

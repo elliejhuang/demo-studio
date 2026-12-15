@@ -30,6 +30,8 @@ export interface EditState {
   clickSound: ClickSound
   // The clip's own sound (imported videos can have one). Follows trims, cuts and speed.
   videoSound: VideoSound
+  // Clicks taken out (recording times): no ripple, click sound or auto zoom for them.
+  hiddenClicks?: number[]
 }
 
 export interface VideoSound {

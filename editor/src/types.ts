@@ -45,6 +45,9 @@ export interface Clip {
   fit?: ClipFit // default blur
   useTest?: boolean // use made-up sample clicks when the take has none
   cover?: Cover // fake browser header over this clip
+  // Where the main video sits while this clip plays (fractions of the recording area).
+  // Left out: the whole area.
+  box?: Box
 }
 
 // What spans the whole project, in project time (seconds into the finished video).
@@ -86,6 +89,8 @@ export interface Layer {
   sound: { on: boolean; volume: number } // its own sound, volume 0 to 1
   layout?: LayerLayout // the layout it was last given (the box may have moved since)
   mainBox?: Box
+  // Which overlay track it sits on: 0 is just above the main video; higher is drawn on top.
+  track?: number
 }
 
 // The edit spec: everything about a project, saved to projects/<name>.json.

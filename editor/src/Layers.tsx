@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { LAYOUTS } from './sequence.js'
 import type { Box, LayerLayout } from './types'
 
@@ -50,13 +50,28 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 const r4 = (v: number) => Math.round(v * 10000) / 10000
 const MIN = 0.05
 export type Corner = 'tl' | 'tr' | 'bl' | 'br'
+// The lines a box being dragged has snapped to (fractions of the area), shown as guides.
 export type Guides = { x: number | null; y: number | null }
 
-// Where the edges like to land: the frame's edges, its centre lines, and the layouts' margin.
-function snapTargets(areaAspect: number) {
-  const mx = 0.04 / areaAspect
-  const my = 0.04
-  return { xs: [0, mx, 0.5, 1 - mx, 1], ys: [0, my, 0.5, 1 - my, 1] }
+// The grid shown while a box is dragged: square-ish cells, 8 rows high. The margin matches the
+// layouts' (4% of the area's height).
+export const GRID_ROWS = 8
+export const gridCols = (areaAspect: number) => Math.max(2, Math.round(GRID_ROWS * areaAspect))
+const MARGIN = 0.04
+
+// Where edges like to land: the grid lines, the margins, the centre lines, and the edges of the
+// other boxes on the video (and a margin's width outside them, for an even gap between two).
+function snapTargets(areaAspect: number, others: Box[]) {
+  const cols = gridCols(areaAspect)
+  const mx = MARGIN / areaAspect
+  const my = MARGIN
+  const xs = [0, mx, 0.5, 1 - mx, 1, ...Array.from({ length: cols - 1 }, (_, k) => (k + 1) / cols)]
+  const ys = [0, my, 0.5, 1 - my, 1, ...Array.from({ length: GRID_ROWS - 1 }, (_, k) => (k + 1) / GRID_ROWS)]
+  for (const o of others) {
+    xs.push(o.x, o.x + o.w, o.x - mx, o.x + o.w + mx)
+    ys.push(o.y, o.y + o.h, o.y - my, o.y + o.h + my)
+  }
+  return { xs: xs.filter((v) => v >= -1e-6 && v <= 1 + 1e-6), ys: ys.filter((v) => v >= -1e-6 && v <= 1 + 1e-6) }
 }
 
 // The nearest target to any of `values` within `tol`, as the shift that lands it there.
@@ -70,9 +85,11 @@ function nearest(values: number[], targets: number[], tol: number): { shift: num
   return best
 }
 
-// Drags a layer's box on the video. `area` is the recording area's rectangle on screen.
-// 'move' slides the box; a corner resizes it from the opposite corner, keeping its shape
-// unless Shift is held. Edges snap to the frame's edges and centre lines (Alt turns that off).
+// Drags a box on the video (a layer, or the main video). `area` is the recording area's
+// rectangle on screen. 'move' slides the box; a corner resizes it from the opposite corner,
+// keeping its shape unless Shift is held. Edges snap to the grid, the margins, the centre lines
+// and the other boxes' edges (Option / Alt turns that off). onGuides gets the snapped lines while
+// dragging (an empty pair means "dragging, nothing snapped", for the grid) and null at the end.
 // A press that doesn't move calls onClick.
 export function dragBox(
   e: React.PointerEvent,
@@ -83,6 +100,7 @@ export function dragBox(
   onChange: (b: Box) => void,
   onGuides: (g: Guides | null) => void,
   onClick?: () => void,
+  others: Box[] = [],
 ) {
   const r0 = area()
   if (!r0 || e.button !== 0) return
@@ -90,7 +108,7 @@ export function dragBox(
   e.stopPropagation()
   const x0 = e.clientX
   const y0 = e.clientY
-  const { xs, ys } = snapTargets(areaAspect)
+  const { xs, ys } = snapTargets(areaAspect, others)
   let moved = false
   const move = (ev: PointerEvent) => {
     if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return
@@ -142,9 +160,10 @@ export function dragBox(
       let w = Math.max(MIN, left ? ax - px : px - ax)
       let h = Math.max(MIN, top ? ay - py : py - ay)
       if (!ev.shiftKey) {
-        // Keep the shape: the side that moved more sets the size (a snapped side wins).
+        // Keep the shape: a snapped side sets the size; otherwise the box grows only as far
+        // as the pointer reaches on both sides, so its corner never overshoots the pointer.
         const ratio = box.w / box.h
-        const byW = g.x !== null && g.y === null ? true : g.y !== null && g.x === null ? false : w / ratio >= h
+        const byW = g.x !== null && g.y === null ? true : g.y !== null && g.x === null ? false : w / ratio <= h
         if (byW) {
           h = w / ratio
           g.y = null
@@ -161,7 +180,7 @@ export function dragBox(
       }
       b = { x: left ? ax - w : ax, y: top ? ay - h : ay, w, h }
     }
-    onGuides(g.x === null && g.y === null ? null : g)
+    onGuides(g)
     onChange({ x: r4(b.x), y: r4(b.y), w: r4(b.w), h: r4(b.h) })
   }
   const up = () => {
@@ -176,32 +195,51 @@ export function dragBox(
   window.addEventListener('pointercancel', up)
 }
 
-// The selected layer's box on the video: drag inside to move it, a corner to resize it.
-export function LayerHandles(props: {
+// A selected box on the video (a layer, or the main video): a purple outline with corner
+// handles. Drag inside to move it, a corner to resize it.
+export function BoxEditor(props: {
   box: Box
   area: () => DOMRect | undefined
   areaAspect: number
+  others: Box[]
   onChange: (b: Box) => void
+  onGuides: (g: Guides | null) => void
   onClick: () => void
+  label?: string
 }) {
-  const [guides, setGuides] = useState<Guides | null>(null)
   const { box } = props
-  const start = (mode: 'move' | Corner) => (e: React.PointerEvent) => dragBox(e, box, mode, props.area, props.areaAspect, props.onChange, setGuides, mode === 'move' ? props.onClick : undefined)
+  const start = (mode: 'move' | Corner) => (e: React.PointerEvent) =>
+    dragBox(e, box, mode, props.area, props.areaAspect, props.onChange, props.onGuides, mode === 'move' ? props.onClick : undefined, props.others)
   return (
-    <>
-      <div
-        className="layer-handles"
-        style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` }}
-        onPointerDown={start('move')}
-        title="Drag to move. Drag a corner to resize (hold Shift to change its shape, Alt to stop snapping)."
-      >
-        {(['tl', 'tr', 'bl', 'br'] as const).map((c) => (
-          <span key={c} className={`layer-handle ${c}`} onPointerDown={start(c)} />
-        ))}
-      </div>
-      {guides?.x != null && <span className="layer-guide v" style={{ left: `${guides.x * 100}%` }} />}
-      {guides?.y != null && <span className="layer-guide h" style={{ top: `${guides.y * 100}%` }} />}
-    </>
+    <div
+      className="layer-handles box-editor"
+      style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` }}
+      onPointerDown={start('move')}
+      title={`${props.label ? `${props.label}. ` : ''}Drag to move. Drag a corner to resize (Shift changes its shape, Option stops snapping).`}
+    >
+      {(['tl', 'tr', 'bl', 'br'] as const).map((c) => (
+        <span key={c} className={`layer-handle ${c}`} onPointerDown={start(c)} />
+      ))}
+    </div>
+  )
+}
+
+// The grid, the margins and the lines a dragged box snapped to, over the recording area.
+export function BoxGrid({ areaAspect, guides }: { areaAspect: number; guides: Guides }) {
+  const cols = gridCols(areaAspect)
+  const mx = MARGIN / areaAspect
+  return (
+    <div className="box-grid" aria-hidden>
+      {Array.from({ length: cols - 1 }, (_, k) => (
+        <span key={`c${k}`} className={`grid-line v ${(k + 1) * 2 === cols ? 'mid' : ''}`} style={{ left: `${((k + 1) / cols) * 100}%` }} />
+      ))}
+      {Array.from({ length: GRID_ROWS - 1 }, (_, k) => (
+        <span key={`r${k}`} className={`grid-line h ${(k + 1) * 2 === GRID_ROWS ? 'mid' : ''}`} style={{ top: `${((k + 1) / GRID_ROWS) * 100}%` }} />
+      ))}
+      <span className="grid-margin" style={{ left: `${mx * 100}%`, right: `${mx * 100}%`, top: `${MARGIN * 100}%`, bottom: `${MARGIN * 100}%` }} />
+      {guides.x != null && <span className="layer-guide v" style={{ left: `${guides.x * 100}%` }} />}
+      {guides.y != null && <span className="layer-guide h" style={{ top: `${guides.y * 100}%` }} />}
+    </div>
   )
 }
 
