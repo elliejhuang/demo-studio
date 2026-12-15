@@ -18,7 +18,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { CLIP_FITS, LAYER_FITS, LAYOUTS, assignTracks, clipRect, followFootage, isHiddenClick, layout, layoutBoxes, locate, migrateProject, normalizeLayer, openClip } from '../editor/src/sequence.js'
+import { CLIP_FITS, LAYER_FITS, LAYOUTS, assignTracks, clipRect, followFootage, frameBounds, isHiddenClick, layout, layoutBoxes, locate, migrateProject, normalizeLayer, openClip } from '../editor/src/sequence.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PROJECTS = path.join(ROOT, 'projects')
@@ -140,6 +140,17 @@ function snapshot(name, spec, label) {
   return n
 }
 
+// The whole output frame in the recording area's fractions (boxes can go anywhere in it),
+// rounded down to 4 places so a box right at the edge passes. The area takes the first clip's
+// shape; the look's shape and padding set the frame around it.
+function frameOf(spec, media) {
+  const first = media[spec.clips?.[0]?.media]?.video
+  if (!first) return { x0: 0, y0: 0, x1: 1, y1: 1 }
+  const b = frameBounds(spec.look, first.width / first.height)
+  const r4 = (v) => Math.round(v * 1e4) / 1e4
+  return { x0: r4(b.x0), y0: r4(b.y0), x1: r4(b.x1), y1: r4(b.y1) }
+}
+
 // Everything that can be wrong with an edited spec, as plain sentences. `current` is the
 // saved project (version 3, as load() reads it); `media` has the recordings it uses.
 function problems(spec, current, media) {
@@ -162,7 +173,12 @@ function problems(spec, current, media) {
   }
   const sounds = new Set(availableSounds().map((s) => s.id))
   const soundOk = (id) => typeof id === 'string' && sounds.has(id)
-  const boxOk = (b) => b && typeof b === 'object' && inRange(b.x, 0, 1) && inRange(b.y, 0, 1) && inRange(b.w, 0.02, 1) && inRange(b.h, 0.02, 1) && b.x + b.w <= 1 + 1e-3 && b.y + b.h <= 1 + 1e-3
+  // A box may go anywhere in the output frame, padding included: in the recording area's
+  // fractions that runs from F.x0 to F.x1 (below 0 and past 1 when the frame has padding).
+  const F = frameOf(spec, media)
+  const boxOk = (b) =>
+    b && typeof b === 'object' && inRange(b.x, F.x0, F.x1) && inRange(b.y, F.y0, F.y1) && inRange(b.w, 0.02, F.x1 - F.x0) && inRange(b.h, 0.02, F.y1 - F.y0) && b.x + b.w <= F.x1 + 1e-3 && b.y + b.h <= F.y1 + 1e-3
+  const inFrame = `inside the frame (x from ${F.x0} to ${F.x1}, y from ${F.y0} to ${F.y1}, x + w and y + h at most ${F.x1} and ${F.y1}; 0 to 1 is the recording area)`
 
   // Clips: recordings already in the project, in any order, each with its own edit in its
   // own recording time.
@@ -179,7 +195,9 @@ function problems(spec, current, media) {
     if (c.useTest !== undefined && typeof c.useTest !== 'boolean') out.push(`${at}.useTest must be true or false`)
     if (c.cover !== undefined && (typeof c.cover !== 'object' || c.cover === null)) out.push(`${at}.cover must be an object`)
     // The clip's own box on the frame while it plays (left out = the whole recording area).
-    if (c.box !== undefined && !boxOk(c.box)) out.push(`${at}.box must be {x, y, w, h} inside the frame (0 to 1, x + w and y + h at most 1), or left out`)
+    // (A box left as it was passes, so a change of the frame's shape can't block other edits.)
+    const keptBox = JSON.stringify(current.clips.find((x) => x.id === c.id)?.box) === JSON.stringify(c.box)
+    if (c.box !== undefined && !keptBox && !boxOk(c.box)) out.push(`${at}.box must be {x, y, w, h} ${inFrame}, or left out`)
     const duration = media[c.media].video.duration
     const e = c.edit
     if (!e || typeof e !== 'object') return out.push(`${at}.edit is missing`)
@@ -294,8 +312,10 @@ function problems(spec, current, media) {
         if (l.rate !== undefined && !inRange(l.rate, 0.1, 16)) out.push(`${at}.rate must be between 0.1 and 16`)
         if (l.layout !== undefined && !LAYOUTS.includes(l.layout)) out.push(`${at}.layout must be one of ${LAYOUTS.join(', ')}`)
         if (l.box === undefined && l.layout === undefined) out.push(`${at} needs a box, or a layout to make one`)
-        if (l.box !== undefined && !boxOk(l.box)) out.push(`${at}.box must be {x, y, w, h} inside the frame (0 to 1, x + w and y + h at most 1)`)
-        if (l.mainBox !== undefined && l.mainBox !== null && !boxOk(l.mainBox)) out.push(`${at}.mainBox must be {x, y, w, h} inside the frame, or left out`)
+        const was = (current.layers ?? []).find((x) => x.id === l.id)
+        const kept = (k) => !!was && JSON.stringify(was[k]) === JSON.stringify(l[k])
+        if (l.box !== undefined && !kept('box') && !boxOk(l.box)) out.push(`${at}.box must be {x, y, w, h} ${inFrame}`)
+        if (l.mainBox !== undefined && l.mainBox !== null && !kept('mainBox') && !boxOk(l.mainBox)) out.push(`${at}.mainBox must be {x, y, w, h} ${inFrame}, or left out`)
         if (l.fit !== undefined && !LAYER_FITS.includes(l.fit)) out.push(`${at}.fit must be one of ${LAYER_FITS.join(', ')}`)
         if (l.track !== undefined && !(Number.isInteger(l.track) && l.track >= 0 && l.track <= 50)) out.push(`${at}.track must be a whole number from 0 (just above the main video) to 50`)
         if (l.radius !== undefined && !inRange(l.radius, 0, 20)) out.push(`${at}.radius must be 0 to 20 (percent of the frame's width)`)
@@ -364,6 +384,10 @@ if (cmd === 'list') {
       {
         name,
         length: round(lay.total),
+        // Where boxes (a clip's box, a layer's box and mainBox) can go: the whole output frame,
+        // in the recording area's fractions. 0 to 1 is the recording area; past it is the
+        // frame's padding.
+        frame: frameOf(spec, media),
         clips: spec.clips.map((c, i) => {
           const rec = media[c.media]
           return {

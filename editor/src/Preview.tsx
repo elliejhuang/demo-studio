@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { avatarOf, BrowserHeader, type Avatar, type AvatarKind, type Cover } from './Chrome'
-import { AudioEngine, audioPlan, type AudioPlan, type LibraryItem, type SoundCue } from './audio'
+import { AudioEngine, audioPlan, type AudioPlan, type LibraryItem, type SoundCue, type SoundId } from './audio'
 import { AudioPanel, type AudioEdit } from './AudioPanel'
 import { fmt, frameTimes, inSection, outputTime, rateAt, type EditState, type SpeedSection } from './edit'
 import { importFile, MEDIA_ACCEPT, MEDIA_HINT, pickMedia } from './importing'
-import { BoxEditor, BoxGrid, dragBox, useDismiss, type Guides } from './Layers'
+import { BoxGrid, BoxHandles, BoxMover, dragBox, useDismiss, type BoxDrag, type Corner, type Guides } from './Layers'
 import {
   DEFAULT_LOOK,
   GRADIENT_PRESETS,
@@ -421,6 +421,19 @@ export function Preview({
   const lastSnap = useRef<Snap>({ doc, zoom, look })
   const lastChangeAt = useRef(0)
   const restoring = useRef(false)
+  // While a drag is on (a box on the video, a block on the timeline), all its changes are one
+  // step, however long it pauses; the next change after it starts a new one.
+  const gesture = useRef<{ pushed: boolean } | null>(null)
+  const beginGesture = () => {
+    gesture.current = { pushed: false }
+  }
+  const endGesture = () => {
+    // A moment later, so the drag's last change (still rendering) joins its step.
+    const g = gesture.current
+    setTimeout(() => {
+      if (gesture.current === g) gesture.current = null
+    }, 100)
+  }
   useEffect(() => {
     const prev = lastSnap.current
     if (prev.doc === doc && prev.zoom === zoom && prev.look === look) return
@@ -430,9 +443,11 @@ export function Preview({
       return
     }
     const now = Date.now()
-    if (now - lastChangeAt.current > 700) {
+    const g = gesture.current
+    if (g ? !g.pushed : now - lastChangeAt.current > 700) {
       undoStack.current = [...undoStack.current.slice(-49), prev]
       setCanUndo(true)
+      if (g) g.pushed = true
     }
     lastChangeAt.current = now
   }, [doc, zoom, look])
@@ -1427,9 +1442,9 @@ export function Preview({
 
   const nowT = () => projectTimeOf(pos.current.i, pos.current.r)
 
-  const addSound = () => {
+  const addSound = (sound: SoundId = 'builtin/pop') => {
     const t = Math.min(Math.max(nowT(), 0), Math.max(0, lay.total - 0.05))
-    const cue: SoundCue = { id: newId(), t: Math.round(t * 1000) / 1000, sound: 'builtin/pop', volume: 0.8 }
+    const cue: SoundCue = { id: newId(), t: Math.round(t * 1000) / 1000, sound, volume: 0.8 }
     setProject((e) => ({ ...e, sounds: [...e.sounds, cue] }))
     setSelected({ kind: 'sound', id: cue.id })
     engine.current!.preview(cue.sound, cue.volume)
@@ -1556,7 +1571,9 @@ export function Preview({
     const len = (t.b - t.a) / rate
     const next = rearrange(segsOf(all.filter((x) => x.key !== t.key)), live.current.zoom)
     const total = layout(next).total
-    const s0 = Math.min(Math.max(start, 0), Math.max(0, total - Math.min(len, total)))
+    // It can start anywhere in what's left of the video; a layer never makes the video longer,
+    // so whatever runs past the end is cut off.
+    const s0 = Math.min(Math.max(start, 0), Math.max(0, total - 0.3))
     const preset: LayerLayout = 'pip-bottom-right'
     const b = layoutBoxes(preset, screenAspect, mediaAspect(c.media))!
     const l: Layer = {
@@ -1987,7 +2004,7 @@ export function Preview({
             : (e) => {
                 setSelected({ kind: 'layer', id: l.id })
                 pause()
-                dragBox(e, l.box, 'move', screenBox, screenAspect, (box) => patchLayer(l.id, { box }), setGuides, undefined, boxesNow(l.id))
+                startBoxDrag(e, { box: l.box, mode: 'move', others: boxesNow(l.id), onChange: (box) => patchLayer(l.id, { box }) })
               }
         }
       >
@@ -2005,41 +2022,41 @@ export function Preview({
     )
   })
   const screenBox = () => screenRef.current?.getBoundingClientRect()
+  // A drag of a box on the video: anywhere in the output frame, one undo step.
+  const startBoxDrag = (e: React.PointerEvent, o: Pick<BoxDrag, 'box' | 'mode' | 'others' | 'onChange'>) =>
+    dragBox(e, { ...o, area: screenBox, frame: layoutFrame.area, onGuides: setGuides, onStart: beginGesture, onEnd: endGesture })
   const selLayer = selected?.kind === 'layer' ? doc.layers.find((l) => l.id === selected.id) : undefined
   // The selected clip's tile, when that clip is what the video shows: its box can be moved and
   // resized on the video like a layer's.
   const selClipId = selected?.kind === 'clip' ? selected.id.split('#')[0] : null
   const mainNow = selClipId && clips[activeIdx]?.id === selClipId ? mainBoxNow() : null
-  const layerHandlesEl =
-    exportMode || playing || commenting ? null : selLayer && mediaMap[selLayer.media] && layerShowsNow(selLayer) ? (
-      <BoxEditor
-        box={selLayer.box}
-        area={screenBox}
-        areaAspect={screenAspect}
-        others={boxesNow(selLayer.id)}
-        onChange={(box) => patchLayer(selLayer.id, { box })}
-        onGuides={setGuides}
-        onClick={() => {}}
-        label={layerMedia(selLayer.media)?.name}
-      />
-    ) : mainNow && selClipId ? (
-      <BoxEditor
-        box={mainNow.box}
-        area={screenBox}
-        areaAspect={screenAspect}
-        others={boxesNow('main')}
-        onChange={(box) => (mainNow.layer ? patchLayer(mainNow.layer, { mainBox: box }) : patchClip(selClipId, { box }))}
-        onGuides={setGuides}
-        onClick={() => {}}
-        label="The main video"
-      />
-    ) : null
+  // The box being edited on the video, if any: the selected layer's, or the main video's.
+  const boxSel: { box: Box; except: string; label: string; onChange: (b: Box) => void } | null =
+    exportMode || playing || commenting
+      ? null
+      : selLayer && mediaMap[selLayer.media] && layerShowsNow(selLayer)
+        ? { box: selLayer.box, except: selLayer.id, label: layerMedia(selLayer.media)?.name ?? 'Overlay', onChange: (box) => patchLayer(selLayer.id, { box }) }
+        : mainNow && selClipId
+          ? {
+              box: mainNow.box,
+              except: 'main',
+              label: 'The main video',
+              onChange: (box) => (mainNow.layer ? patchLayer(mainNow.layer, { mainBox: box }) : patchClip(selClipId, { box })),
+            }
+          : null
+  const dragSel = (mode: 'move' | Corner) => (e: React.PointerEvent) =>
+    boxSel && startBoxDrag(e, { box: boxSel.box, mode, others: boxesNow(boxSel.except), onChange: boxSel.onChange })
+  const boxMoverEl = boxSel && <BoxMover box={boxSel.box} label={boxSel.label} onPointerDown={dragSel('move')} />
   function layerShowsNow(l: Layer) {
     return layerShows(l, time, lay.total) || (Math.abs(time - lay.total) < 1e-3 && l.end >= lay.total && l.start < lay.total)
   }
 
   const active = clips[activeIdx] ?? clips[0]
   const fillW = 96
+  // A box that reaches out past the recording area into the frame's padding: the area stops
+  // clipping what's on it (see .screen.spill). Projects without one draw exactly as before.
+  const outside = (b?: Box | null) => !!b && (b.x < -1e-4 || b.y < -1e-4 || b.x + b.w > 1 + 1e-4 || b.y + b.h > 1 + 1e-4)
+  const spill = doc.layers.some((l) => outside(l.box) || outside(l.mainBox)) || clips.some((c) => outside(c.box))
 
   const stageEl = (
     <div
@@ -2047,16 +2064,14 @@ export function Preview({
       style={{
         aspectRatio: layoutFrame.aspect,
         ...backgroundCss(look),
-        // Tall frames (a 9:16 shape, or a portrait video imported from a phone) would run
-        // off the screen, so cap them by height.
-        width: `min(100%, ${70 * layoutFrame.aspect}vh)`,
-        alignSelf: 'center',
+        // The editor sizes it through its wrapper (see stageWrapEl).
+        width: '100%',
         ...(exportMode ? { width: '100vw', borderRadius: 0, boxShadow: 'none' } : {}),
       }}
       {...(exportMode ? {} : dropProps)}
     >
       {imageLayer(look) && <div className="bg-image" style={imageLayer(look)!} />}
-      <div className="screen" ref={screenRef} style={layoutFrame.screen}>
+      <div className={spill ? 'screen spill' : 'screen'} ref={screenRef} style={layoutFrame.screen}>
         <div className="main-box" ref={mainRef}>
         <div className="zoom" ref={zoomRef}>
           <canvas ref={fillRef} className="fill" width={fillW} height={Math.max(1, Math.round(fillW / screenAspect))} style={{ display: 'none' }} />
@@ -2177,8 +2192,7 @@ export function Preview({
           </div>
           </div>
         )}
-        {layerHandlesEl}
-        {guides && !exportMode && <BoxGrid areaAspect={screenAspect} guides={guides} />}
+        {boxMoverEl}
         <TextLayer
           overlays={doc.edit.overlays}
           selectedId={selected?.kind === 'text' ? selected.id : null}
@@ -2195,6 +2209,29 @@ export function Preview({
   )
 
   if (exportMode) return stageEl
+
+  // The stage, with a layer over it for the selected box's outline and corner handles and the
+  // grid while one is dragged. That layer isn't clipped by the stage, so a box pushed right
+  // up to the frame's edge or corner keeps its handles whole.
+  const fa = layoutFrame.area
+  const stageWrapEl = (
+    <div
+      className="stage-wrap"
+      // Tall frames (a 9:16 shape, or a portrait video imported from a phone) would run off the
+      // screen, so cap them by height.
+      style={{ width: `min(100%, ${70 * layoutFrame.aspect}vh)` }}
+    >
+      {stageEl}
+      <div className="edit-plane">
+        {guides && <BoxGrid frame={fa} guides={guides} />}
+        {boxSel && (
+          <div className="edit-area" style={{ left: `${fa.x * 100}%`, top: `${fa.y * 100}%`, width: `${fa.w * 100}%`, height: `${fa.h * 100}%` }}>
+            <BoxHandles box={boxSel.box} onCorner={dragSel} />
+          </div>
+        )}
+      </div>
+    </div>
+  )
 
   const multi = clips.length > 1
   const clipLabel = `Clip ${focusIdx + 1}`
@@ -2300,7 +2337,7 @@ export function Preview({
           </button>
         </div>
       )}
-      {stageEl}
+      {stageWrapEl}
 
       <div className="controls">
         <button className="icon-btn" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause (Space)' : 'Play (Space)'}>
@@ -2332,7 +2369,7 @@ export function Preview({
             <button onClick={addSpeed} title="Speed up or slow down a stretch at the playhead">
               Speed
             </button>
-            <button onClick={addSound} title="Put a sound effect at the playhead">
+            <button onClick={() => addSound()} title="Put a sound effect at the playhead">
               Sound
             </button>
             <button onClick={addText} title="Put text on the video at the playhead (T)">
@@ -2495,6 +2532,7 @@ export function Preview({
             onMoveTile={moveTile}
             onTrimTile={trimTile}
             onTileToLayer={tileToLayer}
+            onGesture={(on) => (on ? beginGesture() : endGesture())}
             onLayerToClip={layerToClip}
             onHideClick={hideClick}
             onAddFiles={(files) => void addFiles(files)}
@@ -2623,6 +2661,7 @@ export function Preview({
             hasClicks={focusClicks.length > 0}
             hasSound={!!focusInfo.data.video.hasAudio}
             onSelectMusic={() => setSelected({ kind: 'music', id: 'music' })}
+            onPlaceSound={addSound}
           />
 
           <details className="panel fold">

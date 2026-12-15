@@ -51,6 +51,13 @@ export function openClip(
 
 export function migrateProject(raw: unknown, name: string, duration?: number): ProjectFile | null
 
+export const RATIO_ASPECTS: Record<string, number>
+export function frameGeometry(
+  ratio: number | null,
+  padding: number,
+  areaAspect: number,
+): { aspect: number; frameH: number; w: number; h: number; left: number; top: number }
+export function frameBounds(look: { ratio?: string; padding?: number } | null | undefined, areaAspect: number): { x0: number; y0: number; x1: number; y1: number }
 export const LAYOUTS: readonly LayerLayout[]
 export const LAYER_FITS: readonly LayerFit[]
 export const MAIN_GLIDE: number

@@ -35,16 +35,31 @@ export function AudioPanel(props: {
   // The video file has its own sound (imported videos can).
   hasSound: boolean
   onSelectMusic: () => void
+  // Puts a sound effect from the list at the playhead.
+  onPlaceSound?: (sound: SoundId) => void
 }) {
   const { edit, setEdit, library, engine } = props
-  const [kind, setKind] = useState<Kind>('music')
+  // Which finder is open: under Music, or under the sound effects list.
+  const [finding, setFinding] = useState<Kind | null>(null)
+  const kind: Kind = finding ?? 'music'
   const [q, setQ] = useState('')
   const [results, setResults] = useState<SearchResult[] | null>(null)
   const [busy, setBusy] = useState<string | null>(null) // what is loading: 'search' or a result url
   const [error, setError] = useState<string | null>(null)
   const [playingUrl, setPlayingUrl] = useState<string | null>(null)
-  const [finding, setFinding] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  const openFinder = (k: Kind) => {
+    if (finding !== k) setResults(null)
+    setError(null)
+    setFinding(k)
+  }
+  const closeFinder = () => {
+    setFinding(null)
+    setResults(null)
+    setError(null)
+    engine.stopPreview()
+    setPlayingUrl(null)
+  }
 
   useEffect(() => () => engine.stopPreview(), [engine])
 
@@ -105,7 +120,7 @@ export function AudioPanel(props: {
     }
   }
 
-  const importFiles = async (files: FileList | null) => {
+  const importFiles = async (files: FileList | null, k: Kind = kind) => {
     if (!files?.length) return
     setError(null)
     // With no music yet, the first track you import becomes the music (not the last).
@@ -113,10 +128,10 @@ export function AudioPanel(props: {
     for (const f of Array.from(files)) {
       setBusy(f.name)
       try {
-        const res = await fetch(`/api/audio/upload?kind=${kind}&name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f })
+        const res = await fetch(`/api/audio/upload?kind=${k}&name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f })
         const item = await res.json().catch(() => ({ error: `The server answered ${res.status}.` }))
         if (!res.ok) throw new Error(item.error ?? 'Could not import it')
-        if (kind === 'music' && !hasMusic) {
+        if (k === 'music' && !hasMusic) {
           pickMusic(`library/${item.file}`)
           hasMusic = true
         }
@@ -166,7 +181,121 @@ export function AudioPanel(props: {
   )
 
   const cs = edit.clickSound
-  const shown = kind === 'music' ? music : sounds
+
+  // A sound or a track you have: listen, its length, and what you can do with it.
+  const libraryRow = (item: LibraryItem, actions: React.ReactNode) => {
+    const id = `library/${item.file}`
+    return (
+      <li key={item.file}>
+        <PlayButton on={playingUrl === id} onClick={() => audition(id)} />
+        <div className="audio-meta">
+          <span className="audio-title">{item.title}</span>
+          <span className="muted small">
+            {fmt(item.duration)}
+            {item.credit ? ' · needs credit' : ''}
+          </span>
+        </div>
+        {actions}
+        {confirmRemove === item.file ? (
+          <>
+            <span className="muted small in-use">Used in this video</span>
+            <button className="reset-btn danger" autoFocus onClick={() => void remove(item)}>
+              Remove anyway
+            </button>
+            <button className="reset-btn" onClick={() => setConfirmRemove(null)}>
+              Cancel
+            </button>
+          </>
+        ) : (
+          <button className="reset-btn" aria-label={`Remove ${item.title}`} onClick={() => void remove(item)}>
+            Remove
+          </button>
+        )}
+      </li>
+    )
+  }
+
+  // Search free Creative Commons audio, or import files, for music or for sound effects.
+  const finderEl = (k: Kind) => (
+    <div className="finder">
+      <div className="finder-head">
+        <form className="finder-search" onSubmit={search}>
+          <input
+            className="text"
+            autoFocus
+            value={q}
+            placeholder={k === 'music' ? 'Search free music, e.g. upbeat, lo-fi, calm' : 'Search free sounds, e.g. whoosh, click, chime'}
+            onChange={(e) => setQ(e.target.value)}
+          />
+          <button className="reset-btn" type="submit" disabled={busy === 'search' || !q.trim()}>
+            {busy === 'search' ? 'Searching…' : 'Search'}
+          </button>
+        </form>
+        <button className="reset-btn" onClick={() => fileRef.current?.click()} title="Or drop audio files onto this panel">
+          Import file
+        </button>
+        <input ref={fileRef} type="file" accept="audio/*" multiple hidden onChange={(e) => void importFiles(e.target.files).then(() => (e.target.value = ''))} />
+        <button className="reset-btn" onClick={closeFinder}>
+          Done
+        </button>
+      </div>
+      {error && <p className="audio-error small">{error}</p>}
+      {busy && busy !== 'search' && <p className="muted small">Adding {busy.startsWith('http') ? 'it' : busy}…</p>}
+
+      {results && (
+        <ul className="audio-list">
+          {results.length === 0 && <li className="muted small">Nothing found. Try another word.</li>}
+          {results.map((r) => (
+            <li key={r.url}>
+              <PlayButton on={playingUrl === r.url} onClick={() => audition(r.url)} />
+              <div className="audio-meta">
+                <span className="audio-title">{r.title}</span>
+                <span className="muted small">
+                  {r.creator ? `${r.creator} · ` : ''}
+                  {r.duration ? fmt(r.duration) : ''}
+                </span>
+              </div>
+              <span className={`license ${r.license === 'cc0' ? 'free' : ''}`} title={r.credit ? 'You need to credit the creator. The credit line is saved next to your export.' : 'No credit needed'}>
+                {r.licenseName}
+              </span>
+              <button className="reset-btn" disabled={busy === r.url} onClick={() => void add(r)}>
+                {busy === r.url ? 'Adding…' : 'Add'}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {/* Your music lives here; your sound effects have their own list above. */}
+      {k === 'music' && (
+        <>
+          <h4>Your music</h4>
+          {music.length === 0 ? (
+            <p className="muted small">Nothing yet. Search above, or drop audio files here.</p>
+          ) : (
+            <ul className="audio-list">
+              {music.map((item) => {
+                const id = `library/${item.file}`
+                return libraryRow(
+                  item,
+                  <button className="reset-btn" disabled={edit.music?.sound === id} onClick={() => pickMusic(id)}>
+                    {edit.music?.sound === id ? 'In use' : 'Use'}
+                  </button>,
+                )
+              })}
+            </ul>
+          )}
+        </>
+      )}
+      <p className="muted small">
+        Search results are Creative Commons audio from{' '}
+        <a href="https://openverse.org" target="_blank" rel="noreferrer">
+          Openverse
+        </a>
+        , limited to CC0 (free to use) and CC BY (free with a credit). Files stay on your Mac in <code>audio/</code>.
+      </p>
+    </div>
+  )
 
   return (
     <section
@@ -174,7 +303,8 @@ export function AudioPanel(props: {
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault()
-        void importFiles(e.dataTransfer.files)
+        // Dropped files go where the open finder is (music when none is).
+        void importFiles(e.dataTransfer.files, finding ?? 'music')
       }}
     >
       <div className="panel-head">
@@ -209,18 +339,13 @@ export function AudioPanel(props: {
             Adjust
           </button>
         )}
-        {!finding && (
-          <button
-            className="reset-btn"
-            onClick={() => {
-              setKind('music')
-              setFinding(true)
-            }}
-          >
+        {finding !== 'music' && (
+          <button className="reset-btn" onClick={() => openFinder('music')}>
             Find music
           </button>
         )}
       </div>
+      {finding === 'music' && finderEl('music')}
 
       {props.hasClicks && (
       <div className="audio-row">
@@ -243,136 +368,37 @@ export function AudioPanel(props: {
       </div>
       )}
 
+      {/* Sound effects: the ones you've added always listed here, and finding more under them. */}
       <div className="audio-row">
         <span className="audio-label">Sounds</span>
         <span className="muted small">
           Press <strong>Sound</strong> to put a sound effect at the playhead.
         </span>
-        {!finding && (
-          <button
-            className="reset-btn"
-            onClick={() => {
-              setKind('sound')
-              setFinding(true)
-            }}
-          >
+      </div>
+      {sounds.length > 0 && (
+        <div className="audio-sub">
+          <h4>Sound effects</h4>
+          <ul className="audio-list">
+            {sounds.map((item) =>
+              libraryRow(
+                item,
+                props.onPlaceSound && (
+                  <button className="reset-btn" title="Put this sound at the playhead" onClick={() => props.onPlaceSound?.(`library/${item.file}`)}>
+                    Add at playhead
+                  </button>
+                ),
+              ),
+            )}
+          </ul>
+        </div>
+      )}
+      {finding === 'sound' ? (
+        finderEl('sound')
+      ) : (
+        <div className="audio-sub">
+          <button className="reset-btn" onClick={() => openFinder('sound')}>
             Find sound effects
           </button>
-        )}
-      </div>
-
-      {finding && (
-        <div className="finder">
-          <div className="finder-head">
-            <div className="tabs small">
-              {(['music', 'sound'] as const).map((k) => (
-                <button
-                  key={k}
-                  className={kind === k ? 'on' : ''}
-                  onClick={() => {
-                    setKind(k)
-                    setResults(null)
-                  }}
-                >
-                  {k === 'music' ? 'Music' : 'Sound effects'}
-                </button>
-              ))}
-            </div>
-            <form className="finder-search" onSubmit={search}>
-              <input
-                className="text"
-                value={q}
-                placeholder={kind === 'music' ? 'Search free music, e.g. upbeat, lo-fi, calm' : 'Search free sounds, e.g. whoosh, click, chime'}
-                onChange={(e) => setQ(e.target.value)}
-              />
-              <button className="reset-btn" type="submit" disabled={busy === 'search' || !q.trim()}>
-                {busy === 'search' ? 'Searching…' : 'Search'}
-              </button>
-            </form>
-            <button className="reset-btn" onClick={() => fileRef.current?.click()} title="Or drop audio files onto this panel">
-              Import file
-            </button>
-            <input ref={fileRef} type="file" accept="audio/*" multiple hidden onChange={(e) => void importFiles(e.target.files).then(() => (e.target.value = ''))} />
-            <button className="reset-btn" onClick={() => (setFinding(false), setResults(null), engine.stopPreview(), setPlayingUrl(null))}>
-              Done
-            </button>
-          </div>
-          {error && <p className="audio-error small">{error}</p>}
-          {busy && busy !== 'search' && <p className="muted small">Adding {busy.startsWith('http') ? 'it' : busy}…</p>}
-
-          {results && (
-            <ul className="audio-list">
-              {results.length === 0 && <li className="muted small">Nothing found. Try another word.</li>}
-              {results.map((r) => (
-                <li key={r.url}>
-                  <PlayButton on={playingUrl === r.url} onClick={() => audition(r.url)} />
-                  <div className="audio-meta">
-                    <span className="audio-title">{r.title}</span>
-                    <span className="muted small">
-                      {r.creator ? `${r.creator} · ` : ''}
-                      {r.duration ? fmt(r.duration) : ''}
-                    </span>
-                  </div>
-                  <span className={`license ${r.license === 'cc0' ? 'free' : ''}`} title={r.credit ? 'You need to credit the creator. The credit line is saved next to your export.' : 'No credit needed'}>
-                    {r.licenseName}
-                  </span>
-                  <button className="reset-btn" disabled={busy === r.url} onClick={() => void add(r)}>
-                    {busy === r.url ? 'Adding…' : 'Add'}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <h4>Your {kind === 'music' ? 'music' : 'sound effects'}</h4>
-          {shown.length === 0 ? (
-            <p className="muted small">Nothing yet. Search above, or drop audio files here.</p>
-          ) : (
-            <ul className="audio-list">
-              {shown.map((item) => {
-                const id = `library/${item.file}`
-                return (
-                  <li key={item.file}>
-                    <PlayButton on={playingUrl === id} onClick={() => audition(id)} />
-                    <div className="audio-meta">
-                      <span className="audio-title">{item.title}</span>
-                      <span className="muted small">
-                        {fmt(item.duration)}
-                        {item.credit ? ' · needs credit' : ''}
-                      </span>
-                    </div>
-                    {kind === 'music' && (
-                      <button className="reset-btn" disabled={edit.music?.sound === id} onClick={() => pickMusic(id)}>
-                        {edit.music?.sound === id ? 'In use' : 'Use'}
-                      </button>
-                    )}
-                    {confirmRemove === item.file ? (
-                      <>
-                        <span className="muted small in-use">Used in this video</span>
-                        <button className="reset-btn danger" autoFocus onClick={() => void remove(item)}>
-                          Remove anyway
-                        </button>
-                        <button className="reset-btn" onClick={() => setConfirmRemove(null)}>
-                          Cancel
-                        </button>
-                      </>
-                    ) : (
-                      <button className="reset-btn" aria-label={`Remove ${item.title}`} onClick={() => void remove(item)}>
-                        Remove
-                      </button>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-          <p className="muted small">
-            Search results are Creative Commons audio from{' '}
-            <a href="https://openverse.org" target="_blank" rel="noreferrer">
-              Openverse
-            </a>
-            , limited to CC0 (free to use) and CC BY (free with a credit). Files stay on your Mac in <code>audio/</code>.
-          </p>
         </div>
       )}
     </section>

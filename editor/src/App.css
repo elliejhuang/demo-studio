@@ -2132,6 +2132,19 @@ details.fold > summary .small {
   outline-offset: -2px;
   background: #fff;
 }
+/* Under a row: the sound effects you've added, and the button to find more. */
+.audio-sub {
+  padding: 0 0 8px;
+}
+.audio-sub h4 {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #6a6a74;
+}
+.audio-sub .audio-list {
+  margin-top: 4px;
+}
 .finder h4 {
   margin: 14px 0 4px;
   font-size: 12px;
@@ -2735,44 +2748,7 @@ aside.dropping {
   inset: 0;
   transform-origin: 0 0;
 }
-/* The selected layer on the video: a purple outline, corner handles, and snap guides. */
-.layer-handles {
-  position: absolute;
-  z-index: 6;
-  box-shadow: 0 0 0 2px #5b5bf0;
-  cursor: move;
-  touch-action: none;
-}
-.layer-handle {
-  position: absolute;
-  width: 12px;
-  height: 12px;
-  margin: -6px 0 0 -6px;
-  border: 2px solid #5b5bf0;
-  border-radius: 3px;
-  background: #fff;
-  box-sizing: border-box;
-}
-.layer-handle.tl {
-  left: 0;
-  top: 0;
-  cursor: nwse-resize;
-}
-.layer-handle.tr {
-  left: 100%;
-  top: 0;
-  cursor: nesw-resize;
-}
-.layer-handle.bl {
-  left: 0;
-  top: 100%;
-  cursor: nesw-resize;
-}
-.layer-handle.br {
-  left: 100%;
-  top: 100%;
-  cursor: nwse-resize;
-}
+/* The lines a dragged box snapped to. */
 .layer-guide {
   position: absolute;
   z-index: 6;
@@ -2979,10 +2955,6 @@ aside.dropping {
 .ov-tracks .tl-block.layer {
   min-width: 6px;
 }
-.ov-tracks .tl-block.layer .ptl-name {
-  bottom: 50%;
-  transform: translateY(50%);
-}
 .tl-block.layer.moving {
   z-index: 4;
   cursor: grabbing;
@@ -3105,22 +3077,106 @@ aside.dropping {
   color: #8a8a92;
 }
 
-/* A box being edited on the video: the outline and corner handles sit just inside it, so they
-   stay visible and grabbable even when the box fills the frame (the frame clips its edges). */
-.box-editor {
-  box-shadow: inset 0 0 0 2px #5b5bf0;
+/* The stage sits in a wrapper with a layer over it for the selected box's outline, its corner
+   handles and the grid while it's dragged. That layer isn't clipped by the stage, so handles stay
+   whole even with the box in a corner of the frame. */
+.stage-wrap {
+  position: relative;
+  align-self: center;
 }
-.box-editor .layer-handle {
-  margin: 0;
+/* Its own stacking context, so nothing on the video (z-indexed inside) can rise over the layer. */
+.stage-wrap > .stage {
+  isolation: isolate;
 }
-.box-editor .layer-handle.tr {
-  margin-left: -12px;
+.edit-plane {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
 }
-.box-editor .layer-handle.bl {
-  margin-top: -12px;
+.edit-plane .box-grid {
+  border-radius: 12px;
+  overflow: hidden;
 }
-.box-editor .layer-handle.br {
-  margin: -12px 0 0 -12px;
+.edit-area {
+  position: absolute;
+}
+/* Where the selected box is pressed to move it (on the video, under the text). */
+.box-mover {
+  position: absolute;
+  z-index: 6;
+  cursor: move;
+  touch-action: none;
+}
+.box-outline {
+  position: absolute;
+  outline: 2px solid #5b5bf0;
+  outline-offset: -1px;
+}
+/* 13px squares centred on the corners, each with a larger invisible target around it. */
+.box-handle {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  margin: -6.5px 0 0 -6.5px;
+  border: 2px solid #5b5bf0;
+  border-radius: 3px;
+  background: #fff;
+  box-sizing: border-box;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  pointer-events: auto;
+  touch-action: none;
+}
+.box-handle::before {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+.box-handle.tl {
+  left: 0;
+  top: 0;
+  cursor: nwse-resize;
+}
+.box-handle.tr {
+  left: 100%;
+  top: 0;
+  cursor: nesw-resize;
+}
+.box-handle.bl {
+  left: 0;
+  top: 100%;
+  cursor: nesw-resize;
+}
+.box-handle.br {
+  left: 100%;
+  top: 100%;
+  cursor: nwse-resize;
+}
+/* The recording area's outline on the grid, when the frame has padding around it. */
+.grid-area {
+  position: absolute;
+  border: 1px dashed rgba(255, 255, 255, 0.55);
+  box-sizing: border-box;
+}
+/* While a box is dragged: no text selection anywhere, and the drag's cursor everywhere. */
+body.box-dragging {
+  -webkit-user-select: none;
+  user-select: none;
+}
+body.box-dragging * {
+  cursor: var(--drag-cursor) !important;
+}
+/* A box out past the recording area, in the frame's padding: the area stops clipping what's on
+   it, and the main video, the comment pins and the text clip themselves to it instead.
+   (Without one, the area clips everything, as it always has.) */
+.screen.spill {
+  overflow: visible;
+}
+.screen.spill > .main-box,
+.screen.spill > .pins-box,
+.screen.spill > .main-box:not([data-split]) ~ .ov-layer {
+  overflow: hidden;
+  border-radius: inherit;
 }
 
 /* ==== Polish batch: colour swatches, stepper glyphs, profile picture, comment examples,

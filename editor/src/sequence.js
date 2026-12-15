@@ -232,6 +232,41 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
 // `mainBox` also moves the main sequence into that box while it shows (side by side, top
 // and bottom). Later layers are drawn on top of earlier ones. See docs/edit-spec.md.
 
+// ---- The frame -------------------------------------------------------------------------
+// The look's fixed frame shapes (width / height); 'auto' (or anything else) wraps the frame
+// around the recording area.
+export const RATIO_ASPECTS = { '16:9': 16 / 9, '1:1': 1, '4:5': 4 / 5, '9:16': 9 / 16 }
+
+// Where the recording area (the first clip's shape, `areaAspect`) sits in the output frame.
+// `ratio` is a fixed frame shape or null; `padding` is % of the frame's width. Everything is in
+// units of the frame's width: the frame is 1 wide and `frameH` high, the area `w` by `h` with
+// its top left corner at `left`, `top` (always centred).
+export function frameGeometry(ratio, padding, areaAspect) {
+  const p = padding / 100
+  const a = areaAspect
+  const aspect = ratio ?? 1 / ((1 - 2 * p) / a + 2 * p)
+  const frameH = 1 / aspect
+  const availW = 1 - 2 * p
+  const availH = Math.max(frameH - 2 * p, 0.05)
+  let w = availW
+  let h = w / a
+  if (h > availH) {
+    h = availH
+    w = h * a
+  }
+  return { aspect, frameH, w, h, left: (1 - w) / 2, top: (frameH - h) / 2 }
+}
+
+// The whole output frame in the recording area's fractions: boxes (a clip's or a layer's) may
+// go anywhere inside it, into the padding around the recording area too, so the edges run
+// past 0 and 1 by the padding. `look` needs only `ratio` and `padding`.
+export function frameBounds(look, areaAspect) {
+  const g = frameGeometry(RATIO_ASPECTS[look?.ratio] ?? null, look?.padding ?? 6, areaAspect)
+  const sx = g.left / g.w
+  const sy = g.top / g.h
+  return { x0: -sx, y0: -sy, x1: 1 + sx, y1: 1 + sy }
+}
+
 // The one-click layouts. `pip-*` puts the layer in a corner; `side-right` / `side-left` put it
 // right or left of the main sequence; `below` / `above` under or over it; `full` covers the frame.
 export const LAYOUTS = ['pip-top-left', 'pip-top-right', 'pip-bottom-left', 'pip-bottom-right', 'side-right', 'side-left', 'below', 'above', 'full']

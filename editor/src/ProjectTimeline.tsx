@@ -22,10 +22,10 @@ const MIN_WIN = 1 // the closest you can zoom the timeline, in seconds
 
 // Vertical layout, kept in step with the CSS (.ptl) so drags and pop-ups know the rows.
 const RULER_H = 22
-const OV_ROW = 28 // one overlay track
-const OV_EMPTY = 16 // the empty overlay track shown before there are any layers
-const MAIN_H = 44
+const MAIN_H = 44 // the clips row; a layer's block is the same height
 const LANE_GAP = 6
+const OV_ROW = MAIN_H + LANE_GAP // one overlay track: a block as tall as a clip, and a gap
+const OV_EMPTY = 16 // the empty overlay track shown before there are any layers
 const LANE_H = 30
 const GHOST_ROW = 22 // the row of dotted "add back" buttons under the zoom lane
 const POP_W = 340
@@ -84,6 +84,8 @@ interface Props {
   setLayers: (f: (ls: Layer[]) => Layer[]) => void
   layerMedia: (media: string) => LayerMedia | null
   areaAspect: number // the recording area's width / height, for the layouts
+  // A drag starts (true) and ends (false): everything it changes undoes in one step.
+  onGesture?: (on: boolean) => void
 }
 
 // A tile or a layer being dragged somewhere: along its row, up onto an overlay track, or
@@ -180,12 +182,14 @@ export function ProjectTimeline(p: Props) {
     // say), so Delete, ⌘B and ⌘Z reach the timeline instead of editing that text.
     blurField()
     setDragging(true)
+    live.current.onGesture?.(true)
     const end = () => {
       window.removeEventListener('pointermove', mv)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
       setDragging(false)
       onEnd?.()
+      live.current.onGesture?.(false)
     }
     const mv = (ev: PointerEvent) => {
       if (ev.buttons === 0) return end()
@@ -257,6 +261,32 @@ export function ProjectTimeline(p: Props) {
     }
   }
 
+  // Light snapping for a block moved along (a layer, or a clip going up onto a track): its start
+  // or end lands on one of `targets` (the playhead where the drag began, clip edges, other
+  // layers' edges) within about 8px, and stays there until pulled 12px away, so it doesn't
+  // flick between two targets close together. Returns the snapped start.
+  const moveSnapper = (targets: number[]) => {
+    const spp = vlen / Math.max(w, 1) // seconds per pixel
+    let held: { t: number; end: boolean } | null = null
+    return (start: number, len: number) => {
+      const at = (h: { t: number; end: boolean }) => (h.end ? h.t - len : h.t)
+      if (held && Math.abs(at(held) - start) > 12 * spp) held = null
+      if (!held) {
+        let bd = 8 * spp
+        for (const t of targets)
+          for (const end of [false, true]) {
+            const d = Math.abs((end ? t - len : t) - start)
+            if (d <= bd) {
+              bd = d
+              held = { t, end }
+            }
+          }
+      }
+      setSnap(held ? { t: held.t, hit: true } : null)
+      return held ? at(held) : start
+    }
+  }
+
   // ---- Zooming the timeline -------------------------------------------------------------
   const zoomBy = (factor: number, anchor = 0.5) => {
     if (focusView) return
@@ -301,20 +331,28 @@ export function ProjectTimeline(p: Props) {
 
   // ---- Vertical rows ---------------------------------------------------------------------
   const tracks = p.layers.length ? Math.max(...p.layers.map((l) => l.track ?? 0)) + 1 : 0
-  const ovH = tracks ? tracks * OV_ROW : OV_EMPTY
+  // With no tracks yet, the empty one opens up to a full row while a clip is held over it, so
+  // what it would become shows at its real height.
+  const liftingTile = drag?.kind === 'tile' && drag.zone === 'track'
+  const ovH = tracks ? tracks * OV_ROW : liftingTile ? OV_ROW : OV_EMPTY
   const ovTop = RULER_H
   const mainTop = ovTop + ovH + LANE_GAP
   const mainBottom = mainTop + MAIN_H
   const zoomTop = mainBottom + LANE_GAP
+  // The rows as they are now, for drags that started a few renders ago.
+  const rows = useRef({ tracks, mainTop })
+  rows.current = { tracks, mainTop }
   // The overlay track at a height on the timeline (above the top one makes a new one), or
   // 'main' for the main row and below.
   const zoneAt = (y: number): number | 'main' => {
+    const { tracks, mainTop } = rows.current
     if (y >= mainTop - LANE_GAP / 2) return 'main'
     if (!tracks) return 0
     if (y < ovTop) return tracks
     return clamp(tracks - 1 - Math.floor((y - ovTop) / OV_ROW), 0, tracks - 1)
   }
-  const trackTop = (t: number) => (t >= tracks ? ovTop - OV_ROW + 2 : ovTop + (tracks - 1 - t) * OV_ROW)
+  // Above the top track (a new one) a block shows raised over the ruler, still inside the timeline.
+  const trackTop = (t: number) => (t >= tracks ? ovTop - 16 : ovTop + (tracks - 1 - t) * OV_ROW)
 
   // ---- Clips -----------------------------------------------------------------------------
   // Press a tile to select it (purple outline and edge bars) and put the playhead there. Drag
@@ -331,6 +369,14 @@ export function ProjectTimeline(p: Props) {
     const all = tilesOf(live.current.clips, live.current.lay)
     const others = all.filter((x) => x.key !== t.key)
     const tlen = t.end - t.start
+    // Up on a track it can start anywhere in the video that's left once the main row closes up
+    // behind it (its end is cut off at the video's end), snapping to the playhead, the edges
+    // of the clips as they'll be, and the other layers' edges.
+    const rest = total - tlen
+    const edges: number[] = [0, rest]
+    let acc = 0
+    for (const o of others) edges.push((acc += o.end - o.start))
+    const snapMove = moveSnapper([...edges, ...p.layers.flatMap((l) => [l.start, l.end])])
     let moved = false
     let last: Drag | null = null
     track(
@@ -347,16 +393,18 @@ export function ProjectTimeline(p: Props) {
             if (mid > frac((o.start + o.end) / 2) * rect.width) to++
           })
           last = { kind: 'tile', key: t.key, dx: x - x0, zone: 'main', to }
+          setSnap(null)
         } else {
           // Its place in time once the main row closes up behind it.
-          const rest = total - tlen
-          const start = round(clamp(timeAt(x) - grab, 0, Math.max(0, rest - Math.min(tlen, rest))))
+          const latest = Math.max(0, rest - MIN_LEN)
+          const start = round(clamp(snapMove(clamp(timeAt(x) - grab, 0, latest), tlen), 0, latest))
           last = { kind: 'tile', key: t.key, dx: x - x0, zone: 'track', track: zone, start }
         }
         setDrag(last)
       },
       () => {
         setDrag(null)
+        setSnap(null)
         const d = last as Drag | null
         if (!moved || !d || d.kind !== 'tile') return
         if (d.zone === 'main') {
@@ -699,6 +747,11 @@ export function ProjectTimeline(p: Props) {
     const rect = ref.current!.getBoundingClientRect()
     const x0 = e.clientX
     const y0 = e.clientY
+    // It can start anywhere in the video; past the end it's cut short (and grows back if it's
+    // brought back). Its start or end snaps to the playhead (where it was before the drag),
+    // the clips' edges and the other layers' edges.
+    const playhead = snapAt.current ?? p.time
+    const snapMove = moveSnapper([0, end0, playhead, ...tiles.flatMap((x) => [x.start, x.end]), ...p.layers.filter((x) => x.id !== l.id).flatMap((x) => [x.start, x.end])])
     let moved = false
     let last: Drag | null = null
     track(
@@ -716,16 +769,19 @@ export function ProjectTimeline(p: Props) {
             if (at > (o.start + o.end) / 2) to++
           })
           last = { kind: 'layer', id: l.id, zone: 'main', to }
+          setSnap(null)
         } else {
-          const start = round(clamp(orig.start + dt, 0, Math.max(0, end0 - span)))
+          const latest = Math.max(0, end0 - MIN_LEN)
+          const start = round(clamp(snapMove(clamp(orig.start + dt, 0, latest), span), 0, latest))
           last = { kind: 'layer', id: l.id, zone: 'track', track: zone, start }
-          patchLayer(l.id, { start, end: round(start + span) })
+          patchLayer(l.id, { start, end: round(Math.min(start + span, end0)) })
           p.onSeek(start)
         }
         setDrag(last)
       },
       () => {
         setDrag(null)
+        setSnap(null)
         const d = last as Drag | null
         if (!moved || !d || d.kind !== 'layer') return
         if (d.zone === 'main') {
@@ -838,7 +894,7 @@ export function ProjectTimeline(p: Props) {
   useEffect(() => {
     if (!selected) return
     const onDown = (e: PointerEvent) => {
-      if (!(e.target as Element).closest('.timeline, .ov, .aim, .layer-card, .box-editor, .floating-card')) setSelected(null)
+      if (!(e.target as Element).closest('.timeline, .ov, .aim, .layer-card, .box-mover, .box-handle, .floating-card')) setSelected(null)
     }
     document.addEventListener('pointerdown', onDown)
     return () => document.removeEventListener('pointerdown', onDown)
@@ -965,7 +1021,7 @@ export function ProjectTimeline(p: Props) {
               <div
                 key={l.id}
                 className={`tl-block layer ${on ? 'on' : ''} ${moving ? 'moving' : ''} ${moving && drag.zone === 'main' ? 'leaving' : ''}`}
-                style={{ left: lp(l.start), width: lw(l.start, l.end), top, height: OV_ROW - 6, bottom: 'auto' }}
+                style={{ left: lp(l.start), width: lw(l.start, l.end), top, height: MAIN_H, bottom: 'auto' }}
                 onPointerDown={dragLayer(l, 'move')}
                 title={`${info?.name ?? l.media}, on top of the video. Drag to move it, up or down to change its track, into the main row to put it back in the sequence. Drag its edges to choose when it shows.`}
               >
@@ -979,7 +1035,7 @@ export function ProjectTimeline(p: Props) {
           {ghostTile && drag?.kind === 'tile' && drag.zone === 'track' && (
             <div
               className="tl-block layer ghost"
-              style={{ left: lp(drag.start), width: lw(drag.start, drag.start + ghostTile.end - ghostTile.start), top: (tracks ? trackTop(drag.track) - ovTop : 0) + 3, height: (tracks ? OV_ROW : OV_EMPTY + 6) - 6, bottom: 'auto' }}
+              style={{ left: lp(drag.start), width: lw(drag.start, Math.min(drag.start + ghostTile.end - ghostTile.start, total - (ghostTile.end - ghostTile.start))), top: (tracks ? trackTop(drag.track) - ovTop : 0) + 3, height: MAIN_H, bottom: 'auto' }}
             >
               <span className="ptl-name">{p.meta(ghostTile.clip).name}</span>
             </div>
