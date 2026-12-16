@@ -40,8 +40,8 @@ When clips change (trimmed, cut, sped up, reordered, removed), the editor moves 
     }
   ],
   "edit": { "overlays", "sounds", "music" },  // project time, see Audio and Overlays
-  "zoom":  { … },             // auto-zoom defaults
-  "look":  { … },             // background, padding, corners, shadow, aspect ratio; "grade": a colour look (optional), see Colour
+  "zoom":  { … },             // auto-zoom defaults, see Zooms and pans
+  "look":  { … },             // background, padding, corners, shadow, aspect ratio; "grade": a colour look (optional), see Colour; "cursor" (optional), see Cursor
   "fades": { "in": 1, "out": 1 },  // fade from and to black at the ends, seconds (optional), see Transitions
   "loudness": false,          // left out (or true): the export evens the sound out to -14 LUFS, see Audio
   "markers": [                // places to come back to, dropped with M (optional)
@@ -88,6 +88,7 @@ A clip saved without `edit` (just added to a project) opens untrimmed, with zoom
   "easeIn": 2.45,             // seconds zooming in, ending at t
   "hold": 5.58,               // seconds held at `level` after t
   "easeOut": 6.76,            // seconds zooming back out after the hold
+  "follow": true,             // optional: follow the cursor while zoomed in; left out, `zoom.follow`
   "pans": [                   // optional: move sideways during the hold, at the same level
     { "id": "p1", "t": 11.0, "x": 0.7, "y": 0.57, "glide": 0.8 }
   ]
@@ -96,7 +97,30 @@ A clip saved without `edit` (just added to a project) opens untrimmed, with zoom
 
 A **pan** keeps the zoom's level and glides the camera from where it was looking (the zoom's own `x`, `y`, or the pan before it) to its own `x`, `y`, arriving at `t`, then holds there until the next pan or the zoom out. `t` is inside the hold (`t` to `t + hold` of the zoom); a pan outside it is pulled to the nearest end. The glide takes `glide` seconds (left out: the zoom's `easeIn`, at least 0.3 s) with the project's zoom easing, and starts no earlier than the previous pan arrives. The zoom out starts from the last pan's point. A zoom with no pans behaves exactly as before. The preview and the export use the same camera function (`cameraAt` in `editor/src/zoom.ts`).
 
+**Defaults** (`zoom`, project-wide): `{ enabled, level, easeIn, hold, easeOut, easing, follow }`. `easing` is how zooms and pans move: `spring` (shown as **Smooth**: a critically damped spring, starting gently, moving most of the way early and settling without overshoot, still fully in at `t`), `smooth` (shown as **Classic**: the older cubic ease in and out), `snappy` or `linear`. `follow` (true or false) is whether zooms follow the cursor unless a zoom says otherwise. A new project (no `zoom` saved) starts with `spring` and `follow: true`; a saved `zoom` that leaves them out means `smooth` and `false`, so older projects move exactly as before.
+
+**Follow cursor.** While a zoom with `follow` is held, the camera keeps the cursor inside the middle 60% of the view: when the cursor leaves that zone, the camera glides after it on a critically damped spring until the cursor is back at the zone's edge, never letting it closer than 5% to the view's edge, and never showing past the frame. It moves along with the zoom's pans, and the zoom out starts from wherever following left it. The camera is stepped on a fixed 1/120 s grid from the start of the hold (`followFocus` in `editor/src/spring.ts`), so any moment, asked in any order, gives the same picture in the preview and the export. A clip with no cursor, or a cursor off the picture, holds still.
+
 **The frame.** The recording area takes the first clip's shape (the Style tab's shape control still sets the outer frame). A clip of another shape is fitted inside it: `blur` puts a blurred, enlarged copy of the clip behind it, `bars` leaves black bars, `crop` fills the area and cuts off the overflow. The preview and the export draw it the same way. A clip's zoom `x`, `y` are on the clip's own picture; text and comment `x`, `y` are on the frame's recording area.
+
+## Cursor
+
+`look.cursor` (optional) is how the drawn cursor looks, project-wide:
+
+```jsonc
+"cursor": {
+  "smoothing": "smooth",  // off | smooth | smoother
+  "size": 1,              // 0.5 to 3, times the normal arrow
+  "hideIdle": false,      // fade out after 1.5 s without moving or clicking
+  "press": true           // shrink to 0.85x on each click, alongside the ripple
+}
+```
+
+- **Smoothing** runs the recorded path through a critically damped spring forwards and then backwards in time, so it loses hand shake and rounds sharp turns without lagging behind the picture (`smooth` is gentler, `smoother` stronger). Within 0.25 s of each press and release it eases back onto the recorded path, so the cursor is exactly on the click's spot at the click's time. Zooms that follow the cursor follow the smoothed one.
+- **Hide when idle** fades the cursor out over 0.3 s once it has been still for 1.5 s, and back in over the 0.2 s before it next moves. Only stills of 2 s or more hide it; a click counts as moving.
+- **Press** shrinks the arrow over the 0.06 s before a click and lets it grow back over 0.22 s. Hidden clicks (`hiddenClicks`) don't press.
+
+A new project (no `look` saved) gets the values above. A saved `look` without `cursor`, or with fields left out, means `off`, `1`, `false`, `false`: the cursor exactly as it was before these settings. Set in the Style tab under **Cursor**. Everything is worked out from the recording time alone (`editor/src/cursor.ts`), so the preview and the export draw the same cursor.
 
 ## Layers
 
@@ -283,7 +307,7 @@ With no cursor or clicks, an imported video gets no auto zooms, cursor, click ri
 | `GET /api/recordings/<name>/scenes` | where its picture changes at once, `[{ t, score }]` in recording time, every frame scoring 0.1 or more, cached the same way. Split at scene changes uses it |
 | `GET /api/recordings/<name>/colorstats?from=&to=` | five frames between `from` and `to` (recording time) measured for Auto colour: `[{ yavg, ylow, yhigh, satavg, uavg, vavg }]`, ffmpeg `signalstats` on 8-bit video (luma 16 to 235, chroma 128 neutral) |
 | `POST /api/recordings/<name>/freeze?t=` | the frame at recording time `t` as a new still recording (see Freeze frames); replies `{ name }` |
-| `POST /api/export?name=<project>&width=&fps=` | render the project to `outputs/` (one at a time); `fps` is 24, 25, 30, 50 or 60 (default 30; the editor's Match uses the clips' highest, at most 60). `GET /api/export` for progress, `DELETE` to cancel |
+| `POST /api/export?name=<project>&width=&fps=&blur=1` | render the project to `outputs/` (one at a time); `fps` is 24, 25, 30, 50 or 60 (default 30; the editor's Match uses the clips' highest, at most 60). `GET /api/export` for progress, `DELETE` to cancel |
 | `POST /api/export/frame?name=<project>&width=&t=` | one frame of the finished video at project time `t`, drawn by the export's renderer, as `outputs/<project> frame <m-ss.s>.png`; replies `{ file }` |
 
 ## Saves from more than one place
@@ -299,7 +323,7 @@ The editor and the review agent can both change a spec. Every editor save says w
 | `list` | every saved edit with its status, clip count and open comments |
 | `show <name>` | read only: the video's length; each clip with its recording (length, size, imported, image, sound), clicks (`hidden: true` on the ones taken out), its `box` if it has one, and where it plays in project time; the sounds and text styles it can use; the text overlays; the layers (track, time, offset, rate, layout, box, mainBox, sound, and their recording's length, size, shape and sound); the layer layouts; every recording a layer can show; the open comments, each with the clip it's on, the recording time there and its spot on that clip; the spec (version 3, every clip's edit filled in) |
 | `draft <name>` | writes an editable copy to `projects/.review/<name>.json` (a large background image is replaced by `__image_kept__`) |
-| `apply <name>` | checks the draft (version 3; clips only from recordings already in the project, unique ids, each clip's edit inside its own recording, `hiddenClicks` inside it too, a clip `box` inside the output frame, see Layers → Space (a box the draft didn't change passes); zoom pans with their own ids, `t` inside the zoom's hold and x, y 0 to 1; text and sounds inside the video's length; overlays with words, x and y inside the frame, a known preset and, if given, a known `template`, a `color` like `#ffffff` and `shadow` false; a clip's `cleanVoice` true or false, `color` with only the four keys each -100 to 100, `transition` kind dissolve or dip with duration 0.1 to 3 and none on the first clip; `fades` in and out 0 to 5; `loudness` true or false; `look.grade` a known look; layers with their own ids, a recording that exists, a time inside the video, an offset inside their recording, rate 0.1 to 16, a `box` or a known `layout`, boxes inside the output frame, `track` a whole number 0 to 50, fit, corners, shadow, opacity and sound in range; `markers` unchanged; no comments added, removed or reworded; same `revision` as on disk). A layer with a `layout` and no `box` gets that layout's `box`, `mainBox`, fit, corners and shadow. Text, sounds, layers and comments the draft didn't change, and markers, follow their footage if clips changed. Then it snapshots the file as it was as a version, writes the new one as version 3 with `revision + 1` and status `in_review` (`--keep-status` keeps it) |
+| `apply <name>` | checks the draft (version 3; clips only from recordings already in the project, unique ids, each clip's edit inside its own recording, `hiddenClicks` inside it too, a clip `box` inside the output frame, see Layers → Space (a box the draft didn't change passes); zoom pans with their own ids, `t` inside the zoom's hold and x, y 0 to 1; text and sounds inside the video's length; overlays with words, x and y inside the frame, a known preset and, if given, a known `template`, a `color` like `#ffffff` and `shadow` false; a clip's `cleanVoice` true or false, `color` with only the four keys each -100 to 100, `transition` kind dissolve or dip with duration 0.1 to 3 and none on the first clip; `fades` in and out 0 to 5; `loudness` true or false; `look.grade` a known look; `look.cursor` with only `smoothing` (off, smooth or smoother), `size` 0.5 to 3, `hideIdle` and `press` true or false; `zoom.easing` spring, smooth, snappy or linear, `zoom.follow` and each zoom's `follow` true or false, `zoom.level` 1 to 5 and its times 0 to 30 s; layers with their own ids, a recording that exists, a time inside the video, an offset inside their recording, rate 0.1 to 16, a `box` or a known `layout`, boxes inside the output frame, `track` a whole number 0 to 50, fit, corners, shadow, opacity and sound in range; `markers` unchanged; no comments added, removed or reworded; same `revision` as on disk). A layer with a `layout` and no `box` gets that layout's `box`, `mainBox`, fit, corners and shadow. Text, sounds, layers and comments the draft didn't change, and markers, follow their footage if clips changed. Then it snapshots the file as it was as a version, writes the new one as version 3 with `revision + 1` and status `in_review` (`--keep-status` keeps it) |
 | `status <name> <status>` | sets the status (an older file keeps its version) |
 | `search-audio <music\|sound> <words>` | finds free CC0 and CC BY audio on Openverse |
 | `add-audio <music\|sound> <words> <n>` | adds result `n` of that search to the sound library and prints its `library/<file>` id |

@@ -9,3 +9,6 @@ audio/
 
 # Speech-to-text model for captions (downloaded, ~150 MB)
 models/
+
+# Agent worktrees
+.claude/worktrees/

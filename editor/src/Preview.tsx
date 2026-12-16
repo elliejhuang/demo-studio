@@ -12,6 +12,7 @@ import {
   backgroundCss,
   imageLayer,
   frameLayout,
+  lookSettingsOf,
   RATIOS,
   type BackgroundKind,
   type LookSettings,
@@ -93,7 +94,9 @@ import {
   type EasingName,
   type Zoom,
   type ZoomSettings,
+  zoomSettingsOf,
 } from './zoom'
+import { PLAIN_CURSOR, SIZE_MAX, SIZE_MIN, SMOOTHINGS, cursorPos, cursorState, drawCursor, type CursorSettings } from './cursor'
 
 const RIPPLE_SECONDS = 0.6
 
@@ -143,8 +146,11 @@ declare global {
       aspect: number
       // One entry per frame of the finished video: its project time.
       frameTimes: (fps: number) => number[]
-      // Shows frame k of the list frameTimes made.
-      renderFrame: (k: number) => Promise<void>
+      // Shows frame k of the list frameTimes made; `sub` moves the camera, cursor and text
+      // that many frames on (motion blur's sub-frames; the recording stays on frame k).
+      // `quick`: frame k is already showing, only move them.
+      renderFrame: (k: number, sub?: number, quick?: boolean) => Promise<void>
+      moving: (k: number, shutter: number) => number
       // Shows the frame at project time T (Save frame as PNG).
       renderAt: (T: number) => Promise<void>
       audioPlan: () => AudioPlan
@@ -383,8 +389,8 @@ export function Preview({
   const [activeIdx, setActiveIdx] = useState(0)
   const [playing, setPlaying] = useState(false)
   const playingRef = useRef(false)
-  const [zoom, setZoom] = useState<ZoomSettings>({ ...DEFAULT_ZOOM, ...saved?.zoom })
-  const [look, setLook] = useState<LookSettings>({ ...DEFAULT_LOOK, ...saved?.look })
+  const [zoom, setZoom] = useState<ZoomSettings>(() => zoomSettingsOf(saved?.zoom))
+  const [look, setLook] = useState<LookSettings>(() => lookSettingsOf(saved?.look))
   const [selected, setSelected] = useState<Sel | null>(null)
   const [mode, setMode] = useState<Mode>('edit')
   const [status, setStatus] = useState<ReviewStatus>(saved?.status ?? 'draft')
@@ -899,6 +905,30 @@ export function Preview({
     }
   }
 
+  // The camera on clip i at recording time r. Zoom targets are spots on the clip; the camera
+  // moves over the whole frame.
+  const clipCamera = (i: number, r: number) => {
+    const { doc, zoom } = live.current
+    const c = doc.clips[i]
+    const rect = rectOf(c)
+    const zooms = rect.full ? c.edit.zooms : c.edit.zooms.map((z) => zoomOnFrame(z, rect))
+    return cameraAt(zooms, r, zoom, zoomLimit(doc.clips, i), camCursor(c))
+  }
+
+  // Where clip c's cursor is on the frame (the space its zooms move over), for zooms that
+  // follow it. Undefined when the clip has no cursor.
+  const camCursor = (c: ClipState) => {
+    const pts = infoOf(c.media).pointer
+    if (!pts.length) return undefined
+    const rect = rectOf(c)
+    const sm = (live.current.look.cursor ?? PLAIN_CURSOR).smoothing
+    return (u: number) => {
+      const p = cursorPos(pts, u, sm)
+      if (!p || p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) return null
+      return rect.full ? p : { x: rect.x + p.x * rect.w, y: rect.y + p.y * rect.h }
+    }
+  }
+
   // The still of the other clip during a dissolve: its first or last frame, laid out and
   // zoomed as that clip is there, fading over the clip playing. Before it shows, it is loaded
   // and put on that frame so it's ready.
@@ -930,7 +960,7 @@ export function Preview({
     content.style.width = `${rect.w * 100}%`
     content.style.height = `${rect.h * 100}%`
     const zooms = rect.full ? gc.edit.zooms : gc.edit.zooms.map((z) => zoomOnFrame(z, rect))
-    box.style.transform = cameraTransform(cameraAt(zooms, r, zoom, zoomLimit(doc.clips, g.clip)))
+    box.style.transform = cameraTransform(cameraAt(zooms, r, zoom, zoomLimit(doc.clips, g.clip), camCursor(gc)))
     const pf = pictureFilter(gc.color, look.grade)
     setFilter(v, pf)
     const gf = ghostFillRef.current
@@ -953,15 +983,13 @@ export function Preview({
     const canvas = canvasRef.current
     const stage = zoomRef.current
     if (!canvas || !stage) return
-    const { doc, zoom, selected, playing, editingText, lay, look } = live.current
+    const { doc, selected, playing, editingText, lay, look } = live.current
     const c = doc.clips[i]
     if (!c) return
     const info = infoOf(c.media)
     const edit = c.edit
     const rect = rectOf(c)
-    // Zoom targets are spots on the clip; the camera moves over the whole frame.
-    const zooms = rect.full ? edit.zooms : edit.zooms.map((z) => zoomOnFrame(z, rect))
-    const cam = cameraAt(zooms, r, zoom, zoomLimit(doc.clips, i))
+    const cam = clipCamera(i, r)
     stage.style.transform = cameraTransform(cam)
     // The crosshair on the point a drag moves keeps its size whatever the zoom.
     stage.style.setProperty('--cam-scale', String(cam.scale))
@@ -1020,29 +1048,8 @@ export function Preview({
         ctx.stroke()
       }
     }
-    const p = cursorAt(info.pointer, r)
-    if (p && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1) {
-      ctx.save()
-      ctx.translate(p.x * canvas.width, p.y * canvas.height)
-      ctx.scale(canvas.width / 1600, canvas.width / 1600)
-      ctx.shadowColor = 'rgba(0,0,0,0.4)'
-      ctx.shadowBlur = 8
-      ctx.beginPath()
-      ctx.moveTo(0, 0)
-      ctx.lineTo(0, 30)
-      ctx.lineTo(7, 24)
-      ctx.lineTo(13, 37)
-      ctx.lineTo(19, 34)
-      ctx.lineTo(13, 22)
-      ctx.lineTo(22, 22)
-      ctx.closePath()
-      ctx.fillStyle = '#111'
-      ctx.fill()
-      ctx.lineWidth = 2.5
-      ctx.strokeStyle = '#fff'
-      ctx.stroke()
-      ctx.restore()
-    }
+    const p = cursorState(info.pointer, clicksOf(c).map((k) => k.t), r, look.cursor ?? PLAIN_CURSOR)
+    if (p) drawCursor(ctx, p.x * canvas.width, p.y * canvas.height, (canvas.width / 1600) * p.scale, p.alpha)
   }
   const paintRef = useRef(paint)
   paintRef.current = paint
@@ -1129,6 +1136,14 @@ export function Preview({
     const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
     let frames: { c: number; t: number }[] = []
     let fps = 30
+    // Motion blur: frame f's moment moved by `sub` frames, in its clip's recording time. A
+    // moment in a cut or outside the trim stays on the frame itself.
+    const subTime = (f: { c: number; t: number }, sub: number) => {
+      const e = live.current.doc.clips[f.c]?.edit
+      if (!sub || !e) return f.t
+      const r = f.t + (sub / fps) * rateAt(e, f.t)
+      return r < e.trim.start || r > e.trim.end || inSection(e.cuts, r) ? f.t : r
+    }
     activate(0, startOf(live.current.doc.clips[0].edit), false)
     window.__studio = {
       ready: loaded(activeEl.current!),
@@ -1142,7 +1157,37 @@ export function Preview({
         return frames.map((_, k) => k / rate)
       },
       audioPlan: () => planFor(live.current.doc, live.current.lay),
-      renderFrame: (k) => (frames[k] ? renderOne(frames[k], k / fps) : Promise.resolve()),
+      // How far, in output pixels, frame k moves over a shutter of `shutter` frames: the camera,
+      // or the cursor when it moves fast (8 px or more). 0: nothing worth blurring.
+      moving: (k, shutter) => {
+        const f = frames[k]
+        const c = f && live.current.doc.clips[f.c]
+        if (!c) return 0
+        const span = window.innerWidth * frameLayout(live.current.look, first.width, first.height).screenW
+        const at = (sub: number) => {
+          const r = subTime(f, sub)
+          const p = cursorState(infoOf(c.media).pointer, clicksOf(c).map((q) => q.t), r, live.current.look.cursor ?? PLAIN_CURSOR)
+          return { cam: clipCamera(f.c, r), p }
+        }
+        const a = at(-shutter / 2)
+        const b = at(shutter / 2)
+        const s = Math.max(a.cam.scale, b.cam.scale)
+        const camPx = (Math.hypot(a.cam.cx - b.cam.cx, a.cam.cy - b.cam.cy) * s + Math.abs(a.cam.scale - b.cam.scale) / s) * span
+        const rect = rectOf(c)
+        const curPx = a.p && b.p ? Math.hypot((a.p.x - b.p.x) * rect.w, (a.p.y - b.p.y) * rect.h) * s * span : 0
+        return Math.max(camPx, curPx >= 8 ? curPx : 0)
+      },
+      renderFrame: async (k, sub = 0, quick = false) => {
+        const f = frames[k]
+        if (!f) return
+        // Another sub-frame of the frame just shown: nothing to load or seek.
+        if (quick) {
+          paintRef.current(f.c, subTime(f, sub), (k + sub) / fps)
+          await new Promise((r) => requestAnimationFrame(r))
+          return
+        }
+        return renderOne(f, k / fps, sub)
+      },
       renderAt: (T) => {
         const { doc, lay } = live.current
         const at = Math.min(Math.max(T, 0), Math.max(0, lay.total - 1e-3))
@@ -1151,7 +1196,8 @@ export function Preview({
       },
     }
     // Draws frame f (a clip and its recording time) at project time T, every video on its frame.
-    async function renderOne(f: { c: number; t: number }, T: number) {
+    // `sub`: motion blur's sub-frame (the camera, cursor and text move that many frames on).
+    async function renderOne(f: { c: number; t: number }, T: number, sub = 0) {
       let el = activeEl.current!
       if (f.c !== pos.current.i) {
         activate(f.c, f.t, false)
@@ -1207,7 +1253,7 @@ export function Preview({
           await new Promise((r) => setTimeout(r, 30))
         }
       }
-      paintRef.current(f.c, f.t, T)
+      paintRef.current(f.c, subTime(f, sub), T + sub / fps)
       await nextFrame()
     }
     return () => {
@@ -1535,7 +1581,7 @@ export function Preview({
     }
     await ensureLayerMedia((f.layers ?? []).map((l) => l.media))
     const nextDoc = loadDoc(f)
-    const next = { status: f.status, doc: nextDoc, zoom: { ...DEFAULT_ZOOM, ...f.zoom }, look: { ...DEFAULT_LOOK, ...f.look } }
+    const next = { status: f.status, doc: nextDoc, zoom: zoomSettingsOf(f.zoom), look: lookSettingsOf(f.look) }
     hadLayers.current = Array.isArray(f.layers)
     window.clearTimeout(saveTimer.current)
     lastSaved.current = bodyOf(next)
@@ -2705,6 +2751,9 @@ export function Preview({
     })
   const coverIsDefault = JSON.stringify(cover) === JSON.stringify(defaultCover(focusInfo.data))
   const zoomIsDefault = JSON.stringify(zoom) === JSON.stringify(DEFAULT_ZOOM)
+  const cursor: CursorSettings = look.cursor ?? PLAIN_CURSOR
+  const setCursor = (c: CursorSettings) => setLook((l) => ({ ...l, cursor: c }))
+  const hasCursor = doc.clips.some((c) => infoOf(c.media).pointer.length > 0)
 
   const pickImage = (file: File | undefined) => {
     if (!file) return
@@ -2736,6 +2785,10 @@ export function Preview({
   const [exportWidth, setExportWidth] = useState(1920)
   // Frames per second of the MP4: the clips' own ("Match source") or a fixed rate.
   const [exportFps, setExportFps] = useState<'match' | (typeof EXPORT_RATES)[number]>('match')
+  // Motion blur on moving frames (export only). Until it's switched, it's on when something
+  // moves: a zoom or a cursor.
+  const [blurChoice, setBlurChoice] = useState<boolean | null>(null)
+  const motionBlur = blurChoice ?? doc.clips.some((c) => c.edit.zooms.length > 0 || infoOf(c.media).pointer.length > 0)
   // Export MP4 opens a small panel with the size and loudness, and the Export button.
   const [exportOpen, setExportOpen] = useState(false)
   const closeExport = useCallback(() => setExportOpen(false), [])
@@ -2782,7 +2835,7 @@ export function Preview({
     const outWidth = layoutFrame.aspect >= 1 ? exportWidth : Math.round((exportWidth * layoutFrame.aspect) / 2) * 2
     try {
       const fps = exportFps === 'match' ? sourceFps : exportFps
-      const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${outWidth}&fps=${fps}`, { method: 'POST' })
+      const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${outWidth}&fps=${fps}${motionBlur ? '&blur=1' : ''}`, { method: 'POST' })
       if (res.ok) setExp({ state: 'running', name, done: 0, total: 0 })
       else setExp({ state: 'error', name, error: ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not start the export.' })
     } catch {
@@ -3625,6 +3678,12 @@ export function Preview({
                       Brings the sound to YouTube's level
                     </span>
                   </div>
+                  <div className="export-field">
+                    <Toggle on={motionBlur} onChange={setBlurChoice} label="Motion blur" />
+                    <span className="muted small export-hint" title="Only frames where the camera or cursor moves fast are blurred, so the export stays quick.">
+                      Softens fast zooms and cursor moves
+                    </span>
+                  </div>
                   <div className="export-go-row">
                     <button
                       className="btn"
@@ -3960,11 +4019,16 @@ export function Preview({
                 <label className="field">
                   <span>Easing</span>
                   <select className="select" value={zoom.easing} onChange={(e) => set('easing', e.target.value as EasingName)}>
-                    <option value="smooth">Smooth</option>
+                    <option value="spring">Smooth</option>
+                    <option value="smooth">Classic</option>
                     <option value="snappy">Snappy</option>
                     <option value="linear">Linear</option>
                   </select>
                 </label>
+              </div>
+              <div className="row-actions" data-disabled={!zoom.enabled}>
+                <Toggle on={zoom.follow} onChange={(on) => set('follow', on)} label="Follow cursor" />
+                <span className="muted small">While zoomed in, the camera glides to keep the cursor in view.</span>
               </div>
               <p className="muted small">These apply to every zoom you haven't changed by hand.</p>
               {focusInfo.realClicks.length === 0 && focusInfo.testClicks.length > 0 && (
@@ -4124,6 +4188,35 @@ export function Preview({
             </div>
             <p className="muted small">The look goes over every clip and overlay. Each clip's own brightness, contrast, saturation and warmth are in its pop-up on the timeline (Edit).</p>
           </section>
+
+          {hasCursor && (
+            <section className="panel">
+              <div className="panel-head">
+                <h3>Cursor</h3>
+                <button className="reset-btn" disabled={JSON.stringify(cursor) === JSON.stringify(DEFAULT_LOOK.cursor)} onClick={() => setCursor(DEFAULT_LOOK.cursor!)}>
+                  Reset
+                </button>
+              </div>
+              <div className="fields">
+                <div className="field">
+                  <span>Smoothing</span>
+                  <div className="tabs" role="group" aria-label="Cursor smoothing">
+                    {SMOOTHINGS.map((x) => (
+                      <button key={x.id} className={cursor.smoothing === x.id ? 'on' : ''} aria-pressed={cursor.smoothing === x.id} onClick={() => setCursor({ ...cursor, smoothing: x.id })}>
+                        {x.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <Slider label="Size" value={cursor.size} min={SIZE_MIN} max={SIZE_MAX} step={0.25} unit="×" onChange={(v) => setCursor({ ...cursor, size: v })} />
+              </div>
+              <div className="row-actions fade-row">
+                <Toggle on={cursor.hideIdle} onChange={(on) => setCursor({ ...cursor, hideIdle: on })} label="Hide when still" />
+                <Toggle on={cursor.press} onChange={(on) => setCursor({ ...cursor, press: on })} label="Press on click" />
+              </div>
+              <p className="muted small">Smoothing takes the shake out of your mouse; clicks still land on the exact spot. Hide when still fades the cursor out after 1.5 s without moving.</p>
+            </section>
+          )}
 
           <section className="panel">
             <div className="panel-head">

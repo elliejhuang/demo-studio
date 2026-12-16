@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { fmt } from './edit'
-import { Slider } from './ui'
+import { Slider, Toggle } from './ui'
 import { MIN_GLIDE, resolveZoom, type PanPoint, type Zoom, type ZoomSettings } from './zoom'
 
 // What is selected on the timeline: a clip's tile (id: clip id # piece), a zoom, a pan inside
@@ -141,6 +141,7 @@ export function ZoomPopover(props: {
           <Slider label="Zoom level" value={r.level} min={1.2} max={3} step={0.1} unit="×" onChange={(v) => onChange({ level: v })} />
           <Slider label="Focus left to right" value={zoom.x} min={0} max={1} step={0.05} unit="" onChange={(v) => onChange({ x: v })} />
           <Slider label="Focus top to bottom" value={zoom.y} min={0} max={1} step={0.05} unit="" onChange={(v) => onChange({ y: v })} />
+          <Toggle on={r.follow} onChange={(on) => onChange({ follow: on })} label="Follow cursor" />
         </div>
       )}
       <p className="muted small pop-hint">

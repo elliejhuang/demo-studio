@@ -1,4 +1,9 @@
-export type EasingName = 'smooth' | 'snappy' | 'linear'
+import { followFocus, springEase, type Point } from './spring'
+
+// 'spring' is shown as Smooth (a critically damped spring); 'smooth' is the older cubic ease,
+// shown as Classic, which projects saved before the spring keep.
+export type EasingName = 'spring' | 'smooth' | 'snappy' | 'linear'
+export const EASING_NAMES: EasingName[] = ['spring', 'smooth', 'snappy', 'linear']
 
 // Defaults used by every zoom that hasn't been edited individually.
 export interface ZoomSettings {
@@ -8,6 +13,8 @@ export interface ZoomSettings {
   hold: number
   easeOut: number
   easing: EasingName
+  // Zooms keep the cursor in view by default (each zoom can say otherwise).
+  follow: boolean
 }
 
 export const DEFAULT_ZOOM: ZoomSettings = {
@@ -16,7 +23,19 @@ export const DEFAULT_ZOOM: ZoomSettings = {
   easeIn: 0.6,
   hold: 1.0,
   easeOut: 0.7,
-  easing: 'smooth',
+  easing: 'spring',
+  follow: true,
+}
+
+// What a saved `zoom` gets for the fields it leaves out: a file from before the spring and
+// follow cursor existed keeps the cubic ease and a still camera. A project with no `zoom` at
+// all (new) gets DEFAULT_ZOOM.
+export function zoomSettingsOf(saved: Partial<ZoomSettings> | null | undefined): ZoomSettings {
+  if (!saved) return { ...DEFAULT_ZOOM }
+  const z = { ...DEFAULT_ZOOM, easing: 'smooth' as EasingName, follow: false, ...saved }
+  if (!EASING_NAMES.includes(z.easing)) z.easing = 'smooth'
+  z.follow = z.follow === true
+  return z
 }
 
 export interface ClickPoint {
@@ -49,6 +68,8 @@ export interface Zoom {
   hold?: number
   easeOut?: number
   pans?: PanPoint[]
+  // Follow the cursor while zoomed in (left out: the project's `zoom.follow`).
+  follow?: boolean
 }
 
 export interface ResolvedZoom {
@@ -56,6 +77,7 @@ export interface ResolvedZoom {
   easeIn: number
   hold: number
   easeOut: number
+  follow: boolean
 }
 
 export interface Camera {
@@ -65,6 +87,7 @@ export interface Camera {
 }
 
 const EASINGS: Record<EasingName, (k: number) => number> = {
+  spring: springEase,
   smooth: (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2),
   snappy: (k) => 1 - Math.pow(1 - k, 3),
   linear: (k) => k,
@@ -81,6 +104,7 @@ export function resolveZoom(z: Zoom, d: ZoomSettings): ResolvedZoom {
     easeIn: z.easeIn ?? d.easeIn,
     hold: z.hold ?? d.hold,
     easeOut: z.easeOut ?? d.easeOut,
+    follow: z.follow ?? d.follow ?? false,
   }
 }
 
@@ -109,6 +133,7 @@ export function panTimes(z: Zoom, r: ResolvedZoom): { p: PanPoint; from: number;
 
 // Where a zoom looks at recording time t: its own point, then each pan in turn.
 export function focusAt(z: Zoom, r: ResolvedZoom, t: number, easing: EasingName = 'smooth'): { x: number; y: number } {
+  const ease = EASINGS[easing] ?? EASINGS.smooth
   let x = z.x
   let y = z.y
   for (const { p, from, at } of panTimes(z, r)) {
@@ -118,7 +143,7 @@ export function focusAt(z: Zoom, r: ResolvedZoom, t: number, easing: EasingName 
       continue
     }
     if (t > from) {
-      const k = EASINGS[easing](clamp((t - from) / Math.max(at - from, 1e-6), 0, 1))
+      const k = ease(clamp((t - from) / Math.max(at - from, 1e-6), 0, 1))
       x += (p.x - x) * k
       y += (p.y - y) * k
     }
@@ -143,10 +168,13 @@ export { zoomsFromClicks } from './sequence.js'
 //
 // `limit` is where the video ends (the trim end). A zoom that would still be zoomed in
 // at that point is squeezed, keeping its shape, so it always finishes fully zoomed out.
-export function cameraAt(zooms: Zoom[], t: number, d: ZoomSettings, limit?: number): Camera {
+//
+// `cursor` (same space as the zooms' points) lets a zoom with `follow` keep the cursor in view
+// during its hold; without it every zoom holds still.
+export function cameraAt(zooms: Zoom[], t: number, d: ZoomSettings, limit?: number, cursor?: (t: number) => Point | null): Camera {
   const rest: Camera = { scale: 1, cx: 0.5, cy: 0.5 }
   if (!d.enabled) return rest
-  const ease = EASINGS[d.easing]
+  const ease = EASINGS[d.easing] ?? EASINGS.smooth
   let sumP = 0
   let maxP = 0
   let boost = 0
@@ -176,7 +204,9 @@ export function cameraAt(zooms: Zoom[], t: number, d: ZoomSettings, limit?: numb
     maxP = Math.max(maxP, p)
     sumP += p
     // Pans move the focus during the hold (on the zoom's own clock, if it was squeezed).
-    const f = z.pans?.length ? focusAt(z, r0, start + (t - zStart) / k, d.easing) : z
+    const base = (u: number) => (z.pans?.length ? focusAt(z, r0, start + (u - zStart) / k, d.easing) : z)
+    const holdFrom = zStart + r.easeIn
+    const f = r0.follow && cursor ? followFocus(holdFrom, holdFrom + r.hold, r.level, base, cursor, t) : base(t)
     wx += p * (f.x - 0.5)
     wy += p * (f.y - 0.5)
   }

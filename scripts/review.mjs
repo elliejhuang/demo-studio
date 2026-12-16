@@ -26,6 +26,8 @@ const RECORDINGS = path.join(ROOT, 'recordings')
 const DRAFTS = path.join(PROJECTS, '.review')
 const STATUSES = ['draft', 'in_review', 'changes_requested', 'approved']
 const IMAGE_KEPT = '__image_kept__' // stands in for a large background image in drafts
+const CURSOR_SMOOTHINGS = ['off', 'smooth', 'smoother'] // editor/src/cursor.ts
+const ZOOM_EASINGS = ['spring', 'smooth', 'snappy', 'linear'] // editor/src/zoom.ts
 const AUDIO = path.join(ROOT, 'audio')
 const LIBRARY = path.join(AUDIO, 'library.json')
 const BUILTIN = ['click', 'pop', 'whoosh', 'ding']
@@ -236,6 +238,7 @@ function problems(spec, current, media) {
           out.push(`${at}.edit.zooms[${k}] needs an id, t inside the recording, and x, y between 0 and 1`)
         if (z.level !== undefined && !inRange(z.level, 1, 5)) out.push(`${at}.edit.zooms[${k}].level must be between 1 and 5`)
         for (const f of ['easeIn', 'hold', 'easeOut']) if (z[f] !== undefined && !inRange(z[f], 0, 30)) out.push(`${at}.edit.zooms[${k}].${f} must be 0 or more seconds`)
+        if (z.follow !== undefined && typeof z.follow !== 'boolean') out.push(`${at}.edit.zooms[${k}].follow must be true or false (left out: zoom.follow)`)
         // Pans: points the camera glides to during the zoom's hold, at the same zoom level.
         if (z.pans !== undefined) {
           if (!Array.isArray(z.pans)) return out.push(`${at}.edit.zooms[${k}].pans must be a list`)
@@ -285,6 +288,29 @@ function problems(spec, current, media) {
   }
   if (spec.loudness !== undefined && typeof spec.loudness !== 'boolean') out.push('loudness must be true or false (left out: true)')
   if (spec.look?.grade !== undefined && !LOOKS.includes(spec.look.grade)) out.push(`look.grade must be one of ${LOOKS.join(', ')}`)
+  // The drawn cursor (editor/src/cursor.ts) and the zoom defaults (editor/src/zoom.ts).
+  const cur = spec.look?.cursor
+  if (cur !== undefined) {
+    if (!cur || typeof cur !== 'object' || Array.isArray(cur)) out.push('look.cursor must be { smoothing, size, hideIdle, press }')
+    else {
+      const extra = Object.keys(cur).filter((k) => !['smoothing', 'size', 'hideIdle', 'press'].includes(k))
+      if (extra.length) out.push(`look.cursor has unknown fields: ${extra.join(', ')}`)
+      if (cur.smoothing !== undefined && !CURSOR_SMOOTHINGS.includes(cur.smoothing)) out.push(`look.cursor.smoothing must be one of ${CURSOR_SMOOTHINGS.join(', ')}`)
+      if (cur.size !== undefined && !inRange(cur.size, 0.5, 3)) out.push('look.cursor.size must be between 0.5 and 3')
+      for (const f of ['hideIdle', 'press']) if (cur[f] !== undefined && typeof cur[f] !== 'boolean') out.push(`look.cursor.${f} must be true or false`)
+    }
+  }
+  if (spec.zoom !== undefined) {
+    const z = spec.zoom
+    if (!z || typeof z !== 'object') out.push('zoom must be an object')
+    else {
+      if (z.easing !== undefined && !ZOOM_EASINGS.includes(z.easing)) out.push(`zoom.easing must be one of ${ZOOM_EASINGS.join(', ')}`)
+      if (z.follow !== undefined && typeof z.follow !== 'boolean') out.push('zoom.follow must be true or false')
+      if (z.enabled !== undefined && typeof z.enabled !== 'boolean') out.push('zoom.enabled must be true or false')
+      if (z.level !== undefined && !inRange(z.level, 1, 5)) out.push('zoom.level must be between 1 and 5')
+      for (const f of ['easeIn', 'hold', 'easeOut']) if (z[f] !== undefined && !inRange(z[f], 0, 30)) out.push(`zoom.${f} must be 0 or more seconds`)
+    }
+  }
   if (out.length) return out
   const total = layout(spec.clips).total
   if (!(total > 0)) return [...out, 'the clips leave nothing to play']
