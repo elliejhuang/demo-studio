@@ -2,6 +2,8 @@ import type { CSSProperties } from 'react'
 import { frameGeometry } from './sequence.js'
 import type { ColorLook } from './vlog'
 import type { ClipFit } from './types'
+import { DEFAULT_CURSOR, cursorSettingsOf, type CursorSettings } from './cursor'
+import type { KeySettings } from './recorder'
 
 // The recording area inside the output frame: `x`, `w` are fractions of the frame's width,
 // `y`, `h` of its height; `aspect` is the frame's width / height.
@@ -44,6 +46,10 @@ export interface LookSettings {
   fill?: ClipFit
   // The colour of a new end screen card (left out: soft pink, see endscreen.ts).
   endColor?: string
+  // The drawn cursor (left out: as it always was, see cursorSettingsOf).
+  cursor?: CursorSettings
+  // Shortcut pills (left out: shown, normal size; see recorder.ts).
+  keys?: KeySettings
 }
 
 export const DEFAULT_LOOK: LookSettings = {
@@ -58,6 +64,14 @@ export const DEFAULT_LOOK: LookSettings = {
   padding: 6,
   radius: 1.2,
   shadow: 0.5,
+  cursor: DEFAULT_CURSOR,
+}
+
+// A saved look with every field filled in. A project with no `look` yet (new) gets the new
+// cursor; a saved look without `cursor` keeps the plain one it was made with.
+export function lookSettingsOf(saved: Partial<LookSettings> | null | undefined): LookSettings {
+  if (!saved) return { ...DEFAULT_LOOK }
+  return { ...DEFAULT_LOOK, ...saved, cursor: cursorSettingsOf(saved.cursor) }
 }
 
 export const GRADIENT_PRESETS: { name: string; a: string; b: string; angle: number }[] = [

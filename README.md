@@ -65,8 +65,15 @@ Your recordings, edits, exports and audio stay in the folders marked "not in git
 ## The editor
 
 - **Beside the video:** when there's a little room either side of the video (about 60px), the project's name and Edit / Style sit in a slim column to its left, and icon buttons for Export, Undo and Versions, the review status dot and a saved tick in a slim column to its right (hover any of them for its name), so the timeline starts right under the video. Without that room they stay in a bar above it. The video stays the same size either way. A 16:9 video in a 1440×900 window fills the width when the project list is open, so fold the list away (the button at its top) to get the columns.
-- **Right-click** the timeline for **Zoom**, **Speed**, **Sound**, **Text** (T), **Split** (⌘B), **Split at scene changes** (on a clip), **Comment** (C), **Marker** (M), **Copy** (⌘C), **Paste** (⌘V) and **Duplicate** (⌘D) at that moment (the playhead moves there first). Right-click the video for the same at the playhead, with **Comment here** pinned where you clicked. Esc, a click elsewhere or scrolling closes it.
+- **Right-click** the timeline for **Zoom**, **Speed**, **Sound**, **Text** (T), **Split** (⌘B), **Split at scene changes** (on a clip), **Freeze frame** (⌥F), **Trim start to here** (⌥[), **Trim end to here** (⌥]), **Delete range** (⌫, when there is one), **Comment** (C), **Marker** (M), **Copy** (⌘C), **Paste** (⌘V), **Duplicate** (⌘D) and **Save frame as PNG** at that moment (the playhead moves there first). Right-click the video for the same at the playhead, with **Comment here** pinned where you clicked. Esc, a click elsewhere or scrolling closes it.
 - **Copy, paste, duplicate:** ⌘C copies what's selected (a text, zoom, speed section, sound, layer or clip, or several selected clips or layers). ⌘V pastes it at the playhead; several keep their timing to each other. A zoom or speed section goes into the clip under the playhead, and clips go in at the join nearest the playhead. ⌘D puts a copy right after the original (a clip goes in right after it). What's made is selected, and each is one ⌘Z. In a text field these keys do their usual thing.
+- **Playing, like Final Cut:** Space plays and pauses. **L** plays forward; press it again for 2×, then 4×. **J** does the same backwards. **K** stops; hold K and press J or L to step one frame back or forward. The speed shows by the time for a moment. At 2× and 4× the clips' own sound plays fast and music and sound effects stay quiet.
+- **Ranges:** **I** marks where a range starts and **O** where it ends, at the playhead (one alone runs to the end, or from the start); **X** marks the clip under the playhead. The range shows as a band across every row with its length. **Delete** takes that stretch out of the video and closes the gap, as if you had split at both ends and deleted what's between: text, sounds, comments, markers and layers inside it go, ones running into it are cut short at its edge, and everything after it moves up. One ⌘Z brings it all back. Esc or ⌥X clears the range.
+- **Trim to the playhead:** ⌥[ trims the start of the clip under the playhead to the playhead, ⌥] its end, exactly like dragging that edge there (the rest closes up). One undo step.
+- **Nudge:** comma and period move the selected zoom, speed section, text, sound, layer or marker one frame earlier or later (Shift: 10 frames), held inside the video. With nothing like that selected they move the playhead. ← → move the playhead a frame (Shift: a second). A frame is one of the clips' own frame rate.
+- **Skimming and snapping:** the two small switches left of the sun / moon button (or **S** and **N**) turn off skimming (the playhead following the pointer over the timeline) and snapping (on the timeline and on the video). They're remembered. With snapping on, holding Option or ⌘ while dragging on the video still skips it once.
+- **Freeze frame** (⌥F, or right-click): 2 seconds of the frame at the playhead, put in right after it (the clip is split there). It's a still clip of its own, with the clip's fit, colour and browser header: trim it, or drag its end out to hold it for up to 10 seconds. One undo step.
+- **Save frame as PNG** (right-click, or the Export panel): the frame at the playhead exactly as the export draws it (background, frame, text and all), at the Export panel's size, saved in `outputs/`, with **Show in Finder**. Good for YouTube thumbnails.
 - **Light or dark timeline:** the sun / moon button at the right of the timeline's top row. It's remembered.
 - **After an export**, **Show in Finder** opens its folder.
 - **How it works** (bottom of the sidebar, or the **?** on the folded rail) opens a small card above the link with the three commands to get going (each with a **Copy** button), the review loop in one line, and Shortcuts and Files you can open.
@@ -85,7 +92,9 @@ In the **Edit** tab:
 Music and sounds you add are kept in `audio/` (not in git) and are mixed into the MP4 on export. Tracks whose license needs a credit get a `-credits.txt` file next to the export.
 
 - **Each clip's and layer's own sound** (not in the Audio panel): double-click it on the timeline (or click it and press the **⋯** on it) to open its settings, which have **Sound on / Muted** and a **Volume** stepper (in %). Nothing is muted for you: a layer's sound plays over the clip's until you turn one of them down. The clips row draws each clip's sound as a waveform.
-- **Clean up voice** (in a clip's settings) takes background hiss, hum and rumble out of that clip's sound in the export. The preview plays it as recorded.
+- **Clean up voice** (in a clip's settings) takes background hiss, hum and rumble out of that clip's sound in the export. The preview plays it as recorded On a recording made with `--mic` it cleans the mic.
+- **Mic and Computer sound** (in a recording's settings, when it was made with `--mic` or `--system-audio`): each has its own on/off and volume, and plays in step with the picture through trims, cuts and speed changes, in the preview and the export.
+- **Frame rate** (in the panel Export MP4 opens): **Match** (the clips' own: the highest of them, at most 60; screen recordings are 60), 24, 30 or 60 fps.
 - **Even out loudness** (in the panel Export MP4 opens, with the size; on by default) brings the whole video to YouTube's loudness (-14 LUFS) in the export, so it isn't quieter or louder than other videos.
 
 ## Vlog tools
@@ -94,7 +103,7 @@ Music and sounds you add are kept in `audio/` (not in git) and are mixed into th
 - **Split at scene changes** (right-click a clip, or in its settings) finds where the picture changes all at once (a cut, or where several videos were joined into one file) and splits the clip there, like ⌘B at each one, in one undo step: "Split into 4 clips". **Fewer** and **More** in that message redo it less or more eagerly. Camera moves, pans and people moving don't count; changes less than half a second apart count once, and none within 0.3 s of the clip's ends. A long file takes a while the first time (about 30 s for 20 minutes of 1080p), then it's instant.
 - **Titles:** the **Text** button opens a small menu: plain **Text** (what **T** adds), **Big title**, **Name and place** (a label low on the left, the second line smaller) and **Small note**. Each is ordinary text afterwards, so everything about it can be changed.
 - **Transitions:** each join between two clips has a small marker on the timeline. Hover it (or click it) for **None**, **Dissolve** or **Dip to black**, and its **Length** (0.5 s to start with). In the Style tab, **Colour and fades** has **Fade in from black** and **Fade out to black** for the start and end of the video.
-- **Colour:** a clip's settings have a **Colour** section with Brightness, Contrast, Saturation and Warmth steppers. The Style tab's **Colour and fades** has looks for the whole video: None, Warm, Soft film, Clean, Cool, B&W.
+- **Colour:** a clip's settings have a **Colour** section with Brightness, Contrast, Saturation and Warmth steppers. For imported video and photos, **Auto** beside them looks at a few frames and sets them to even out the exposure and white balance, gently (footage that already looks right is left alone; ⌘Z undoes it). The Style tab's **Colour and fades** has looks for the whole video: None, Warm, Soft film, Clean, Cool, B&W.
 
 The preview and the MP4 show transitions, fades, colour and titles the same way.
 
@@ -173,7 +182,7 @@ The agent only changes the edit through `scripts/review.mjs`, which checks the c
 
 ## Contributing
 
-Issues and pull requests are welcome. This is a small project with a roadmap, so for anything bigger than a bug fix or a small improvement, please open an issue first to talk it through. Check that `npm --prefix editor run build` passes before sending a pull request. There are no automated tests yet, so describe how you checked your change.
+Issues and pull requests are welcome. This is a small project with a roadmap, so for anything bigger than a bug fix or a small improvement, please open an issue first to talk it through. Check that `npm --prefix editor run build` and `npm --prefix editor test` pass before sending a pull request, and describe how you checked your change.
 
 ## License
 
@@ -201,8 +210,10 @@ macOS grants permissions to **the app you run the recorder from**, not to the re
 |---|---|---|
 | **Screen & System Audio Recording** | **Required** | Records the video |
 | **Accessibility** | **Needed for clicks** | Without it, macOS starts the click listener but silently sends it nothing. The recorder then falls back to polling the mouse buttons, which can miss quick trackpad taps |
-| Input Monitoring | Alternative | Granting this instead of Accessibility also works for clicks |
-| Cursor position | No permission | Reading where the cursor is needs no permission |
+| Input Monitoring | Alternative | Granting this instead of Accessibility also works for clicks (and `--keys`) |
+| **Microphone** | Only for `--mic` | Records your voice to `mic.wav`. macOS asks the first time (or `doctor --fix` asks) |
+| **Camera** | Only for `--camera` | Records your camera to `camera.mp4`. macOS asks the first time |
+| Cursor position | No permission | Reading where the cursor is (and its shape) needs no permission |
 
 The quick way:
 
@@ -243,12 +254,24 @@ Other ways to start:
 
 Useful options: `--countdown 0`, `--fps 30`, `--name checkout-flow`, `--out ~/Movies/demos`, `--show-cursor`, `--codec hevc`.
 
+Sound, camera and shortcuts (each off unless you ask for it):
+
+| Option | What you get | In the editor |
+|---|---|---|
+| `--mic` | `mic.wav`, your voice (run with no options at all and you're asked "Record your mic too?") | Plays with the video in step, through trims, cuts and speed changes. **Mic** on/off and volume in the clip's settings; Remove pauses, Clean up voice and the waveform use it |
+| `--system-audio` | `system.wav`, the computer's sound (not the recorder's own) | **Computer sound** on/off and volume in the clip's settings |
+| `--camera` | `camera.mp4` | A round camera bubble in the bottom-left corner, added once when the recording is first opened: an ordinary layer you can move, resize or delete. It stays in step with the clip and shrinks while a zoom is in |
+| `--keys` | Shortcuts in `events.json` (⌘, ⌃ or ⌥ combos only; plain typing is never logged) | Each shows as a key-cap pill at the bottom of the video for a moment. **Style → Shortcuts** turns them off or resizes them; select one's mark on the clip and press Delete to take it out |
+
+Every recording also logs the cursor's shape, so the editor draws the pointing hand over links and buttons and the I-beam over text. The format is in [docs/recorder-events.md](docs/recorder-events.md).
+
 ### What you get
 
 ```
 recordings/2026-12-13_14-03-22_figma/
   recording.mp4
   events.json
+  mic.wav, system.wav, camera.mp4   (with --mic, --system-audio, --camera)
 ```
 
 **recording.mp4**
@@ -298,5 +321,5 @@ recordings/2026-12-13_14-03-22_figma/
 ### How it works
 
 - `recorder/Sources/DemoRecorder/VideoWriter.swift` captures frames with ScreenCaptureKit and encodes them to MP4 with AVAssetWriter. It writes frames itself, rather than letting macOS write the file, so it knows the exact timestamp of the first frame. That timestamp is `t = 0`.
-- `EventLogger.swift` polls the cursor position 120×/s and listens for clicks and scrolls with a listen-only event tap. It can only observe input, never change or block it. It never records keystrokes.
+- `EventLogger.swift` polls the cursor position 120×/s and listens for clicks and scrolls with a listen-only event tap. It can only observe input, never change or block it. It records no typing: with `--keys` it logs only shortcuts (a key pressed with ⌘ or ⌃ held, or a non-typing key with ⌥), and nothing at all while a password field is focused.
 - `EventsFile.swift` writes `events.json`. `Doctor.swift` and `Permissions.swift` handle the permission checks.

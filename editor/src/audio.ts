@@ -2,6 +2,7 @@ import type { EditState } from './edit'
 import { inSection, keptRuns, MUSIC_DEFAULTS, normalizeMusic, outputTime, type Layout, type Run } from './sequence.js'
 import type { Layer, ProjectEdit } from './types'
 import { masterGainAt, type Fades, type Transition, type TransitionWindow } from './vlog'
+import { trackSound, type RecTrack, type TrackSource } from './recorder'
 
 export { normalizeMusic }
 
@@ -146,6 +147,10 @@ export interface Overhang {
   a: number // recording time
   b: number
   rate: number
+  // A take's mic.wav or system.wav rather than the video's sound (see AudioSource).
+  file?: string
+  start?: number
+  track?: TrackSource
 }
 
 // A clip's sound turned down (to `level`, 0 to 1) from project time `from` to `to`, ramping
@@ -185,6 +190,11 @@ export interface AudioSource {
   fadeOut?: number // seconds before it ends
   clean?: boolean // noise reduction and a high-pass in the export ("Clean up voice")
   ducks?: Duck[] // project time
+  // A take's mic.wav or system.wav rather than its video file: `file` in its folder, whose
+  // time 0 is recording time `start` (runs stay in recording time).
+  file?: string
+  start?: number
+  track?: TrackSource
 }
 
 // How long a source plays, in seconds of finished video.
@@ -208,6 +218,7 @@ export interface PlanClip {
   duration?: number // its recording's length (for a dissolve's crossfade past its trim)
   cleanVoice?: boolean
   transition?: Transition // the join before it: its sound shifts (J- and L-cuts)
+  tracks?: RecTrack[] // a recorder take's mic.wav and system.wav
 }
 
 // Whole-video settings the plan carries: transitions at the joins, fades, loudness.
@@ -241,7 +252,7 @@ export function audioPlan(clips: PlanClip[], project: ProjectEdit, lay: Layout, 
   // Joins whose sound is shifted (J- and L-cuts) don't also get the transition's own blend.
   const shifted = new Set(clips.map((c, i) => (i > 0 && ((c.transition?.soundEarly ?? 0) > 0 || (c.transition?.soundLate ?? 0) > 0) ? i : -1)))
   const windows = (extras.windows ?? []).filter((w) => !shifted.has(w.k))
-  const own: (AudioSource | undefined)[] = []
+  const own: AudioSource[][] = clips.map(() => [])
   clips.forEach((clip, i) => {
     const edit = clip.edit
     const at = lay.slots[i]?.start ?? 0
@@ -252,14 +263,22 @@ export function audioPlan(clips: PlanClip[], project: ProjectEdit, lay: Layout, 
     if (clip.hasSound && vs?.on && vs.volume > 0) {
       const src: AudioSource = { media: clip.media, at, volume: vs.volume, runs: keptRuns(edit), clip: i }
       if (clip.cleanVoice) src.clean = true
-      // A time-lapse (a speed section marked mute) has no sound of its own.
-      for (const r of src.runs) {
-        const sp = edit.speeds.find((x) => (x as { mute?: boolean }).mute && r.a >= x.start - 1e-6 && r.b <= x.end + 1e-6)
-        if (sp) (src.ducks ??= []).push({ from: at + outputTime(edit, r.a), to: at + outputTime(edit, r.b), level: 0, fade: MUTE_FADE })
-      }
+      muteLapses(src, edit)
       withTransitions(src, i, clip, windows)
       sources.push(src)
-      own[i] = src
+      own[i].push(src)
+    }
+    // A take's mic and computer sound play the same kept stretches as its picture. Clean up
+    // voice goes on the mic.
+    for (const tr of clip.tracks ?? []) {
+      const ts = trackSound(edit, tr.source)
+      if (!ts.on || !(ts.volume > 0)) continue
+      const src: AudioSource = { media: clip.media, at, volume: ts.volume, runs: keptRuns(edit), clip: i, file: tr.file, start: tr.start, track: tr.source }
+      if (clip.cleanVoice && tr.source === 'mic') src.clean = true
+      muteLapses(src, edit)
+      withTransitions(src, i, clip, windows)
+      sources.push(src)
+      own[i].push(src)
     }
   })
   for (const k of shifted) if (k > 0) shiftSound(k, clips, lay, own, overhangs)
@@ -281,38 +300,61 @@ export function audioPlan(clips: PlanClip[], project: ProjectEdit, lay: Layout, 
 // trim, so as much as the recording has), with clip k - 1's sound turned down under it. Sound
 // runs on: clip k - 1's sound carries on past the cut (from its footage after the trim) with
 // clip k's turned down under it. Neither reaches past the other clip's own length.
-function shiftSound(k: number, clips: PlanClip[], lay: Layout, own: (AudioSource | undefined)[], overhangs: Overhang[]) {
+// A time-lapse (a speed section marked mute) has no sound of its own: every sound of the clip
+// (its video's, and a take's mic and computer sound) is silent there.
+function muteLapses(src: AudioSource, edit: PlanClip['edit']) {
+  for (const r of src.runs) {
+    const sp = edit.speeds.find((x) => (x as { mute?: boolean }).mute && r.a >= x.start - 1e-6 && r.b <= x.end + 1e-6)
+    if (sp) (src.ducks ??= []).push({ from: src.at + outputTime(edit, r.a), to: src.at + outputTime(edit, r.b), level: 0, fade: MUTE_FADE })
+  }
+}
+
+// A J- or L-cut at join k moves every sound of the clip it shifts (its video's, and a take's mic
+// and computer sound) and lowers every sound of the other one under it.
+function shiftSound(k: number, clips: PlanClip[], lay: Layout, own: AudioSource[][], overhangs: Overhang[]) {
   const t = clips[k].transition
   const J = lay.slots[k]?.start ?? 0
   const prevLen = (lay.slots[k - 1]?.end ?? J) - (lay.slots[k - 1]?.start ?? J)
   const nextLen = (lay.slots[k]?.end ?? J) - J
-  const inc = own[k]
-  const out = own[k - 1]
+  const ins = own[k] ?? []
+  const outs = own[k - 1] ?? []
   const early = t?.soundEarly ?? 0
   const late = t?.soundLate ?? 0
-  if (early > 0 && inc?.runs.length) {
-    const r0 = inc.runs[0]
-    const e = Math.min(early, r0.a / r0.rate, prevLen)
-    if (e > 0.01) {
+  const lower = (list: AudioSource[], from: number, to: number) => {
+    for (const s of list) (s.ducks ??= []).push({ from, to, level: DUCK_LEVEL, fade: DUCK_FADE })
+  }
+  const from = (s: AudioSource) => (s.file ? { file: s.file, start: s.start, track: s.track } : {})
+  if (early > 0) {
+    let most = 0
+    for (const inc of ins) {
+      if (!inc.runs.length) continue
+      const r0 = inc.runs[0]
+      const e = Math.min(early, r0.a / r0.rate, prevLen)
+      if (!(e > 0.01)) continue
       const run = { a: r0.a - e * r0.rate, b: r0.a, rate: r0.rate }
       inc.runs = [run, ...inc.runs]
       inc.at -= e
       inc.fadeIn = SHIFT_FADE
-      overhangs.push({ clip: k, media: inc.media, at: J - e, ...run })
-      if (out) (out.ducks ??= []).push({ from: J - e, to: J, level: DUCK_LEVEL, fade: DUCK_FADE })
+      overhangs.push({ clip: k, media: inc.media, at: J - e, ...run, ...from(inc) })
+      most = Math.max(most, e)
     }
+    if (most > 0) lower(outs, J - most, J)
   }
-  if (late > 0 && out?.runs.length) {
-    const rn = out.runs[out.runs.length - 1]
-    const dur = clips[k - 1].duration ?? rn.b
-    const l = Math.min(late, (dur - rn.b) / rn.rate, nextLen)
-    if (l > 0.01) {
+  if (late > 0) {
+    let most = 0
+    for (const out of outs) {
+      if (!out.runs.length) continue
+      const rn = out.runs[out.runs.length - 1]
+      const dur = clips[k - 1].duration ?? rn.b
+      const l = Math.min(late, (dur - rn.b) / rn.rate, nextLen)
+      if (!(l > 0.01)) continue
       const run = { a: rn.b, b: rn.b + l * rn.rate, rate: rn.rate }
       out.runs = [...out.runs, run]
       out.fadeOut = SHIFT_FADE
-      overhangs.push({ clip: k - 1, media: out.media, at: J, ...run })
-      if (inc) (inc.ducks ??= []).push({ from: J, to: J + l, level: DUCK_LEVEL, fade: DUCK_FADE })
+      overhangs.push({ clip: k - 1, media: out.media, at: J, ...run, ...from(out) })
+      most = Math.max(most, l)
     }
+    if (most > 0) lower(ins, J, J + most)
   }
 }
 
@@ -346,8 +388,8 @@ function withTransitions(src: AudioSource, i: number, clip: PlanClip, windows: T
 
 // The preview's gain for a clip's own sound at project time T: its volume, its fades at the
 // joins and the fades of the whole video, the same numbers the export mixes with.
-export function clipGainAt(plan: AudioPlan, clip: number, T: number) {
-  const s = plan.sources?.find((x) => x.clip === clip)
+export function clipGainAt(plan: AudioPlan, clip: number, T: number, track?: TrackSource) {
+  const s = plan.sources?.find((x) => x.clip === clip && x.track === track)
   if (!s) return 1
   return sourceGainAt(s, T) * masterGainAt(T, plan.fades, plan.total)
 }
@@ -487,40 +529,51 @@ export class AudioEngine {
 }
 
 // Plays the stretches of clips' sound that run outside their own picture (J- and L-cuts, see
-// Overhang) in the preview, from a second audio element kept on the project time. `gainAt`
-// gives that clip's level at T (its volume, fades and the fades of the whole video).
+// Overhang) in the preview, from audio elements of their own kept on the project time: one per
+// overhang playing at once (a take's video, mic and computer sound can all be shifted). `srcOf`
+// gives an overhang's file URL and `gainAt` its level at T (volume, fades, the whole video's fades).
 export class OverhangPlayer {
-  private el: HTMLAudioElement | null = null
-  private key = ''
+  private els = new Map<string, HTMLAudioElement>()
 
-  update(plan: AudioPlan, T: number, playing: boolean, srcOf: (media: string) => string, gainAt: (clip: number, T: number) => number) {
-    const list = plan.overhangs ?? []
+  update(plan: AudioPlan, T: number, playing: boolean, srcOf: (o: Overhang) => string, gainAt: (o: Overhang, T: number) => number) {
     const len = (o: Overhang) => (o.b - o.a) / o.rate
-    const on = playing ? list.find((o) => T >= o.at && T < o.at + len(o)) : undefined
-    // Load the next one a moment early, so it starts on time.
-    const soon = on ?? (playing ? list.find((o) => T < o.at && T > o.at - 1.5) : undefined)
-    if (!soon) return this.stop()
-    const el = (this.el ??= new Audio())
-    const key = `${soon.media}|${soon.a}`
-    const want = soon.a + Math.max(0, T - soon.at) * soon.rate
-    if (this.key !== key) {
-      this.key = key
-      el.src = srcOf(soon.media)
-      el.preload = 'auto'
-      el.currentTime = want
+    const keyOf = (o: Overhang) => `${o.media}|${o.file ?? ''}|${o.a}`
+    // Load the next ones a moment early, so they start on time.
+    const near = playing ? (plan.overhangs ?? []).filter((o) => T > o.at - 1.5 && T < o.at + len(o)) : []
+    const keep = new Set(near.map(keyOf))
+    for (const [key, el] of this.els) if (!keep.has(key)) {
+      el.pause()
+      this.els.delete(key)
     }
-    if (!on) {
-      if (!el.paused) el.pause()
-      return
+    for (const o of near) {
+      const key = keyOf(o)
+      // A take's wav starts `start` seconds into the recording.
+      const want = o.a + Math.max(0, T - o.at) * o.rate - (o.file ? (o.start ?? 0) : 0)
+      let el = this.els.get(key)
+      if (!el) {
+        el = new Audio()
+        el.src = srcOf(o)
+        el.preload = 'auto'
+        el.currentTime = Math.max(0, want)
+        this.els.set(key, el)
+      }
+      if (T < o.at) {
+        if (!el.paused) el.pause()
+        continue
+      }
+      if (want < 0) {
+        el.volume = 0
+        continue
+      }
+      if (Math.abs(el.currentTime - want) > 0.15) el.currentTime = want
+      if (el.playbackRate !== o.rate) el.playbackRate = o.rate
+      el.volume = Math.min(1, Math.max(0, gainAt(o, T)))
+      if (el.paused) void el.play().catch(() => {})
     }
-    if (Math.abs(el.currentTime - want) > 0.15) el.currentTime = want
-    if (el.playbackRate !== on.rate) el.playbackRate = on.rate
-    el.volume = Math.min(1, Math.max(0, gainAt(on.clip, T)))
-    if (el.paused) void el.play().catch(() => {})
   }
 
   stop() {
-    if (this.el && !this.el.paused) this.el.pause()
-    this.key = ''
+    for (const el of this.els.values()) el.pause()
+    this.els.clear()
   }
 }

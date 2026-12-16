@@ -12,6 +12,11 @@ export interface EventsFile {
   source: { kind: string; app?: string; title?: string }
   stats: { clicks: number; cursorSamples: number; clickSource: string; droppedFrames: number }
   events: StudioEvent[]
+  // What newer recorder takes add (docs/recorder-events.md); all optional.
+  audio?: { file: string; source: 'mic' | 'system'; start: number; duration: number; sampleRate?: number; channels?: number; device?: string }[]
+  camera?: { file: string; start: number; duration: number; width: number; height: number; device?: string }
+  cursorTypes?: { t: number; type: string }[]
+  keys?: { t: number; label: string }[]
 }
 
 import type { MusicItem, SoundCue } from './audio'
@@ -101,6 +106,9 @@ export interface Layer {
   mainBox?: Box
   // Which overlay track it sits on: 0 is just above the main video; higher is drawn on top.
   track?: number
+  // Plays in step with recording `media` (a camera bubble): while a clip of it plays at
+  // recording time r, it shows its own time r - start. Hidden while other recordings play.
+  follow?: { media: string; start: number }
 }
 
 // The edit spec: everything about a project, saved to projects/<name>.json.

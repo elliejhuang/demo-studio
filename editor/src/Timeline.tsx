@@ -9,7 +9,7 @@ import { MIN_GLIDE, resolveZoom, type PanPoint, type Zoom, type ZoomSettings } f
 // two tiles (id: the key of the tile after it). Clips and layers can be picked several at a time
 // (Shift- or ⌘-click): `ids` lists them all, `id` is the one pressed last.
 export type Sel = {
-  kind: 'zoom' | 'pan' | 'speed' | 'click' | 'sound' | 'music' | 'text' | 'clip' | 'marker' | 'layer' | 'join'
+  kind: 'zoom' | 'pan' | 'speed' | 'click' | 'key' | 'sound' | 'music' | 'text' | 'clip' | 'marker' | 'layer' | 'join'
   id: string
   clip?: string
   ids?: string[]
@@ -141,6 +141,7 @@ export function ZoomPopover(props: {
           <Slider label="Zoom level" value={r.level} min={1.2} max={3} step={0.1} unit="×" onChange={(v) => onChange({ level: v })} />
           <Slider label="Focus left to right" value={zoom.x} min={0} max={1} step={0.05} unit="" onChange={(v) => onChange({ x: v })} />
           <Slider label="Focus top to bottom" value={zoom.y} min={0} max={1} step={0.05} unit="" onChange={(v) => onChange({ y: v })} />
+          <Toggle on={r.follow} onChange={(on) => onChange({ follow: on })} label="Follow cursor" />
         </div>
       )}
       <p className="muted small pop-hint">

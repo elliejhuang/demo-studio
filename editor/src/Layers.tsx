@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { prefOn } from './prefs'
 import { LAYOUTS } from './sequence.js'
 import type { FrameArea } from './look'
 import type { Box, LayerLayout } from './types'
@@ -171,7 +172,7 @@ export function dragBox(e: React.PointerEvent, o: BoxDrag) {
   const compute = () => {
     const dx = (last.x - x0) / W
     const dy = (last.y - y0) / H
-    const snapOn = !last.alt
+    const snapOn = prefOn('snapping') && !last.alt
     const g: Guides = { x: null, y: null }
     let b: Box
     if (o.mode === 'move') {

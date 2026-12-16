@@ -176,6 +176,27 @@ test('a time-lapse section mutes the clip\'s own sound there', () => {
 })
 
 // ---- Chapters -----------------------------------------------------------------------------
+test('a take\'s mic sound shifts with a J/L-cut and is muted in a time-lapse, like the video\'s', () => {
+  const mic = [{ source: 'mic' as const, file: 'mic.wav', start: 0.5, duration: 30 }]
+  const clips: PlanClip[] = [
+    { media: 'A', edit: { ...clipEdit(2, 12), speeds: [{ id: 's', start: 4, end: 12, rate: 8, mute: true }] }, clicks: [], hasSound: false, duration: 20, tracks: mic },
+    { media: 'B', edit: clipEdit(5, 15), clicks: [], hasSound: false, duration: 20, tracks: mic, transition: { kind: 'cut', duration: 0, soundEarly: 1 } },
+  ]
+  const lay = layout(clips.map((c, i) => ({ id: `c${i}`, edit: c.edit })))
+  const plan = audioPlan(clips, { overlays: [], sounds: [], music: [] }, lay)
+  const [a, b] = plan.sources!
+  assert.equal(a.track, 'mic')
+  // A: 2 s at normal speed, then 4..12 at 8x = 1 s, so the cut is at 3. Its mic is silent in the time-lapse.
+  const J = lay.slots[1].start
+  near(J, 3)
+  near(clipGainAt(plan, 0, 1.5, 'mic'), 1)
+  near(clipGainAt(plan, 0, 2.5, 'mic'), 0)
+  // B's mic starts 1 s before the cut, from its own file, and A's is lowered under it.
+  near(b.at, J - 1)
+  assert.deepEqual(b.runs[0], { a: 4, b: 5, rate: 1 })
+  assert.deepEqual(plan.overhangs, [{ clip: 1, media: 'B', at: J - 1, a: 4, b: 5, rate: 1, file: 'mic.wav', start: 0.5, track: 'mic' }])
+  assert.ok(a.ducks!.some((d) => d.level === DUCK_LEVEL && Math.abs(d.from - (J - 1)) < 1e-6 && Math.abs(d.to - J) < 1e-6))
+})
 test('chapters: 0:00 Intro, then each named marker, with YouTube\'s rules checked', () => {
   const ok = chapters([{ t: 75.9, label: 'Morning' }, { t: 3725, label: 'Night' }, { t: 30 }], 4000)
   assert.equal(ok.text, '0:00 Intro\n0:30 Chapter 2\n1:15 Morning\n1:02:05 Night')

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { BUILTIN_SOUNDS, soundTitle, type LibraryItem, type MusicTrack, type SoundCue } from './audio'
 import { PlayButton } from './AudioPanel'
+import { CaptionPopover, type CaptionPopProps } from './CaptionsPanel'
 import { fmt } from './edit'
 import { TEXT_COLORS, TEXT_PRESETS, type TextAlign, type TextOverlay } from './overlay'
 import { LAYOUT_LIST, LAYOUT_TITLES, LayoutIcon } from './Layers'
@@ -93,11 +94,13 @@ const ALIGNS: { id: TextAlign; title: string }[] = [
   { id: 'right', title: 'Right' },
 ]
 
-export function TextPopover(props: { overlay: TextOverlay; style: React.CSSProperties; onChange: (patch: Partial<TextOverlay>) => void }) {
+export function TextPopover(props: { overlay: TextOverlay; style: React.CSSProperties; onChange: (patch: Partial<TextOverlay>) => void; captions?: CaptionPopProps }) {
   const { overlay: o, onChange } = props
   const ref = useReveal()
   // Clearing the box doesn't leave empty text on the video; it keeps the last words until you type new ones.
   const [draft, setDraft] = useState<string | null>(null)
+  // A caption has its own pop-up: the look of every caption, and find (CaptionsPanel.tsx).
+  if (props.captions) return <CaptionPopover {...props.captions} overlay={o} style={props.style} onChange={onChange} />
   return (
     <div className="tl-pop text-pop" style={props.style} ref={ref}>
       <div className="pop-head">

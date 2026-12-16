@@ -4,16 +4,20 @@ import { musicEnd, soundTitle, type LibraryItem, type MusicItem, type SoundCue }
 import { tilesOf, type ClipState, type Tile } from './clipOps'
 import { fmt, normalizeTrim, subtractRange, type EditState, type SpeedSection } from './edit'
 import type { TextOverlay } from './overlay'
+import type { CaptionPopProps } from './CaptionsPanel'
 import { LAYER_POP_W, LayerPopover, MusicPopover, SoundPopover, TEXT_POP_W, TextPopover, type LayerInfo } from './Popovers'
 import { freeTrack, inSection, isHiddenClick, layoutBoxes, projectTime, recordingTimeAt, shownClicks, zoomsFromClicks, type Layout } from './sequence.js'
 import { dropEmpty, MIN_TOTAL, round3, selIds, SpeedPopover, toggleSel, useReveal, ZoomPopover, zoomOfSel, type Sel } from './Timeline'
 import type { Layer, LayerLayout, Marker, ProjectEdit } from './types'
 import { focusAt as panFocusAt, newId, panTimes, resolveZoom, zoomSpan, type ClickPoint, type PanPoint, type Zoom, type ZoomSettings } from './zoom'
-import { typingIn } from './keys'
+import { shortcutLetter, typingIn } from './keys'
+import { togglePref, prefOn, usePref } from './prefs'
 import { ContextMenu, Slider, Toggle } from './ui'
 import { COLOR_KEYS, DEFAULT_TRANSITION_SECONDS, hasColor, normalizeColor, normalizeTransition, SOUND_SHIFT_MAX, type ClipColor, type Transition, type TransitionKind } from './vlog'
 import { Waveform } from './Waveform'
 import { chapters, chapterTime } from './chapters'
+import { isHiddenKey, parseKeyId, trackSound, withTrackSound, type KeyPress, type TrackSource } from './recorder'
+import { KeyPopover, KeyTicks, TakeSoundRows } from './RecorderTimeline'
 
 // The one timeline, in project time (seconds into the finished video). Top to bottom: the
 // ruler with markers, the overlay tracks (layers, highest track on top), the main row of clips
@@ -93,7 +97,10 @@ export interface ClipMeta {
   clicks: ClickPoint[] // every click, hidden ones too (recording time)
   needsFit: boolean // its shape differs from the frame's, so Fit matters
   hasSound: boolean // its recording has sound
+  tracks?: TrackSource[] // a recorder take's sound files (mic, system)
+  keys?: KeyPress[] // a recorder take's shortcuts (recording time)
   image: boolean // a still image
+  camera: boolean // imported footage or a photo, not a screen recording (Auto colour is for these)
 }
 
 type Phase = 'start' | 'move' | 'end'
@@ -135,6 +142,7 @@ interface Props {
   onTileToLayer: (t: Tile, start: number, track: number) => void
   onLayerToClip: (id: string, to: number) => void
   onHideClick: (clipId: string, t: number, hide: boolean) => void
+  onHideKey?: (clipId: string, t: number, hide: boolean) => void
   // Files dropped on the clips row (at place `to` among the tiles; left out: the end), or on
   // the overlay row (a layer at project time `at` on overlay track `track`).
   onAddFiles: (files: File[], to?: number) => void
@@ -157,8 +165,17 @@ interface Props {
   // Split at scene changes, for a clip (its settings card has the button too).
   onSplitScenes?: (clipId: string) => void
   findingScenes?: boolean
+  // Auto captions: the clip card's Captions button, and a caption's own pop-up (CaptionsPanel.tsx).
+  captions?: { clipButton: (clipId: string) => React.ReactNode; popover: (o: TextOverlay) => CaptionPopProps | undefined }
   // Lets the video open a clip's or layer's settings card ('clip:<tile key>' or 'layer:<id>').
   cardApi?: { current: ((card: string) => void) | null }
+  // The I / O range (project time), shown as a band across every row; Delete takes it out.
+  range?: { a: number; b: number } | null
+  // Frames per second of the finished video: ← → step one of these.
+  fps?: number
+  // Auto colour for a clip (its settings card has an Auto button by the colour steppers).
+  onAutoColor?: (clipId: string) => void
+  autoColoring?: boolean
 }
 
 // A tile or a layer being dragged somewhere: along its row, up onto an overlay track, or
@@ -283,6 +300,8 @@ export function ProjectTimeline(p: Props) {
       return false
     }
   })
+  const skimming = usePref('skimming')
+  const snapping = usePref('snapping')
   const flipTheme = () =>
     setLight((l) => {
       try {
@@ -481,6 +500,11 @@ export function ProjectTimeline(p: Props) {
   // Hovering previews that moment; leaving puts the playhead back.
   const onHover = (e: React.PointerEvent) => {
     if (dragging || p.playing || e.buttons !== 0) return
+    // Skimming off (S): the playhead stays put while the pointer moves over the timeline.
+    if (!prefOn('skimming')) {
+      snapAt.current = null // so a drag snaps to the playhead where it is
+      return hovering.current ? endHover() : undefined
+    }
     if ((e.target as Element).closest('.tl-pop, .cut-card, .ptl-more')) return endHover()
     const t = Math.min(timeAt(e.clientX), total)
     if (!hovering.current) {
@@ -529,6 +553,7 @@ export function ProjectTimeline(p: Props) {
 
   // Pulls a time onto the playhead when it is within about 10px of it.
   const snapper = () => {
+    if (!prefOn('snapping')) return (t: number) => t
     const at = snapAt.current ?? p.time
     const threshold = (10 / Math.max(w, 1)) * vlen
     return (t: number) => {
@@ -546,6 +571,7 @@ export function ProjectTimeline(p: Props) {
     const spp = vlen / Math.max(w, 1) // seconds per pixel
     let held: { t: number; end: boolean } | null = null
     return (start: number, len: number) => {
+      if (!prefOn('snapping')) return start
       const at = (h: { t: number; end: boolean }) => (h.end ? h.t - len : h.t)
       if (held && Math.abs(at(held) - start) > 12 * spp) held = null
       if (!held) {
@@ -1507,6 +1533,9 @@ export function ProjectTimeline(p: Props) {
     } else if (sel.kind === 'click') {
       const [clipId, ms] = sel.id.split('|')
       cur.onHideClick(clipId, Number(ms) / 1000, true)
+    } else if (sel.kind === 'key') {
+      const k = parseKeyId(sel.id)
+      cur.onHideKey?.(k.clipId, k.t, true)
     } else if (sel.kind === 'join') {
       // Delete on a join between clips takes its transition off.
       const ts = tilesOf(cur.clips, cur.lay)
@@ -1560,10 +1589,17 @@ export function ProjectTimeline(p: Props) {
         return
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return
+      // S skimming, N snapping (remembered on this Mac).
+      const letter = e.shiftKey || e.isComposing ? '' : shortcutLetter(e)
+      if (letter === 's' || letter === 'n') {
+        e.preventDefault()
+        if (!e.repeat) togglePref(letter === 's' ? 'skimming' : 'snapping')
+        return
+      }
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         // A frame (or a second with Shift), across every clip.
         e.preventDefault()
-        const step = (e.shiftKey ? 1 : 1 / 30) * (e.key === 'ArrowRight' ? 1 : -1)
+        const step = (e.shiftKey ? 1 : 1 / (cur.fps ?? 30)) * (e.key === 'ArrowRight' ? 1 : -1)
         cur.onSeek(clamp(cur.time + step, 0, cur.total))
         return
       }
@@ -1582,7 +1618,8 @@ export function ProjectTimeline(p: Props) {
         cur.setSelected(null)
         return
       }
-      if (!cur.selected || (e.key !== 'Delete' && e.key !== 'Backspace')) return
+      // With an I / O range set, Delete takes the range out instead (see Preview).
+      if (!cur.selected || cur.range || (e.key !== 'Delete' && e.key !== 'Backspace')) return
       e.preventDefault()
       keyApi.current.deleteSel()
     }
@@ -1655,6 +1692,13 @@ export function ProjectTimeline(p: Props) {
     const t = Number(ms) / 1000
     return { i, clip: clips[i], t, hidden: isHiddenClick(clips[i].edit, t), at: P(i, t) }
   })()
+  const selKey = (() => {
+    if (selected?.kind !== 'key') return undefined
+    const k = parseKeyId(selected.id)
+    const i = clipIndex(k.clipId)
+    const press = i < 0 ? undefined : p.meta(clips[i]).keys?.find((x) => Math.round(x.t * 1000) === Math.round(k.t * 1000))
+    return press && { clip: clips[i], t: press.t, label: press.label, hidden: isHiddenKey(clips[i].edit, press.t), at: P(i, press.t) }
+  })()
   const selText = selected?.kind === 'text' ? project.overlays.find((o) => o.id === selected.id) : undefined
   const selSound = selected?.kind === 'sound' ? project.sounds.find((s) => s.id === selected.id) : undefined
   const selMusic = selected?.kind === 'music' ? project.music.find((m) => m.id === selected.id) : undefined
@@ -1702,6 +1746,26 @@ export function ProjectTimeline(p: Props) {
       {p.header && (
         <div className="ptl-head">
           {p.header}
+          <button
+            type="button"
+            className={`ptl-theme ptl-pref ${skimming ? 'on' : ''}`}
+            onClick={() => togglePref('skimming')}
+            aria-pressed={skimming}
+            aria-label="Skimming"
+            title={skimming ? 'Skimming on: the playhead follows the pointer (S)' : 'Skimming off (S)'}
+          >
+            <SkimGlyph />
+          </button>
+          <button
+            type="button"
+            className={`ptl-theme ptl-pref ${snapping ? 'on' : ''}`}
+            onClick={() => togglePref('snapping')}
+            aria-pressed={snapping}
+            aria-label="Snapping"
+            title={snapping ? 'Snapping on (N). Hold Option to skip it once' : 'Snapping off (N)'}
+          >
+            <SnapGlyph />
+          </button>
           <button
             type="button"
             className="ptl-theme"
@@ -1894,7 +1958,7 @@ export function ProjectTimeline(p: Props) {
                 title={`${m.name} · ${(t.end - t.start).toFixed(1)}s. Click to select it, double-click for its settings, drag to move it, drag it up to put it on top of the video, Delete to take it out.`}
               >
                 <Filmstrip src={m.src} a={t.a} b={t.b} widthPx={((t.end - t.start) / vlen) * w} />
-                <Waveform media={t.clip.media} on={m.hasSound && t.clip.edit.videoSound.on} a={t.a} b={t.b} speeds={t.clip.edit.speeds} widthPx={((t.end - t.start) / vlen) * w} />
+                <Waveform media={t.clip.media} on={(m.hasSound && t.clip.edit.videoSound.on) || (!!m.tracks?.includes('mic') && trackSound(t.clip.edit, 'mic').on)} a={t.a} b={t.b} speeds={t.clip.edit.speeds} widthPx={((t.end - t.start) / vlen) * w} />
                 {clicks.map((c) => {
                   const hidden = isHiddenClick(t.clip.edit, c.t)
                   const id = `${t.clip.id}|${Math.round(c.t * 1000)}`
@@ -1914,6 +1978,21 @@ export function ProjectTimeline(p: Props) {
                     />
                   )
                 })}
+                {m.keys?.length ? (
+                  <KeyTicks
+                    clip={t.clip}
+                    keys={m.keys}
+                    a={t.a}
+                    b={t.b}
+                    x={(r) => ((P(t.index, r) - t.start) / Math.max(t.end - t.start, 1e-6)) * 100}
+                    at={(r) => P(t.index, r)}
+                    selectedId={selected?.kind === 'key' ? selected.id : null}
+                    onPick={(id, r) => {
+                      setSelected({ kind: 'key', id })
+                      p.onSeekClip(t.index, r)
+                    }}
+                  />
+                ) : null}
                 {/* The part a trim will take away, greyed out until you let go. */}
                 {cutAway && (
                   <span
@@ -2228,6 +2307,11 @@ export function ProjectTimeline(p: Props) {
         </div>
         {rowDrag && !rowDrag.settle && <div className="row-drop" style={{ top: landTop - LANE_GAP / 2 }} />}
 
+        {p.range && p.range.b > vs && p.range.a < vs + vlen && (
+          <div className="tl-range" style={{ left: lp(Math.max(p.range.a, vs)), width: `${((Math.min(p.range.b, vs + vlen) - Math.max(p.range.a, vs)) / vlen) * 100}%` }}>
+            <span className="tl-range-len">{rangeLen(p.range.b - p.range.a)}</span>
+          </div>
+        )}
         {hoverT !== null && !dragging && inV(hoverT) && <div className="tl-hover" style={{ left: lp(hoverT) }} />}
         {snap && inV(snap.t) && <div className={`tl-snap ${snap.hit ? 'hit' : ''}`} style={{ left: lp(snap.t) }} />}
         {inV(p.time) && (
@@ -2270,10 +2354,14 @@ export function ProjectTimeline(p: Props) {
             onResetBox={() => p.patchClip(selTile.clip.id, { box: undefined })}
             onRemove={() => p.onDeleteTile(selTile)}
             onSound={(videoSound) => p.setClipEdit(selTile.clip.id, (e) => ({ ...e, videoSound }))}
+            onTrackSound={(s, v) => p.patchClips([selTile.clip.id], (c) => withTrackSound(c, s, v))}
             onCleanVoice={(on) => p.patchClip(selTile.clip.id, { cleanVoice: on || undefined })}
             onColor={(color) => p.patchClip(selTile.clip.id, { color })}
             onScenes={p.onSplitScenes && !p.meta(selTile.clip).image ? () => p.onSplitScenes!(selTile.clip.id) : undefined}
             findingScenes={p.findingScenes}
+            onAutoColor={p.onAutoColor && p.meta(selTile.clip).camera ? () => p.onAutoColor!(selTile.clip.id) : undefined}
+            autoColoring={p.autoColoring}
+            extra={p.captions && !p.meta(selTile.clip).image ? p.captions.clipButton(selTile.clip.id) : undefined}
           />
         )}
         {selJoin && w > 0 && (
@@ -2284,6 +2372,16 @@ export function ProjectTimeline(p: Props) {
             onTransition={(transition) => p.patchClip(selJoin.t.clip.id, { transition })}
             onPointerEnter={() => window.clearTimeout(joinTimer.current)}
             onPointerLeave={leaveJoin}
+          />
+        )}
+        {selKey && w > 0 && p.onHideKey && (
+          <KeyPopover
+            key={selected!.id}
+            label={selKey.label}
+            at={selKey.at}
+            hidden={selKey.hidden}
+            style={popPlace(selKey.at, mainBottom, Math.min(300, w))}
+            onHide={(hide) => p.onHideKey!(selKey.clip.id, selKey.t, hide)}
           />
         )}
         {selClick && w > 0 && (
@@ -2360,6 +2458,7 @@ export function ProjectTimeline(p: Props) {
             overlay={selText}
             style={popPlace((selText.start + selText.end) / 2, textTop + LANE_H, Math.min(TEXT_POP_W, w || TEXT_POP_W))}
             onChange={(patch) => patchText(selText.id, patch)}
+            captions={p.captions?.popover(selText)}
           />
         )}
         {selSound && w > 0 && (
@@ -2437,10 +2536,14 @@ function ClipPopover(props: {
   onResetBox: () => void
   onRemove: () => void
   onSound: (s: EditState['videoSound']) => void
+  onTrackSound: (s: TrackSource, v: EditState['videoSound']) => void
   onCleanVoice: (on: boolean) => void
   onColor: (c: ClipColor | undefined) => void
   onScenes?: () => void
   findingScenes?: boolean
+  onAutoColor?: () => void
+  autoColoring?: boolean
+  extra?: React.ReactNode // more actions (Captions)
 }) {
   const { tile, meta } = props
   const ref = useReveal()
@@ -2467,15 +2570,20 @@ function ClipPopover(props: {
           ))}
         </div>
       )}
-      {meta.hasSound && (
+      {meta.tracks?.length ? <TakeSoundRows clip={c} tracks={meta.tracks} onChange={props.onTrackSound} /> : null}
+      {(meta.hasSound || meta.tracks?.includes('mic')) && (
         <div className="pop-sound">
-          <Toggle on={vs.on} onChange={(on) => props.onSound({ ...vs, on })} label={vs.on ? 'Sound on' : 'Muted'} />
-          <div data-disabled={!vs.on}>
-            <Slider label="Volume" value={Math.round(vs.volume * 100)} min={0} max={100} step={10} unit="%" onChange={(v) => props.onSound({ ...vs, volume: Math.round(v) / 100 })} />
-          </div>
+          {meta.hasSound && (
+            <>
+              <Toggle on={vs.on} onChange={(on) => props.onSound({ ...vs, on })} label={vs.on ? 'Sound on' : 'Muted'} />
+              <div data-disabled={!vs.on}>
+                <Slider label="Volume" value={Math.round(vs.volume * 100)} min={0} max={100} step={10} unit="%" onChange={(v) => props.onSound({ ...vs, volume: Math.round(v) / 100 })} />
+              </div>
+            </>
+          )}
           <label
             className="check"
-            data-disabled={!vs.on}
+            data-disabled={meta.hasSound ? !vs.on : !trackSound(c.edit, 'mic').on}
             title="Takes out background hiss and hum, and low rumble, from this clip's sound in the export. The preview plays it as recorded."
           >
             <input type="checkbox" checked={!!c.cleanVoice} onChange={(e) => props.onCleanVoice(e.target.checked)} />
@@ -2498,11 +2606,23 @@ function ClipPopover(props: {
                 <Slider key={k} label={k[0].toUpperCase() + k.slice(1)} value={color[k] ?? 0} min={-100} max={100} step={10} unit="" onChange={(v) => setColor(k, v)} />
               ))}
             </div>
-            {hasColor(c.color) && (
-              <button className="reset-btn" onClick={() => props.onColor(undefined)}>
-                Reset colour
-              </button>
-            )}
+            <div className="pop-color-actions">
+              {props.onAutoColor && (
+                <button
+                  className="reset-btn"
+                  onClick={props.onAutoColor}
+                  disabled={props.autoColoring}
+                  title="Evens out this clip's exposure and white balance, gently. ⌘Z undoes it."
+                >
+                  {props.autoColoring ? 'Auto…' : 'Auto'}
+                </button>
+              )}
+              {hasColor(c.color) && (
+                <button className="reset-btn" onClick={() => props.onColor(undefined)}>
+                  Reset colour
+                </button>
+              )}
+            </div>
           </>
         )}
       </div>
@@ -2521,6 +2641,7 @@ function ClipPopover(props: {
             {props.findingScenes ? 'Finding scene changes…' : 'Split at scene changes'}
           </button>
         )}
+        {props.extra}
         <button onClick={props.onRemove} title="Take this out of the video (Delete). Undo brings it back.">
           Remove
         </button>
@@ -2794,6 +2915,26 @@ function JoinGlyph({ kind }: { kind: TransitionKind | 'none' }) {
     </svg>
   )
 }
+
+// Skimming: a playhead with a pointer beside it. Snapping: a magnet.
+function SkimGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5 2v12" />
+      <path d="M8.5 6.5v6l1.6-1.5 1.2 2.6 1.3-.6-1.2-2.5h2.2z" />
+    </svg>
+  )
+}
+function SnapGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3.5 2.5v5.5a4.5 4.5 0 0 0 9 0V2.5H10v5.5a2 2 0 0 1-4 0V2.5z" />
+      <path d="M3.5 5h2.5M10 5h2.5" />
+    </svg>
+  )
+}
+// A range's length for its label: tenths of a second, minutes past a minute.
+const rangeLen = (d: number) => (d < 60 ? `${d.toFixed(1)}s` : `${Math.floor(d / 60)}:${(d % 60).toFixed(1).padStart(4, '0')}`)
 
 function SunGlyph() {
   return (

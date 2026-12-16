@@ -26,6 +26,8 @@ const RECORDINGS = path.join(ROOT, 'recordings')
 const DRAFTS = path.join(PROJECTS, '.review')
 const STATUSES = ['draft', 'in_review', 'changes_requested', 'approved']
 const IMAGE_KEPT = '__image_kept__' // stands in for a large background image in drafts
+const CURSOR_SMOOTHINGS = ['off', 'smooth', 'smoother'] // editor/src/cursor.ts
+const ZOOM_EASINGS = ['spring', 'smooth', 'snappy', 'linear'] // editor/src/zoom.ts
 const AUDIO = path.join(ROOT, 'audio')
 const LIBRARY = path.join(AUDIO, 'library.json')
 const BUILTIN = ['click', 'pop', 'whoosh', 'ding']
@@ -42,6 +44,12 @@ const TEXT = {
   colors: { '#ffffff': 'white', '#1a1a1f': 'black', '#5b5bf0': 'purple', '#ff8a3d': 'orange', '#38b6ff': 'blue' },
   // shadow: false takes away the soft shadow under plain text or around a label (left out: it has one).
   shadow: 'false for none, or leave it out',
+  // caption: true marks an auto caption (the editor's Captions button, from the clip's speech).
+  // lowercase: true shows the words in lowercase. Captions share one look: clean (preset plain,
+  // size 3.4), boxed (preset dark, size 3) or bold (preset plain, size 5), all weight bold.
+  caption: 'true on auto captions (made from the speech); keep it on a caption you edit',
+  lowercase: 'true shows the text in lowercase, or leave it out',
+  captionLooks: { clean: { preset: 'plain', size: 3.4, weight: 'bold' }, boxed: { preset: 'dark', size: 3, weight: 'bold' }, bold: { preset: 'plain', size: 5, weight: 'bold' } },
 }
 // Vlog tools (editor/src/vlog.ts): transitions on the join before a clip, colour, looks, fades.
 const TRANSITIONS = ['dissolve', 'dip']
@@ -131,7 +139,8 @@ function load(name) {
   if (!spec.clips.length) die(`"${name}" has no clips.`)
   spec.clips = spec.clips.map((c) => {
     const { useTest, edit } = openClip(c, media[c.media])
-    return { ...c, edit, useTest, fit: CLIP_FITS.includes(c.fit) ? c.fit : 'blur' }
+    // A clip without its own fit follows the project's (look.fill, left out: blur).
+    return { ...c, edit, useTest, fit: CLIP_FITS.includes(c.fit) ? c.fit : CLIP_FITS.includes(spec.look?.fill) ? spec.look.fill : 'blur' }
   })
   if (typeof spec.revision !== 'number') spec.revision = 0
   return { raw, spec, media }
@@ -237,6 +246,7 @@ function problems(spec, current, media) {
           out.push(`${at}.edit.zooms[${k}] needs an id, t inside the recording, and x, y between 0 and 1`)
         if (z.level !== undefined && !inRange(z.level, 1, 5)) out.push(`${at}.edit.zooms[${k}].level must be between 1 and 5`)
         for (const f of ['easeIn', 'hold', 'easeOut']) if (z[f] !== undefined && !inRange(z[f], 0, 30)) out.push(`${at}.edit.zooms[${k}].${f} must be 0 or more seconds`)
+        if (z.follow !== undefined && typeof z.follow !== 'boolean') out.push(`${at}.edit.zooms[${k}].follow must be true or false (left out: zoom.follow)`)
         // Pans: points the camera glides to during the zoom's hold, at the same zoom level.
         if (z.pans !== undefined) {
           if (!Array.isArray(z.pans)) return out.push(`${at}.edit.zooms[${k}].pans must be a list`)
@@ -262,6 +272,13 @@ function problems(spec, current, media) {
       const v = e.videoSound
       if (typeof v?.on !== 'boolean' || !inRange(v.volume, 0, 1)) out.push(`${at}.edit.videoSound must be {on: true/false, volume 0 to 1}`)
     }
+    // A recorder take's mic.wav and system.wav, and the shortcuts taken out (no pill).
+    for (const k of ['micSound', 'systemSound']) {
+      const v = e[k]
+      if (v !== undefined && (typeof v?.on !== 'boolean' || !inRange(v.volume, 0, 1))) out.push(`${at}.edit.${k} must be {on: true/false, volume 0 to 1}`)
+    }
+    if (e.hiddenKeys !== undefined && (!Array.isArray(e.hiddenKeys) || e.hiddenKeys.some((t) => !inRange(t, 0, duration))))
+      out.push(`${at}.edit.hiddenKeys must be a list of shortcut times inside the recording`)
     // Noise reduction on the clip's sound in the export.
     if (c.cleanVoice !== undefined && typeof c.cleanVoice !== 'boolean') out.push(`${at}.cleanVoice must be true or false`)
     // Its colour: whole numbers -100 to 100, 0 (or left out) changes nothing.
@@ -294,6 +311,40 @@ function problems(spec, current, media) {
   if (spec.look?.grain !== undefined && typeof spec.look.grain !== 'boolean') out.push('look.grain must be true or false')
   if (spec.look?.fill !== undefined && !CLIP_FITS.includes(spec.look.fill)) out.push(`look.fill must be one of ${CLIP_FITS.join(', ')} (left out: blur)`)
   if (spec.look?.endColor !== undefined && !(typeof spec.look.endColor === 'string' && /^#[0-9a-f]{6}$/i.test(spec.look.endColor))) out.push('look.endColor must be a colour like "#f4c9cf"')
+  // The drawn cursor (editor/src/cursor.ts) and the zoom defaults (editor/src/zoom.ts).
+  const cur = spec.look?.cursor
+  if (cur !== undefined) {
+    if (!cur || typeof cur !== 'object' || Array.isArray(cur)) out.push('look.cursor must be { smoothing, size, hideIdle, press }')
+    else {
+      const extra = Object.keys(cur).filter((k) => !['smoothing', 'size', 'hideIdle', 'press'].includes(k))
+      if (extra.length) out.push(`look.cursor has unknown fields: ${extra.join(', ')}`)
+      if (cur.smoothing !== undefined && !CURSOR_SMOOTHINGS.includes(cur.smoothing)) out.push(`look.cursor.smoothing must be one of ${CURSOR_SMOOTHINGS.join(', ')}`)
+      if (cur.size !== undefined && !inRange(cur.size, 0.5, 3)) out.push('look.cursor.size must be between 0.5 and 3')
+      for (const f of ['hideIdle', 'press']) if (cur[f] !== undefined && typeof cur[f] !== 'boolean') out.push(`look.cursor.${f} must be true or false`)
+    }
+  }
+  // Shortcut pills (editor/src/recorder.ts).
+  const keys = spec.look?.keys
+  if (keys !== undefined) {
+    if (!keys || typeof keys !== 'object' || Array.isArray(keys)) out.push('look.keys must be { show, size }')
+    else {
+      const extra = Object.keys(keys).filter((k) => !['show', 'size'].includes(k))
+      if (extra.length) out.push(`look.keys has unknown fields: ${extra.join(', ')}`)
+      if (keys.show !== undefined && typeof keys.show !== 'boolean') out.push('look.keys.show must be true or false')
+      if (keys.size !== undefined && !inRange(keys.size, 0.5, 2)) out.push('look.keys.size must be between 0.5 and 2')
+    }
+  }
+  if (spec.zoom !== undefined) {
+    const z = spec.zoom
+    if (!z || typeof z !== 'object') out.push('zoom must be an object')
+    else {
+      if (z.easing !== undefined && !ZOOM_EASINGS.includes(z.easing)) out.push(`zoom.easing must be one of ${ZOOM_EASINGS.join(', ')}`)
+      if (z.follow !== undefined && typeof z.follow !== 'boolean') out.push('zoom.follow must be true or false')
+      if (z.enabled !== undefined && typeof z.enabled !== 'boolean') out.push('zoom.enabled must be true or false')
+      if (z.level !== undefined && !inRange(z.level, 1, 5)) out.push('zoom.level must be between 1 and 5')
+      for (const f of ['easeIn', 'hold', 'easeOut']) if (z[f] !== undefined && !inRange(z[f], 0, 30)) out.push(`zoom.${f} must be 0 or more seconds`)
+    }
+  }
   if (out.length) return out
   const total = layout(spec.clips).total
   if (!(total > 0)) return [...out, 'the clips leave nothing to play']
@@ -345,6 +396,8 @@ function problems(spec, current, media) {
       if (o.template !== undefined && !(o.template in TEXT.templates)) out.push(`${at}.template must be one of ${Object.keys(TEXT.templates).join(', ')}, or left out`)
       if (o.color !== undefined && !(typeof o.color === 'string' && /^#[0-9a-f]{6}$/i.test(o.color))) out.push(`${at}.color must be a colour like "#ffffff", or left out`)
       if (o.shadow !== undefined && o.shadow !== false) out.push(`${at}.shadow must be false (no shadow), or left out (a shadow)`)
+      if (o.caption !== undefined && o.caption !== true) out.push(`${at}.caption must be true (an auto caption), or left out`)
+      if (o.lowercase !== undefined && o.lowercase !== true) out.push(`${at}.lowercase must be true (shown in lowercase), or left out`)
     })
   }
   // Markers are the editor's own bookmarks (dropped with M): they follow their footage by
@@ -380,6 +433,9 @@ function problems(spec, current, media) {
         if (l.opacity !== undefined && !inRange(l.opacity, 0, 1)) out.push(`${at}.opacity must be 0 to 1`)
         if (l.sound !== undefined && (typeof l.sound !== 'object' || typeof l.sound.on !== 'boolean' || !inRange(l.sound.volume, 0, 1)))
           out.push(`${at}.sound must be {on: true/false, volume 0 to 1}`)
+        // A camera bubble plays in step with a take that's one of the clips.
+        if (l.follow !== undefined && (!l.follow || typeof l.follow !== 'object' || !spec.clips.some((c) => c.media === l.follow.media) || !inRange(l.follow.start, 0, 3600)))
+          out.push(`${at}.follow must be {media: one of the clips' recordings, start: 0 or more seconds}, or left out`)
       })
     }
   }
@@ -467,7 +523,16 @@ if (cmd === 'list') {
               imported: rec.recorder === 'import',
               image: rec.source?.kind === 'image',
               hasSound: !!rec.video.hasAudio,
+              // A recorder take's extras (docs/recorder-events.md): its sound files, camera and shortcuts.
+              ...(Array.isArray(rec.audio) && rec.audio.length ? { soundFiles: rec.audio.map((a) => ({ source: a.source, start: a.start, duration: a.duration })) } : {}),
+              ...(rec.camera ? { camera: { start: rec.camera.start, duration: rec.camera.duration } } : {}),
             },
+            ...(Array.isArray(rec.audio) && rec.audio.length
+              ? { takeSound: Object.fromEntries(rec.audio.map((a) => [a.source, c.edit[a.source === 'mic' ? 'micSound' : 'systemSound'] ?? { on: true, volume: 1 }])) }
+              : {}),
+            ...(Array.isArray(rec.keys) && rec.keys.length
+              ? { shortcuts: rec.keys.map((k) => ({ t: k.t, label: k.label, ...((c.edit.hiddenKeys ?? []).some((x) => Math.round(x * 1000) === Math.round(k.t * 1000)) ? { hidden: true } : {}) })) }
+              : {}),
             clicks: rec.events
               .filter((e) => e.type === 'down')
               .map((e) => ({ t: e.t, x: e.x, y: e.y, ...(isHiddenClick(c.edit, e.t) ? { hidden: true } : {}) })),
@@ -485,6 +550,8 @@ if (cmd === 'list') {
           ...(o.template ? { template: o.template } : {}),
           ...(o.color ? { color: o.color } : {}),
           ...(o.shadow === false ? { shadow: false } : {}),
+          ...(o.caption === true ? { caption: true } : {}),
+          ...(o.lowercase === true ? { lowercase: true } : {}),
           ...(o.start >= lay.total ? { note: 'never shows: it starts after the video ends' } : {}),
         })),
         textStyles: TEXT,
