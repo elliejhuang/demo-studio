@@ -5813,14 +5813,21 @@ aside > * {
 }
 
 /* The video stays put while you scroll to the timeline and the panels below it: the row it sits
-   in sticks to the top of the editor, and everything else scrolls under it. */
+   in sticks to the top of the editor, and everything else scrolls under it. Its padding (the strip
+   of background above the video once it's pinned) is exactly the gap between the rows, so it never
+   reaches up over the top bar: a bigger one sat over the bottom of Export MP4 and cut it off. */
 .preview > .stage-row {
   position: sticky;
   top: 0;
   z-index: 45;
-  margin: -12px 0 -12px;
-  padding: 12px 0;
+  margin: -8px 0;
+  padding: 8px 0;
   background: #f1f1f2;
+}
+/* The top bar's pop-ups (Export, Versions) open down over the pinned video. */
+.preview > .mode-bar {
+  position: relative;
+  z-index: 46;
 }
 .side-col .title-btn .t-head,
 .side-col .title-btn .t-tail {
@@ -5882,4 +5889,34 @@ aside > * {
 .text-color.custom:focus-within {
   outline: 2px solid #5b5bf0;
   outline-offset: 3px;
+}
+
+/* A message with small buttons (Split at scene changes: Fewer / More). */
+.toast.with-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 16px;
+  pointer-events: auto;
+}
+.toast-act {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: #e8e8ea;
+  color: #1a1a1f;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.toast-act:first-of-type {
+  margin-left: 4px;
+}
+.toast-act:hover {
+  background: #dcdce0;
+}
+.toast-act:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 1px;
 }

@@ -41,6 +41,8 @@ import {
 import { selIds, toggleSel, zoomOfSel, type Sel } from './Timeline'
 import { normalizeOverlay, overlayOpacity, TEXT_TEMPLATES, type TextOverlay } from './overlay'
 import { TextLayer } from './TextLayer'
+import { PAUSE_DB, QUIET_MIN, talkPauses, type Quiet } from './pauses'
+import { SCENE_LEVELS, SCENE_NORMAL, sceneCuts, type SceneScore } from './scenes'
 import {
   DEFAULT_FADE_SECONDS,
   LOOKS,
@@ -91,11 +93,6 @@ import {
 } from './zoom'
 
 const RIPPLE_SECONDS = 0.6
-// Remove pauses: quieter than this (dB) for at least PAUSE_MIN seconds counts as a pause, and
-// PAUSE_PAD seconds of it stay at each side so words don't get clipped.
-const PAUSE_DB = -35
-const PAUSE_MIN = 0.5
-const PAUSE_PAD = 0.1
 
 // The parts of a to b that aren't cut already.
 function uncut(cuts: Section[], a: number, b: number) {
@@ -1726,20 +1723,23 @@ export function Preview({
   // Right-click on the timeline (at a moment) or on the video (at the playhead): the tools, at
   // that moment. On the video, Comment pins the note where you clicked.
   const [menu, setMenu] = useState<{ x: number; y: number; pin?: { x: number; y: number }; sel: Sel | null } | null>(null)
-  const openMenu = (x: number, y: number, t?: number) => {
+  const openMenu = (x: number, y: number, t?: number, sel?: Sel) => {
     if (t !== undefined) seekProject(t)
     pause()
     let pin: { x: number; y: number } | undefined
     const box = t === undefined ? zoomRef.current?.getBoundingClientRect() : undefined
     if (box && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) pin = { x: (x - box.left) / box.width, y: (y - box.top) / box.height }
-    setMenu({ x, y, pin, sel: live.current.selected })
+    setMenu({ x, y, pin, sel: sel ?? live.current.selected })
   }
-  const menuItems = (pin?: { x: number; y: number }, sel: Sel | null = null): MenuItem[] => [
+  const menuItems = (pin?: { x: number; y: number }, sel: Sel | null = null): MenuItem[] => {
+    const sceneClip = sceneClipOf(sel)
+    return [
     { label: 'Zoom', onPick: addZoom },
     { label: 'Speed', onPick: addSpeed },
     { label: 'Sound', onPick: () => addSound() },
     { label: 'Text', keys: 'T', onPick: () => addText() },
     { label: 'Split', keys: '⌘B', onPick: splitAtPlayhead },
+    ...(sceneClip ? [{ label: findingScenes ? 'Finding scene changes…' : 'Split at scene changes', disabled: findingScenes, onPick: () => void splitScenes(sceneClip) }] : []),
     {
       label: pin ? 'Comment here' : 'Comment',
       keys: 'C',
@@ -1755,6 +1755,7 @@ export function Preview({
     { label: 'Paste', keys: '⌘V', disabled: !hasCopy, onPick: () => pasteCopy() },
     { label: 'Duplicate', keys: '⌘D', disabled: !copyOf(sel), onPick: () => duplicateSel(sel) },
   ]
+  }
   const addMarkerRef = useRef(addMarker)
   addMarkerRef.current = addMarker
 
@@ -1940,15 +1941,19 @@ export function Preview({
     setProject((e) => ({ ...e, overlays: e.overlays.map((o) => (o.id === id ? { ...o, ...patch } : o)) }))
 
   // ---- Remove pauses ------------------------------------------------------------------
-  // Finds the pauses in the selected clip's sound (or every clip's, with none selected) and
-  // cuts them out as ordinary cuts, so each one shows as a gap between tiles you can drag
-  // back or put back from its join. The whole thing undoes in one step.
-  const [toast, setToast] = useState<string | null>(null)
+  // Finds the short pauses inside talking in the selected clip's sound (or every clip's, with
+  // none selected; see pauses.ts for which) and cuts them out as ordinary cuts, so each one shows
+  // as a gap between tiles you can drag back or put back from its join. Long quiet stretches and
+  // clips with no talking are left alone. The whole thing undoes in one step.
+  // A short message at the foot of the screen, with up to two small buttons. `stay` keeps it up
+  // until the next one (for "Finding…"); one with buttons stays a little longer.
+  type ToastAction = { label: string; onPick: () => void }
+  const [toast, setToast] = useState<{ msg: string; actions?: ToastAction[] } | null>(null)
   const toastTimer = useRef<number | undefined>(undefined)
-  const showToast = (msg: string) => {
-    setToast(msg)
+  const showToast = (msg: string, actions?: ToastAction[], stay = false) => {
+    setToast({ msg, actions })
     window.clearTimeout(toastTimer.current)
-    toastTimer.current = window.setTimeout(() => setToast(null), 4500)
+    if (!stay) toastTimer.current = window.setTimeout(() => setToast(null), actions?.length ? 8000 : 4500)
   }
   const [findingPauses, setFindingPauses] = useState(false)
   const removePauses = async () => {
@@ -1961,16 +1966,16 @@ export function Preview({
     const targets = live.current.doc.clips.filter((c) => !selClipIds.size || selClipIds.has(c.id))
     const withSound = targets.filter((c) => infoOf(c.media).data.video.hasAudio)
     if (!withSound.length) {
-      showToast(selId ? 'This clip has no sound to find pauses in' : 'No clip has sound to find pauses in')
+      showToast(selId ? 'No talking found in this clip (it has no sound)' : 'No talking found: no clip has sound')
       return
     }
     setFindingPauses(true)
     const media = [...new Set(withSound.map((c) => c.media))]
-    const found = new Map<string, { start: number; end: number }[]>()
+    const found = new Map<string, Quiet[]>()
     await Promise.all(
       media.map(async (m) => {
-        const list = await fetch(`/api/recordings/${encodeURIComponent(m)}/silences?noise=${PAUSE_DB}&min=${PAUSE_MIN}`)
-          .then((r) => (r.ok ? (r.json() as Promise<{ start: number; end: number }[]>) : []))
+        const list = await fetch(`/api/recordings/${encodeURIComponent(m)}/silences?noise=${PAUSE_DB}&min=${QUIET_MIN}&band=voice`)
+          .then((r) => (r.ok ? (r.json() as Promise<Quiet[]>) : []))
           .catch(() => [])
         found.set(m, Array.isArray(list) ? list : [])
       }),
@@ -1979,39 +1984,28 @@ export function Preview({
     const ids = new Set(withSound.map((c) => c.id))
     let count = 0
     let removed = 0
+    let quietClips = 0
     const next = live.current.doc.clips.map((c) => {
       if (!ids.has(c.id)) return c
       const e = c.edit
-      const add: Section[] = []
-      const trim = { ...e.trim }
-      let edges = 0
-      for (const p of found.get(c.media) ?? []) {
-        // Dead air at the very start or end of the clip goes entirely; between words, a little
-        // stays on each side so speech doesn't start or stop abruptly.
-        const a = p.start <= e.trim.start + 0.05 ? e.trim.start : Math.max(p.start + PAUSE_PAD, e.trim.start)
-        const b = p.end >= e.trim.end - 0.05 ? e.trim.end : Math.min(p.end - PAUSE_PAD, e.trim.end)
-        if (b - a < 0.1) continue
-        // At the ends it's a trim, so the clip just starts later or ends sooner.
-        if (a === e.trim.start && b < e.trim.end) {
-          trim.start = Math.round(b * 1000) / 1000
-          edges++
-          continue
-        }
-        if (b === e.trim.end && a > e.trim.start) {
-          trim.end = Math.round(a * 1000) / 1000
-          edges++
-          continue
-        }
-        for (const q of uncut(e.cuts, a, b)) if (q.b - q.a >= 0.1) add.push({ id: newId(), start: Math.round(q.a * 1000) / 1000, end: Math.round(q.b * 1000) / 1000 })
+      // Only short pauses inside talking (see pauses.ts); a clip with no talking is left alone.
+      const pauses = talkPauses(found.get(c.media) ?? [], e.trim.start, e.trim.end)
+      if (!pauses) {
+        quietClips++
+        return c
       }
-      if (!add.length && !edges) return c
-      const edit = normalizeTrim({ ...e, trim, cuts: [...e.cuts, ...add].sort((x, y) => x.start - y.start) })
-      count += add.length + edges
+      const add: Section[] = []
+      for (const p of pauses) for (const q of uncut(e.cuts, p.start, p.end)) if (q.b - q.a >= 0.1) add.push({ id: newId(), start: r3(q.a), end: r3(q.b) })
+      if (!add.length) return c
+      const edit = normalizeTrim({ ...e, cuts: [...e.cuts, ...add].sort((x, y) => x.start - y.start) })
+      count += add.length
       removed += outputTime(e) - outputTime(edit)
       return { ...c, edit }
     })
+    const one = withSound.length === 1
     if (!count) {
-      showToast(selId ? 'No pauses longer than half a second in this clip' : 'No pauses longer than half a second')
+      if (quietClips === withSound.length) showToast(one ? 'No talking found in this clip' : 'No talking found in these clips')
+      else showToast(one ? 'No short pauses in the talking in this clip' : 'No short pauses in the talking')
       return
     }
     lastChangeAt.current = 0 // its own undo step
@@ -2022,7 +2016,79 @@ export function Preview({
       const { lay } = live.current
       seekProject(lay.slots[Math.max(0, first)]?.start ?? 0)
     }
-    showToast(`Removed ${count} pause${count === 1 ? '' : 's'} · ${removed.toFixed(1)}s`)
+    const skipped = quietClips ? ` · ${quietClips} clip${quietClips === 1 ? '' : 's'} with no talking left alone` : ''
+    showToast(`Removed ${count} pause${count === 1 ? '' : 's'} · ${removed.toFixed(1)}s saved${skipped}`)
+  }
+
+  // ---- Split at scene changes ----------------------------------------------------------
+  // Finds where the picture changes all at once in a clip (a cut, or the join between videos
+  // that were put together into one file) and splits the clip there, like ⌘B at each one, in
+  // one undo step. The message offers More / Fewer, which redo it at another sensitivity
+  // (the scores are kept, so that's instant) as long as nothing else changed in between.
+  const [findingScenes, setFindingScenes] = useState(false)
+  const splitScenes = async (clipId: string, level = SCENE_NORMAL) => {
+    if (findingScenes) return
+    const c0 = live.current.doc.clips.find((c) => c.id === clipId)
+    if (!c0) return
+    pause()
+    setFindingScenes(true)
+    showToast('Finding scene changes…', undefined, true)
+    const list = await fetch(`/api/recordings/${encodeURIComponent(c0.media)}/scenes`)
+      .then((r) => (r.ok ? (r.json() as Promise<SceneScore[]>) : null))
+      .catch(() => null)
+    setFindingScenes(false)
+    if (!Array.isArray(list)) {
+      showToast("Couldn't look for scene changes in this clip")
+      return
+    }
+    const i = live.current.doc.clips.findIndex((c) => c.id === clipId)
+    if (i < 0) return setToast(null)
+    const c = live.current.doc.clips[i]
+    let clips = live.current.doc.clips
+    let k = i
+    let n = 0
+    for (const r of sceneCuts(list, level, c.edit.trim.start, c.edit.trim.end)) {
+      const next = splitClip(clips, k, r, live.current.zoom)
+      if (!next) continue // in a cut, or too near a piece's end
+      clips = next
+      k++
+      n++
+    }
+    const more = level < SCENE_LEVELS.length - 1
+    const fewer = level > 0
+    if (!n) {
+      showToast(level > SCENE_NORMAL ? 'No scene changes found in this clip, even looking closely' : 'No scene changes found in this clip', more ? [{ label: 'Look closer', onPick: () => void splitScenes(clipId, level + 1) }] : undefined)
+      return
+    }
+    lastChangeAt.current = 0 // its own undo step
+    setClips(() => clips, { commit: true })
+    setSelected(null)
+    let after: Doc | null = null
+    afterRender.current = () => {
+      after = live.current.doc
+      const j = live.current.doc.clips.findIndex((x) => x.id === clipId)
+      if (j >= 0) setFocusId(clipId)
+    }
+    // More or Fewer: back to before the split and again at the other level, if it's still the
+    // last thing that happened.
+    const redo = (to: number) => () => {
+      if (after && live.current.doc !== after) {
+        showToast('Something changed since: undo the split first, then try again')
+        return
+      }
+      undo()
+      afterRender.current = () => void splitScenes(clipId, to)
+    }
+    const acts: ToastAction[] = []
+    if (fewer) acts.push({ label: 'Fewer', onPick: redo(level - 1) })
+    if (more) acts.push({ label: 'More', onPick: redo(level + 1) })
+    showToast(`Split into ${n + 1} clips`, acts)
+  }
+  const sceneClipOf = (sel: Sel | null) => {
+    if (sel?.kind !== 'clip' || (sel.ids?.length ?? 0) > 1) return null
+    const id = sel.id.split('#')[0]
+    const c = live.current.doc.clips.find((x) => x.id === id)
+    return c && infoOf(c.media).data.source.kind !== 'image' ? c.id : null
   }
 
   // ---- Clips on the timeline -----------------------------------------------------------
@@ -3283,8 +3349,20 @@ export function Preview({
       </div>
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.pin, menu.sel)} onClose={() => setMenu(null)} label="At the playhead" />}
       {toast && (
-        <div className="toast" role="status">
-          {toast}
+        <div className={`toast ${toast.actions?.length ? 'with-actions' : ''}`} role="status">
+          {toast.msg}
+          {toast.actions?.map((a) => (
+            <button
+              key={a.label}
+              className="toast-act"
+              onClick={() => {
+                setToast(null)
+                a.onPick()
+              }}
+            >
+              {a.label}
+            </button>
+          ))}
         </div>
       )}
 
@@ -3393,7 +3471,9 @@ export function Preview({
             onTileToLayer={tileToLayer}
             onGesture={(on) => (on ? beginGesture() : endGesture())}
             onLayerToClip={layerToClip}
-            onMenu={(x, y, t) => openMenu(x, y, t)}
+            onMenu={(x, y, t, sel) => openMenu(x, y, t, sel)}
+            onSplitScenes={(id) => void splitScenes(id)}
+            findingScenes={findingScenes}
             onHideClick={hideClick}
             onAddFiles={(files, to) => void addFiles(files, to)}
             onAddLayerFiles={(files, at, track) => void addLayerFile(files, at, track)}

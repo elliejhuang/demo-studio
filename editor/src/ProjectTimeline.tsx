@@ -152,7 +152,10 @@ interface Props {
   // The play button and the tools, in a slim row at the top of the timeline box.
   header?: React.ReactNode
   // Right-click on the timeline: the menu of tools, at that moment (project time t).
-  onMenu?: (x: number, y: number, t: number) => void
+  onMenu?: (x: number, y: number, t: number, sel?: Sel) => void
+  // Split at scene changes, for a clip (its settings card has the button too).
+  onSplitScenes?: (clipId: string) => void
+  findingScenes?: boolean
   // Lets the video open a clip's or layer's settings card ('clip:<tile key>' or 'layer:<id>').
   cardApi?: { current: ((card: string) => void) | null }
 }
@@ -1689,7 +1692,14 @@ export function ProjectTimeline(p: Props) {
           if (!p.onMenu || typingIn(e.target) || (e.target as Element).closest('.tl-pop, .cut-card')) return
           e.preventDefault()
           endHover()
-          p.onMenu(e.clientX, e.clientY, Math.min(timeAt(e.clientX), total))
+          // On a clip that isn't selected yet, the menu is for that clip (it gets selected).
+          const key = (e.target as Element).closest<HTMLElement>('.ptl-clip')?.dataset.key
+          let sel: Sel | undefined
+          if (key && !selKeys.includes(key)) {
+            sel = { kind: 'clip', id: key }
+            setSelected(sel)
+          }
+          p.onMenu(e.clientX, e.clientY, Math.min(timeAt(e.clientX), total), sel)
         }}
       >
         {/* Each row's name, in a gutter to the left of the rows (which clip what runs past
@@ -1838,6 +1848,7 @@ export function ProjectTimeline(p: Props) {
               <div
                 key={t.key}
                 className={`ptl-clip ${on ? 'on' : ''} ${moving ? 'moving placeholder' : ''} ${drag ? 'shuffling' : ''} ${lifting ? 'lifting' : ''}`}
+                data-key={t.key}
                 style={box}
                 onPointerDown={pressTile(t, k)}
                 title={`${m.name} · ${(t.end - t.start).toFixed(1)}s. Click to select it, double-click for its settings, drag to move it, drag it up to put it on top of the video, Delete to take it out.`}
@@ -2215,6 +2226,8 @@ export function ProjectTimeline(p: Props) {
             onSound={(videoSound) => p.setClipEdit(selTile.clip.id, (e) => ({ ...e, videoSound }))}
             onCleanVoice={(on) => p.patchClip(selTile.clip.id, { cleanVoice: on || undefined })}
             onColor={(color) => p.patchClip(selTile.clip.id, { color })}
+            onScenes={p.onSplitScenes && !p.meta(selTile.clip).image ? () => p.onSplitScenes!(selTile.clip.id) : undefined}
+            findingScenes={p.findingScenes}
           />
         )}
         {selJoin && w > 0 && (
@@ -2367,6 +2380,8 @@ function ClipPopover(props: {
   onSound: (s: EditState['videoSound']) => void
   onCleanVoice: (on: boolean) => void
   onColor: (c: ClipColor | undefined) => void
+  onScenes?: () => void
+  findingScenes?: boolean
 }) {
   const { tile, meta } = props
   const ref = useReveal()
@@ -2436,6 +2451,15 @@ function ClipPopover(props: {
         {c.box && (
           <button onClick={props.onResetBox} title="Make it fill the frame again">
             Full size
+          </button>
+        )}
+        {props.onScenes && (
+          <button
+            onClick={props.onScenes}
+            disabled={props.findingScenes}
+            title="Finds where the picture changes all at once (a cut, or where videos were joined into one file) and splits the clip there. ⌘Z undoes it."
+          >
+            {props.findingScenes ? 'Finding scene changes…' : 'Split at scene changes'}
           </button>
         )}
         <button onClick={props.onRemove} title="Take this out of the video (Delete). Undo brings it back.">

@@ -324,11 +324,14 @@ function peaksOf(file: string) {
   )
 }
 
-// The pauses in the sound: stretches quieter than `noise` dB for at least `min` seconds.
-function silencesOf(file: string, noise: number, min: number) {
-  return cached(file, `silence ${noise} ${min}`, async () => {
+// The pauses in the sound: stretches quieter than `noise` dB for at least `min` seconds. With
+// `voice`, only the voice band (300 to 3400 Hz) is listened to, so a low hum or the bass of music
+// under the talking doesn't hide the gaps between words, and hiss above it doesn't either.
+function silencesOf(file: string, noise: number, min: number, voice = false) {
+  return cached(file, `silence ${noise} ${min}${voice ? ' voice' : ''}`, async () => {
+    const af = `${voice ? 'highpass=f=300,lowpass=f=3400,' : ''}silencedetect=noise=${noise}dB:d=${min}`
     const out = await new Promise<string>((resolve, reject) => {
-      const p = spawn('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-vn', '-af', `silencedetect=noise=${noise}dB:d=${min}`, '-f', 'null', '-'], { stdio: ['ignore', 'ignore', 'pipe'] })
+      const p = spawn('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-vn', '-af', af, '-f', 'null', '-'], { stdio: ['ignore', 'ignore', 'pipe'] })
       let err = ''
       p.stderr.on('data', (d) => (err += d))
       p.on('error', reject)
@@ -354,6 +357,120 @@ function silencesOf(file: string, noise: number, min: number) {
   })
 }
 
+// The recording's video file, sound or not.
+function videoFileOf(name: string): string | null {
+  if (!name || name.includes('/') || name.includes('\\') || name.startsWith('.')) return null
+  const dir = path.join(RECORDINGS, name)
+  try {
+    const ev = JSON.parse(fs.readFileSync(path.join(dir, 'events.json'), 'utf8')) as { video: { file: string } }
+    const f = path.join(dir, ev.video.file)
+    if (!dir.startsWith(RECORDINGS + path.sep) || !f.startsWith(dir + path.sep) || !fs.existsSync(f)) return null
+    return f
+  } catch {
+    return null
+  }
+}
+
+// Where the picture changes all at once (a cut between shots, or the join between videos that
+// were put together into one file): a score for every frame that scores at least SCENE_FLOOR,
+// so the editor can pick its own threshold (More / Fewer) without reading the file again.
+// The score is ffmpeg's scene score, worked out here on a tiny copy of each frame (96x54,
+// averaged, so movement blurs away and a change of shot doesn't): how much the frame differs
+// from the one before, minus how much frames were already changing, so a steady pan, a scroll or
+// someone moving scores low and a cut scores high. Black bars are left out, so a cut between two
+// phone videos letterboxed in a wide one scores like it would full frame. About 30 s for 20
+// minutes of 1080p.
+const SCENE_FLOOR = 0.1
+const SW = 96
+const SH = 54
+function sceneBox(f: Buffer) {
+  // The rows and columns that aren't black bars (the whole frame if it's all dark).
+  const col = new Float32Array(SW)
+  const row = new Float32Array(SH)
+  for (let y = 0; y < SH; y++)
+    for (let x = 0; x < SW; x++) {
+      const i = (y * SW + x) * 3
+      const v = (2 * f[i] + 5 * f[i + 1] + f[i + 2]) / 8
+      col[x] += v / SH
+      row[y] += v / SW
+    }
+  let x0 = 0
+  let x1 = SW
+  let y0 = 0
+  let y1 = SH
+  while (x0 < x1 && col[x0] < 14) x0++
+  while (x1 > x0 && col[x1 - 1] < 14) x1--
+  while (y0 < y1 && row[y0] < 14) y0++
+  while (y1 > y0 && row[y1 - 1] < 14) y1--
+  if (x1 - x0 < SW * 0.1 || y1 - y0 < SH * 0.1) return { x0: 0, x1: SW, y0: 0, y1: SH }
+  return { x0, x1, y0, y1 }
+}
+function scenesOf(file: string) {
+  return cached(file, `scenes2 ${SCENE_FLOOR}`, () =>
+    new Promise<{ t: number; score: number }[]>((resolve, reject) => {
+      const N = SW * SH * 3
+      const p = spawn(
+        'ffmpeg',
+        ['-hide_banner', '-nostats', '-i', file, '-an', '-sn', '-dn', '-vf', `scale=${SW}:${SH}:flags=area,format=rgb24,showinfo`, '-f', 'rawvideo', '-'],
+        { stdio: ['ignore', 'pipe', 'pipe'] },
+      )
+      // showinfo writes each frame's time to stderr, in the same order as the frames.
+      const times: number[] = []
+      let err = ''
+      p.stderr.on('data', (d: Buffer) => {
+        err += d.toString()
+        const lines = err.split('\n')
+        err = lines.pop() ?? ''
+        for (const l of lines) {
+          const m = l.match(/\] n:\s*\d+ pts:\s*-?\d+ pts_time:(-?[0-9.]+)/)
+          if (m) times.push(Number(m[1]))
+        }
+      })
+      const out: { k: number; score: number }[] = []
+      let prev: Buffer | null = null
+      let prevBox = { x0: 0, x1: SW, y0: 0, y1: SH }
+      let prevMafd = 0
+      let k = 0
+      let carry = Buffer.alloc(0)
+      p.stdout.on('data', (d: Buffer) => {
+        const b = carry.length ? Buffer.concat([carry, d]) : d
+        let o = 0
+        while (b.length - o >= N) {
+          const f = Buffer.from(b.subarray(o, o + N))
+          o += N
+          const box = sceneBox(f)
+          let mafd = 0
+          if (prev) {
+            const x0 = Math.min(box.x0, prevBox.x0)
+            const x1 = Math.max(box.x1, prevBox.x1)
+            const y0 = Math.min(box.y0, prevBox.y0)
+            const y1 = Math.max(box.y1, prevBox.y1)
+            let sad = 0
+            for (let y = y0; y < y1; y++)
+              for (let x = x0; x < x1; x++) {
+                const i = (y * SW + x) * 3
+                sad += Math.abs(f[i] - prev[i]) + Math.abs(f[i + 1] - prev[i + 1]) + Math.abs(f[i + 2] - prev[i + 2])
+              }
+            mafd = (sad * 100) / ((x1 - x0) * (y1 - y0) * 3) / 256
+            const score = Math.min(mafd, Math.abs(mafd - prevMafd)) / 100
+            if (score >= SCENE_FLOOR) out.push({ k, score })
+          }
+          prev = f
+          prevBox = box
+          prevMafd = mafd
+          k++
+        }
+        carry = Buffer.from(b.subarray(o))
+      })
+      p.on('error', reject)
+      p.on('close', (c) => {
+        if (c !== 0) return reject(new Error('Finding the scene changes failed'))
+        resolve(out.filter((x) => times[x.k] !== undefined && times[x.k] >= 0).map((x) => ({ t: Math.round(times[x.k] * 1000) / 1000, score: Math.round(x.score * 1000) / 1000 })))
+      })
+    }),
+  )
+}
+
 function recordingsPlugin(): Plugin {
   return {
     name: 'demo-studio-recordings',
@@ -375,19 +492,28 @@ function recordingsPlugin(): Plugin {
           )
           return
         }
-        // A recording's waveform and pauses (see "Sound analysis" above).
-        const an = url.pathname.match(/^\/api\/recordings\/([^/]+)\/(peaks|silences)$/)
+        // A recording's waveform, pauses and scene changes (see "Sound analysis" above).
+        const an = url.pathname.match(/^\/api\/recordings\/([^/]+)\/(peaks|silences|scenes)$/)
         if (an && req.method === 'GET') {
           const reply = (code: number, body: unknown) => {
             res.statusCode = code
             res.setHeader('Content-Type', 'application/json')
             res.end(JSON.stringify(body))
           }
+          if (an[2] === 'scenes') {
+            const vf = videoFileOf(decodeURIComponent(an[1]))
+            if (!vf) return reply(404, { error: 'No such recording' })
+            scenesOf(vf).then(
+              (v) => reply(200, v),
+              (e: Error) => reply(500, { error: e.message }),
+            )
+            return
+          }
           const file = soundFileOf(decodeURIComponent(an[1]))
           if (!file) return reply(200, an[2] === 'peaks' ? { rate: PEAKS_PER_SECOND, peaks: [] } : [])
           const noise = Math.min(-10, Math.max(-90, Number(url.searchParams.get('noise')) || -35))
           const min = Math.min(10, Math.max(0.1, Number(url.searchParams.get('min')) || 0.5))
-          ;(an[2] === 'peaks' ? peaksOf(file) : silencesOf(file, noise, min)).then(
+          ;(an[2] === 'peaks' ? peaksOf(file) : silencesOf(file, noise, min, url.searchParams.get('band') === 'voice')).then(
             (v) => reply(200, v),
             (e: Error) => reply(500, { error: e.message }),
           )
