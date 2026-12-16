@@ -6,6 +6,7 @@ import path from 'node:path'
 import react from '@vitejs/plugin-react'
 import { chromium } from 'playwright-core'
 import { defineConfig, type Plugin } from 'vite'
+import { captionsPlugin, writeCaptionsSrt } from './server/captions.ts'
 
 const HERE = import.meta.dirname
 const RECORDINGS = path.resolve(HERE, '../recordings')
@@ -1103,6 +1104,8 @@ interface ExportJob {
   cancelled: boolean
   phase?: 'audio'
   credits?: string[]
+  srt?: boolean // also write the captions as <name>.srt (server/captions.ts)
+  srtFile?: string
 }
 let job: ExportJob | null = null
 
@@ -1328,6 +1331,7 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
       }
     } else fs.renameSync(tmp, out)
     j.file = path.basename(out)
+    if (j.srt) j.srtFile = writeCaptionsSrt(path.join(PROJECTS, `${j.name}.json`), out, info.times.length / fps) ?? undefined
     j.state = 'done'
   } catch (e) {
     ffmpeg?.kill('SIGKILL')
@@ -1367,7 +1371,7 @@ function exportPlugin(): Plugin {
             if (!name || badName(name) || (!fs.existsSync(path.join(PROJECTS, `${name}.json`)) && !hasRecording(name))) {
               return json(404, { error: 'Project not found.' })
             }
-            job = { name, state: 'running', done: 0, total: 0, cancelled: false }
+            job = { name, state: 'running', done: 0, total: 0, cancelled: false, srt: url.searchParams.get('srt') === '1' }
             void runExport(job, `http://${req.headers.host}`, width, fps)
             return json(202, { ok: true })
           }
@@ -1402,5 +1406,5 @@ function exportPlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), recordingsPlugin(), audioPlugin(), exportPlugin()],
+  plugins: [react(), recordingsPlugin(), audioPlugin(), exportPlugin(), captionsPlugin({ recordings: RECORDINGS })],
 })
