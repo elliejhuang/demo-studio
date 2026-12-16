@@ -6019,26 +6019,45 @@ aside > * {
 /* Blur and spotlight boxes sit in the clip's picture, so zooms move them with it. */
 .mask {
   position: absolute;
-  border-radius: 0.5cqw;
+  pointer-events: none;
+}
+.mask-hit {
+  position: absolute;
+  pointer-events: auto;
   cursor: move;
 }
 .mask.blur {
   overflow: hidden;
-  backdrop-filter: blur(1.1cqw);
-  -webkit-backdrop-filter: blur(1.1cqw);
+  border-radius: 0.5cqw;
+  backdrop-filter: blur(1.3cqw);
+  -webkit-backdrop-filter: blur(1.3cqw);
   background: rgba(150, 150, 160, 0.14);
 }
-.mask.spotlight {
-  border-radius: 0.9cqw;
-  box-shadow: 0 0 0 300cqw rgba(0, 0, 0, 0.55);
+/* A spotlight fills the picture; its dimming (an SVG with the box cut out) reaches past it. */
+.spot-dim {
+  position: absolute;
+  left: -200%;
+  top: -200%;
+  width: 500%;
+  height: 500%;
+  fill: rgba(0, 0, 0, 0.55);
+  pointer-events: none;
 }
-.tl-block.text.mask {
-  background: repeating-linear-gradient(135deg, rgba(91, 91, 240, 0.16) 0 6px, rgba(91, 91, 240, 0.26) 6px 12px);
-  color: #3a3aa8;
+.ptl .tl-block.text.tl-mask {
+  background: repeating-linear-gradient(135deg, rgba(130, 130, 245, 0.3) 0 6px, rgba(130, 130, 245, 0.42) 6px 12px);
+  color: #e4e4ff;
 }
-.tl-block.text.mask.spotlight {
-  background: rgba(240, 180, 60, 0.28);
-  color: #7a5200;
+.ptl .tl-block.text.tl-mask.spotlight {
+  background: rgba(240, 180, 60, 0.36);
+  color: #ffe6b8;
+}
+.timeline.ptl.light .tl-block.text.tl-mask {
+  background: repeating-linear-gradient(135deg, #dcdcfb 0 6px, #cfcff8 6px 12px);
+  color: #34349a;
+}
+.timeline.ptl.light .tl-block.text.tl-mask.spotlight {
+  background: #f6e2b8;
+  color: #6e4a00;
 }
 .frame-row {
   display: flex;

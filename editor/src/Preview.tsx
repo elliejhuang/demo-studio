@@ -79,13 +79,13 @@ import {
   type StudioEvent,
 } from './types'
 import { Versions } from './Versions'
-import { deviceGeometry, devicePlacement, normalizeDevice, type DeviceFrame, type DeviceKind } from './device'
+import { deviceGeometry, devicePlacement, normalizeDevice, screenCorners, type DeviceFrame, type DeviceKind } from './device'
 import { DeviceBezel, DeviceShadow } from './DeviceFrame'
 import { areaToMask, maskAt, maskToArea, MASK_SECONDS, MASK_TITLES, normalizeMask, type MaskBox, type MaskKind } from './masks'
 import { MaskLayer, paintMasks } from './MaskLayer'
 import { quietParts, savedBy, QUIET, type Motion } from './quiet'
 import { defaultFrom, newClipFrame, newProjectLook, saveDefaultLook, savedDefault } from './defaultLook'
-import { gifEstimate, gifWidth, sizeLabel } from './gif'
+import { GIF_SIZES, gifEstimate, sizeLabel } from './gif'
 import { shortcutLetter, typingIn } from './keys'
 import { AlertGlyph, CheckGlyph, ColorSwatch, ContextMenu, CopyGlyph, CrossGlyph, ExportGlyph, FolderGlyph, Slider, Toggle, UndoGlyph, type MenuItem } from './ui'
 import {
@@ -701,6 +701,9 @@ export function Preview({
     const h = Math.round((1600 * v.height) / v.width)
     if (canvas.height !== h) canvas.height = h
     if (fill) fill.style.display = !r.full && c.fit === 'blur' && !c.device ? 'block' : 'none'
+    // In a device, the picture takes the screen's rounded corners.
+    box.style.borderRadius = c.device ? screenCorners(c.device.kind, v.width / v.height) : ''
+    box.style.overflow = c.device ? 'hidden' : ''
   }
 
   const applySound = (el: HTMLVideoElement, c: ClipState) => {
@@ -981,6 +984,8 @@ export function Preview({
     content.style.top = `${rect.y * 100}%`
     content.style.width = `${rect.w * 100}%`
     content.style.height = `${rect.h * 100}%`
+    content.style.borderRadius = gc.device ? screenCorners(gc.device.kind, aspectOf(gc)) : ''
+    content.style.overflow = gc.device ? 'hidden' : ''
     const zooms = rect.full ? gc.edit.zooms : gc.edit.zooms.map((z) => zoomOnFrame(z, rect))
     box.style.transform = cameraTransform(cameraAt(zooms, r, zoom, zoomLimit(doc.clips, g.clip), camCursor(gc)))
     const pf = pictureFilter(gc.color, look.grade)
@@ -2926,6 +2931,12 @@ export function Preview({
   const [exp, setExp] = useState<ExportState>({ state: 'idle' })
   const [exportWidth, setExportWidth] = useState(1920)
   const [exportGif, setExportGif] = useState(false)
+  // A GIF's size is its width (Small, Medium, Large); an MP4's its longest side.
+  const pickFormat = (gif: boolean) => {
+    setExportGif(gif)
+    const sizes = gif ? GIF_SIZES : EXPORT_SIZES
+    if (!sizes.some((x) => x.width === exportWidth)) setExportWidth(gif ? 800 : 1920)
+  }
   const copyExport = async (file: string) => {
     const r = await fetch(`/api/export/copy?file=${encodeURIComponent(file)}`, { method: 'POST' }).catch(() => null)
     showToast(r?.ok ? 'Copied. Paste it into Slack, Figma or Finder.' : "Couldn't copy it to the clipboard")
@@ -2979,7 +2990,7 @@ export function Preview({
       return
     }
     // The size menu is the longest side, so portrait shapes come out e.g. 1080×1920.
-    const outWidth = layoutFrame.aspect >= 1 ? exportWidth : Math.round((exportWidth * layoutFrame.aspect) / 2) * 2
+    const outWidth = layoutFrame.aspect >= 1 || exportGif ? exportWidth : Math.round((exportWidth * layoutFrame.aspect) / 2) * 2
     try {
       const fps = exportFps === 'match' ? sourceFps : exportFps
       const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${outWidth}&fps=${fps}${exportGif ? '&format=gif' : motionBlur ? '&blur=1' : ''}`, { method: 'POST' })
@@ -3387,7 +3398,7 @@ export function Preview({
               />
             ))}
             {active.cover.enabled && <BrowserHeader cover={active.cover} />}
-            <MaskLayer masks={doc.edit.boxes ?? []} selectedId={selected?.kind === 'mask' ? selected.id : null} register={maskRef} onPress={exportMode || commenting ? undefined : pressMask} />
+            <MaskLayer masks={doc.edit.boxes ?? []} aspect={aspectOf(active)} selectedId={selected?.kind === 'mask' ? selected.id : null} register={maskRef} onPress={exportMode || commenting ? undefined : pressMask} />
             <canvas ref={canvasRef} width={1600} height={900} />
           </div>
           {active.device && <DeviceBezel device={active.device} areaAspect={screenAspect} aspect={aspectOf(active)} />}
@@ -3811,14 +3822,14 @@ export function Preview({
                   <div className="export-field">
                     <span className="export-label" id="export-format">
                       Format
-                      {exportGif && <span className="muted"> · about {sizeLabel(gifEstimate(layoutFrame.aspect >= 1 ? exportWidth : exportWidth * layoutFrame.aspect, layoutFrame.aspect, lay.total))}, 15 fps</span>}
+                      {exportGif && <span className="muted"> · about {sizeLabel(gifEstimate(exportWidth, layoutFrame.aspect, lay.total))}</span>}
                     </span>
                     <div className="chips" role="group" aria-labelledby="export-format">
-                      <button className={!exportGif ? 'on' : ''} aria-pressed={!exportGif} onClick={() => setExportGif(false)}>
+                      <button className={!exportGif ? 'on' : ''} aria-pressed={!exportGif} onClick={() => pickFormat(false)}>
                         MP4
                         <span className="chip-sub">video</span>
                       </button>
-                      <button className={exportGif ? 'on' : ''} aria-pressed={exportGif} onClick={() => setExportGif(true)} title="Loops, no sound. At most 1080 wide.">
+                      <button className={exportGif ? 'on' : ''} aria-pressed={exportGif} onClick={() => pickFormat(true)} title="Loops, no sound">
                         GIF
                         <span className="chip-sub">loops</span>
                       </button>
@@ -3826,13 +3837,13 @@ export function Preview({
                   </div>
                   <div className="export-field">
                     <span className="export-label" id="export-size">
-                      Size <span className="muted">(longest side)</span>
+                      Size <span className="muted">({exportGif ? 'width' : 'longest side'})</span>
                     </span>
                     <div className="chips" role="group" aria-labelledby="export-size">
-                      {EXPORT_SIZES.map((x) => (
+                      {(exportGif ? GIF_SIZES : EXPORT_SIZES).map((x) => (
                         <button key={x.width} className={exportWidth === x.width ? 'on' : ''} aria-pressed={exportWidth === x.width} onClick={() => setExportWidth(x.width)}>
                           {x.title}
-                          <span className="chip-sub">{exportGif ? gifWidth(x.width) : x.width}</span>
+                          <span className="chip-sub">{x.width}</span>
                         </button>
                       ))}
                     </div>

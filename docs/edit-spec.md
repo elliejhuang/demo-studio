@@ -11,9 +11,9 @@ A project is an ordered list of **clips** played one after another. A clip is on
 
 | Belongs to a clip (recording time) | Belongs to the project (project time) |
 | --- | --- |
-| trim, splits, cuts, speed sections, zooms and their pans (auto zoom from its clicks), click sounds, cursor and ripples, the video's own sound, the browser header (`cover`), how it fits the frame (`fit`) | text overlays, sound effects, music, comments, markers, `zoom` defaults, `look` (background, frame, shape), the export |
+| trim, splits, cuts, speed sections, zooms and their pans (auto zoom from its clicks), click sounds, cursor and ripples, the video's own sound, the browser header (`cover`), the device frame (`device`), how it fits the frame (`fit`) | text overlays, blur and spotlight boxes, sound effects, music, comments, markers, `zoom` defaults, `look` (background, frame, shape), the export |
 
-When clips change (trimmed, cut, sped up, reordered, removed), the editor moves text, sound effects, comments and markers so each stays on the footage it was on. Text that runs across a join keeps following only while those clips still play next to each other in the same order; otherwise it keeps its length. Something on a clip that's removed moves to where that clip was. The logic is `followFootage` in `editor/src/sequence.js`, shared by the editor and `scripts/review.mjs`.
+When clips change (trimmed, cut, sped up, reordered, removed), the editor moves text, blur and spotlight boxes, sound effects, comments and markers so each stays on the footage it was on. Text that runs across a join keeps following only while those clips still play next to each other in the same order; otherwise it keeps its length. Something on a clip that's removed moves to where that clip was. The logic is `followFootage` in `editor/src/sequence.js`, shared by the editor and `scripts/review.mjs`.
 
 ## Shape (version 3)
 
@@ -33,13 +33,14 @@ When clips change (trimmed, cut, sped up, reordered, removed), the editor moves 
       "fit": "blur",          // a clip of another shape than the frame: blur | bars | crop
       "useTest": false,       // use made-up test clicks when the take has none
       "cover": { … },         // fake browser header on this clip, see Browser header
+      "device": { "kind": "iphone", "color": "dark" },  // drawn inside an iPhone or iPad (optional), see Device frames
       "box": { "x", "y", "w", "h" },  // where this clip sits on the frame while it plays (optional)
       "cleanVoice": true,     // noise reduction on its sound in the export (optional), see Audio
       "color": { "brightness", "contrast", "saturation", "warmth" },  // -100 to 100 each (optional), see Colour
       "transition": { "kind": "dissolve", "duration": 0.5 }  // the join before this clip (optional), see Transitions
     }
   ],
-  "edit": { "overlays", "sounds", "music" },  // project time, see Audio and Overlays
+  "edit": { "overlays", "sounds", "music", "boxes" },  // project time, see Audio, Overlays, and Blur and spotlight boxes
   "zoom":  { … },             // auto-zoom defaults, see Zooms and pans
   "look":  { … },             // background, padding, corners, shadow, aspect ratio; "grade": a colour look (optional), see Colour; "cursor" (optional), see Cursor
   "fades": { "in": 1, "out": 1 },  // fade from and to black at the ends, seconds (optional), see Transitions
@@ -70,6 +71,8 @@ A clip saved without `edit` (just added to a project) opens untrimmed, with zoom
 **Clicks.** `hiddenClicks` (optional) lists the recording times of clicks taken out of a clip, as the take's `events.json` gives them (matched to the millisecond). A hidden click has no ripple, no click sound and no auto zoom ("Put a zoom on every click" skips it too); its cursor movement stays. Left out, every click shows.
 
 **Pauses.** **Remove pauses** (Edit toolbar) finds the short pauses inside talking in the selected clip's sound, or every clip's when none is selected (`editor/src/pauses.ts`). The server lists the quiet stretches in the voice band, 300 to 3400 Hz, quieter than -35 dB for at least 0.25 s (ffmpeg `highpass`, `lowpass` and `silencedetect`, `GET /api/recordings/<name>/silences?band=voice`). A pause is one of those lasting 0.5 to 1 s, with at least 0.6 s of sound in the 2 s on each side, inside the clip's trim. Longer quiet stretches, the quiet at a clip's start or end, and clips with hardly any sound (under 1 s, or under 15% of the clip) are never touched. Each pause becomes an ordinary cut, keeping 0.1 s of quiet on each side so words don't start or stop abruptly. Nothing new is saved: the result is just `cuts`, each one visible on the timeline as a wider gap, whose hover card can undo it, or narrowed like any cut. The whole action is one undo step.
+
+**Quiet parts.** **Speed up quiet parts** (Edit toolbar, and the right-click menu) plays the selected clips' quiet stretches, or every clip's when none is selected, at 4×, in one undo step, and says "Sped up N parts (saved X s)". A stretch is quiet when for over 2 s nothing happens: no click or scroll within 0.4 s (0.3 s for a scroll), the cursor moving less than 1.2% of the picture's width in any half second, the picture changing little (`GET /api/recordings/<name>/motion`: the mean change between 64x36 grey copies of the frames 10 times a second, 0 to 255, at most 1.2; typing is about 0.1), no scene change of 0.2 or more within 0.5 s (the scenes route), and no talking within 0.3 s (anything that isn't a quiet stretch on the voice-band silences route; a clip with sound that can't be read counts as all talking). Stretches already cut or sped up are left alone. 0.15 s at each end of a stretch stays at normal speed. The logic is `quietParts` in `editor/src/quiet.ts`. Nothing new is saved: the result is ordinary speed sections (`rate: 4`).
 
 **Scene changes.** **Split at scene changes** (a clip's right-click menu or settings card) splits a clip wherever the picture changes all at once, exactly like ⌘B at each place, in one undo step. The server scores every frame (`GET /api/recordings/<name>/scenes`, `[{ t, score }]` for scores of 0.1 or more, cached like the waveform): ffmpeg's scene score, worked out on a 96x54 copy of each frame with black bars left out. The editor splits at scores of 0.2 or more (Fewer: 0.3, More: 0.14), taking the biggest of changes less than 0.5 s apart and none within 0.3 s of the clip's trimmed ends (`editor/src/scenes.ts`). Nothing new is saved: the result is just more clips.
 
@@ -272,6 +275,48 @@ Only `id`, `start`, `end`, `text`, `x` and `y` are required; anything else left 
 
 Without `avatar` (every file saved before it existed), or with fields left out, the header shows the light blue dot (`dot`, `#8ab4f8`), the avatar older files always had. (The small coloured favicon dot next to the tab title is gone from every header.) An `image` avatar with no image falls back to the dot.
 
+## Device frames
+
+`clips[].device` (optional): `{ kind: "iphone" | "ipad", color: "dark" | "light" }`. The clip is drawn as the screen of a clean iPhone (15 Pro proportions: 393 pt screen with 55 pt corners, a 17 pt bezel, the Dynamic Island, side buttons) or iPad (11" Pro proportions: 834 pt, 18 pt corners, a 34 pt bezel, the camera) instead of filling the recording area. `dark` is a graphite edge with a black bezel, `light` a silver edge with a white bezel. Left out: no device.
+
+- The screen always takes the recording's own shape, so a phone recording fills it with no gaps, and the cursor, clicks and zooms stay on the same spots. A wide recording turns the device on its side (island to the left).
+- The device (buttons included) is fitted inside the recording area with 6% of its height left around it, centred (`devicePlacement` in `editor/src/device.ts`). While a device clip plays, the recording area is see-through (no black card, no card shadow): the device has its own soft shadow on the background.
+- The device is in the zooming layer, so a zoom moves it with the picture. The picture is cut to the screen's rounded corners. The clip's `fit` doesn't apply.
+- The Style tab's **Frame** section picks None, Browser (the `cover` header), iPhone or iPad per clip, and Dark or Light for a device. Choosing a device turns the browser header off.
+
+## Blur and spotlight boxes
+
+`edit.boxes[]` (optional; left out: none), in project time like text:
+
+```jsonc
+{
+  "id": "k3f9x2ab",
+  "kind": "blur",          // blur: blurs what's under it (an email, client data) | spotlight: dims everything outside it
+  "start": 4.2, "end": 7.2, // project time
+  "x": 0.61, "y": 0.23,     // the box, as fractions of the clip's picture (0 to 1 across and down)
+  "w": 0.24, "h": 0.09
+}
+```
+
+- **Pinned to the recording, not the frame.** The box is drawn inside the playing clip's picture, in the layer the zoom camera moves, so a zoom enlarges and moves it exactly as it does the pixels under it: a blurred email stays covered however far in the camera goes, and while it pans. Whichever clip is playing, the box is on that clip's picture. `maskToArea` in `editor/src/masks.ts` gives where it lands on the recording area through the clip's place, the camera and a moved main sequence (for the handles over the video), and `areaToMask` turns a dragged box back.
+- **Blur** is the picture under the box blurred by 1.3% of the area's width (`backdrop-filter`), fully on for its whole stretch (never half on). **Spotlight** dims the picture outside the box to 45% (black at 0.55) with round corners, fading in and out over 0.3 s.
+- Added from the right-click menu on the video (**Blur area**, **Spotlight**) at the playhead, around the spot clicked, for 3 s. They show in the Text lane (striped), where they move and stretch like text; on the video they move and resize like layers. Delete removes the selected one.
+- They follow their footage when clips change, like text (`followFootage`). The preview and the export draw them the same way.
+
+## Default look
+
+**Save as default** (top of the Style tab) writes `projects/.default-look.json`:
+
+```jsonc
+{
+  "look": { … },                        // the whole look: background, shape, padding, corners, shadow, colour look, cursor
+  "cover": { "theme", "height", "avatar" }, // the browser header's style (whether it's on is still worked out per recording)
+  "device": { "kind", "color" } | null  // the device frame of the clip it was saved from
+}
+```
+
+A project with no saved `look` (a fresh recording, an import, a project made from several files) opens with it: the look over the built-in one, fields it leaves out getting a new project's values (`newProjectLook` in `editor/src/defaultLook.ts`); each of its clips without a saved `cover` gets the header style, and the device when it suits the recording: never on a browser recording, and an iPhone only on a tall one (`newClipFrame`). Projects already saved never change. **Reset default** deletes the file. Routes: `GET`, `PUT` and `DELETE /api/default-look`. The sidebar and `review.mjs list` skip files starting with a dot.
+
 ## Imported videos
 
 `POST /api/recordings/import?name=<file name>` takes a video file as the raw request body (mp4, mov, m4v, webm, mkv or avi) and makes it a recording: `recordings/<name>/recording.mp4` plus an `events.json` with `source.kind` `import`, an empty `events` list and `video.hasAudio` saying whether it has sound. H.264 4:2:0 mp4/mov files are copied as they are; anything else, and rotated phone video, is converted to H.264. Sound becomes AAC. It replies `{ name }`, choosing a free name from the file name.
@@ -307,7 +352,10 @@ With no cursor or clicks, an imported video gets no auto zooms, cursor, click ri
 | `GET /api/recordings/<name>/scenes` | where its picture changes at once, `[{ t, score }]` in recording time, every frame scoring 0.1 or more, cached the same way. Split at scene changes uses it |
 | `GET /api/recordings/<name>/colorstats?from=&to=` | five frames between `from` and `to` (recording time) measured for Auto colour: `[{ yavg, ylow, yhigh, satavg, uavg, vavg }]`, ffmpeg `signalstats` on 8-bit video (luma 16 to 235, chroma 128 neutral) |
 | `POST /api/recordings/<name>/freeze?t=` | the frame at recording time `t` as a new still recording (see Freeze frames); replies `{ name }` |
-| `POST /api/export?name=<project>&width=&fps=&blur=1` | render the project to `outputs/` (one at a time); `fps` is 24, 25, 30, 50 or 60 (default 30; the editor's Match uses the clips' highest, at most 60). `GET /api/export` for progress, `DELETE` to cancel |
+| `POST /api/export?name=<project>&width=&fps=&blur=1&format=gif` | render the project to `outputs/` (one at a time); `fps` is 24, 25, 30, 50 or 60 (default 30; the editor's Match uses the clips' highest, at most 60). The editor's sizes are 720p (1280), Standard (1920), Large (2560) and 4K (3840), the longest side. `format=gif` makes a looping GIF with no sound instead: rendered at 15 fps and `width` (at most 1080; the editor offers 640, 800 and 1080), then ffmpeg's `palettegen` and `paletteuse` (Bayer dithering) in two passes (`gifArgs` in `editor/src/gif.ts`). `GET /api/export` for progress (`phase: "gif"` while the GIF is made), `DELETE` to cancel |
+| `POST /api/export/copy?file=` | puts a file from `outputs/` on the clipboard (`osascript`: `set the clipboard to (POSIX file …)`), to paste into Slack, Figma or Finder |
+| `GET /api/recordings/<name>/motion` | how much the picture changes: `{ step: 0.1, diffs: [0..255, …] }`, the mean change between 64x36 grey copies of the frames 10 times a second (kept in memory). Speed up quiet parts uses it |
+| `GET`, `PUT`, `DELETE /api/default-look` | the look new projects start with, see Default look |
 | `POST /api/export/frame?name=<project>&width=&t=` | one frame of the finished video at project time `t`, drawn by the export's renderer, as `outputs/<project> frame <m-ss.s>.png`; replies `{ file }` |
 
 ## Saves from more than one place
@@ -321,9 +369,9 @@ The editor and the review agent can both change a spec. Every editor save says w
 | Command | What it does |
 | --- | --- |
 | `list` | every saved edit with its status, clip count and open comments |
-| `show <name>` | read only: the video's length; each clip with its recording (length, size, imported, image, sound), clicks (`hidden: true` on the ones taken out), its `box` if it has one, and where it plays in project time; the sounds and text styles it can use; the text overlays; the layers (track, time, offset, rate, layout, box, mainBox, sound, and their recording's length, size, shape and sound); the layer layouts; every recording a layer can show; the open comments, each with the clip it's on, the recording time there and its spot on that clip; the spec (version 3, every clip's edit filled in) |
+| `show <name>` | read only: the video's length; each clip with its recording (length, size, imported, image, sound), clicks (`hidden: true` on the ones taken out), its `box` if it has one, and where it plays in project time; the sounds and text styles it can use; the text overlays; the blur and spotlight boxes; each clip's `device` if it has one; the layers (track, time, offset, rate, layout, box, mainBox, sound, and their recording's length, size, shape and sound); the layer layouts; every recording a layer can show; the open comments, each with the clip it's on, the recording time there and its spot on that clip; the spec (version 3, every clip's edit filled in) |
 | `draft <name>` | writes an editable copy to `projects/.review/<name>.json` (a large background image is replaced by `__image_kept__`) |
-| `apply <name>` | checks the draft (version 3; clips only from recordings already in the project, unique ids, each clip's edit inside its own recording, `hiddenClicks` inside it too, a clip `box` inside the output frame, see Layers → Space (a box the draft didn't change passes); zoom pans with their own ids, `t` inside the zoom's hold and x, y 0 to 1; text and sounds inside the video's length; overlays with words, x and y inside the frame, a known preset and, if given, a known `template`, a `color` like `#ffffff` and `shadow` false; a clip's `cleanVoice` true or false, `color` with only the four keys each -100 to 100, `transition` kind dissolve or dip with duration 0.1 to 3 and none on the first clip; `fades` in and out 0 to 5; `loudness` true or false; `look.grade` a known look; `look.cursor` with only `smoothing` (off, smooth or smoother), `size` 0.5 to 3, `hideIdle` and `press` true or false; `zoom.easing` spring, smooth, snappy or linear, `zoom.follow` and each zoom's `follow` true or false, `zoom.level` 1 to 5 and its times 0 to 30 s; layers with their own ids, a recording that exists, a time inside the video, an offset inside their recording, rate 0.1 to 16, a `box` or a known `layout`, boxes inside the output frame, `track` a whole number 0 to 50, fit, corners, shadow, opacity and sound in range; `markers` unchanged; no comments added, removed or reworded; same `revision` as on disk). A layer with a `layout` and no `box` gets that layout's `box`, `mainBox`, fit, corners and shadow. Text, sounds, layers and comments the draft didn't change, and markers, follow their footage if clips changed. Then it snapshots the file as it was as a version, writes the new one as version 3 with `revision + 1` and status `in_review` (`--keep-status` keeps it) |
+| `apply <name>` | checks the draft (version 3; clips only from recordings already in the project, unique ids, each clip's edit inside its own recording, `hiddenClicks` inside it too, a clip `box` inside the output frame, see Layers → Space (a box the draft didn't change passes); zoom pans with their own ids, `t` inside the zoom's hold and x, y 0 to 1; text and sounds inside the video's length; overlays with words, x and y inside the frame, a known preset and, if given, a known `template`, a `color` like `#ffffff` and `shadow` false; a clip's `cleanVoice` true or false, `color` with only the four keys each -100 to 100, `transition` kind dissolve or dip with duration 0.1 to 3 and none on the first clip; `fades` in and out 0 to 5; `loudness` true or false; `look.grade` a known look; `look.cursor` with only `smoothing` (off, smooth or smoother), `size` 0.5 to 3, `hideIdle` and `press` true or false; `zoom.easing` spring, smooth, snappy or linear, `zoom.follow` and each zoom's `follow` true or false, `zoom.level` 1 to 5 and its times 0 to 30 s; a clip's `device` with kind iphone or ipad and color light or dark; `edit.boxes` with their own ids, kind blur or spotlight, start < end inside the video and x, y, w, h as fractions of the picture; layers with their own ids, a recording that exists, a time inside the video, an offset inside their recording, rate 0.1 to 16, a `box` or a known `layout`, boxes inside the output frame, `track` a whole number 0 to 50, fit, corners, shadow, opacity and sound in range; `markers` unchanged; no comments added, removed or reworded; same `revision` as on disk). A layer with a `layout` and no `box` gets that layout's `box`, `mainBox`, fit, corners and shadow. Text, sounds, layers and comments the draft didn't change, and markers, follow their footage if clips changed. Then it snapshots the file as it was as a version, writes the new one as version 3 with `revision + 1` and status `in_review` (`--keep-status` keeps it) |
 | `status <name> <status>` | sets the status (an older file keeps its version) |
 | `search-audio <music\|sound> <words>` | finds free CC0 and CC BY audio on Openverse |
 | `add-audio <music\|sound> <words> <n>` | adds result `n` of that search to the sound library and prints its `library/<file>` id |

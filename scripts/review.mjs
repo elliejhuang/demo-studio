@@ -207,6 +207,9 @@ function problems(spec, current, media) {
     if (c.fit !== undefined && !CLIP_FITS.includes(c.fit)) out.push(`${at}.fit must be one of ${CLIP_FITS.join(', ')}`)
     if (c.useTest !== undefined && typeof c.useTest !== 'boolean') out.push(`${at}.useTest must be true or false`)
     if (c.cover !== undefined && (typeof c.cover !== 'object' || c.cover === null)) out.push(`${at}.cover must be an object`)
+    // A device frame around the clip (editor/src/device.ts).
+    if (c.device !== undefined && (!c.device || !['iphone', 'ipad'].includes(c.device.kind) || !['light', 'dark'].includes(c.device.color)))
+      out.push(`${at}.device must be {kind: iphone or ipad, color: light or dark}, or left out`)
     // The clip's own box on the frame while it plays (left out = the whole recording area).
     // (A box left as it was passes, so a change of the frame's shape can't block other edits.)
     const keptBox = JSON.stringify(current.clips.find((x) => x.id === c.id)?.box) === JSON.stringify(c.box)
@@ -354,6 +357,22 @@ function problems(spec, current, media) {
       if (o.shadow !== undefined && o.shadow !== false) out.push(`${at}.shadow must be false (no shadow), or left out (a shadow)`)
     })
   }
+  // Blur and spotlight boxes (editor/src/masks.ts): project time, and a box on the clip's picture.
+  if (e.boxes !== undefined) {
+    if (!Array.isArray(e.boxes)) out.push('edit.boxes must be a list')
+    else {
+      const seen = new Set()
+      e.boxes.forEach((m, i) => {
+        const at = `edit.boxes[${i}]`
+        if (!m || typeof m !== 'object') return out.push(`${at} must be an object`)
+        if (typeof m.id !== 'string' || !m.id || seen.has(m.id)) out.push(`${at} needs its own id`)
+        seen.add(m.id)
+        if (!['blur', 'spotlight'].includes(m.kind)) out.push(`${at}.kind must be blur or spotlight`)
+        if (!inRange(m.start, 0, total) || !inRange(m.end, 0, total) || !(m.end > m.start)) out.push(`${at} needs start < end inside the video (0 to ${total.toFixed(2)})`)
+        if (!inRange(m.x, -1, 2) || !inRange(m.y, -1, 2) || !inRange(m.w, 0.01, 3) || !inRange(m.h, 0.01, 3)) out.push(`${at} needs x, y, w, h as fractions of the clip's picture (0 to 1 is the picture)`)
+      })
+    }
+  }
   // Markers are the editor's own bookmarks (dropped with M): they follow their footage by
   // themselves, but the agent doesn't add, remove or move them.
   if (spec.markers !== undefined && !Array.isArray(spec.markers)) out.push('markers must be a list')
@@ -429,7 +448,7 @@ function onClip(spec, media, lay, c) {
 const [cmd, name, arg] = process.argv.slice(2)
 
 if (cmd === 'list') {
-  const files = fs.existsSync(PROJECTS) ? fs.readdirSync(PROJECTS).filter((f) => f.endsWith('.json')) : []
+  const files = fs.existsSync(PROJECTS) ? fs.readdirSync(PROJECTS).filter((f) => f.endsWith('.json') && !f.startsWith('.')) : []
   if (!files.length) console.log('No saved edits yet.')
   for (const f of files.sort()) {
     const spec = readJson(path.join(PROJECTS, f))
@@ -460,6 +479,7 @@ if (cmd === 'list') {
             media: c.media,
             plays: { from: round(lay.slots[i].start), to: round(lay.slots[i].end) },
             ...(c.box ? { box: c.box } : {}),
+            ...(c.device ? { device: c.device } : {}),
             sound: c.edit.videoSound ?? { on: true, volume: 1 },
             ...(c.cleanVoice ? { cleanVoice: true } : {}),
             ...(c.color ? { color: c.color } : {}),
@@ -495,6 +515,9 @@ if (cmd === 'list') {
           ...(o.start >= lay.total ? { note: 'never shows: it starts after the video ends' } : {}),
         })),
         textStyles: TEXT,
+        // Blur hides what's under the box; spotlight dims everything outside it. x, y, w, h are
+        // fractions of the clip's picture, so zooms move the box with the picture.
+        boxes: (spec.edit.boxes ?? []).map((m) => ({ id: m.id, kind: m.kind, start: m.start, end: m.end, x: m.x, y: m.y, w: m.w, h: m.h })),
         finish: {
           fades: spec.fades ?? {},
           loudness: spec.loudness !== false ? 'evened out to -14 LUFS on export' : 'as mixed',
@@ -613,7 +636,7 @@ if (cmd === 'list') {
   // When clips are trimmed, cut, sped up, reordered or removed, the text, sounds and comments
   // the draft didn't touch stay on the footage they were on. Ones it changed are taken as written.
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
-  const before = { overlay: current.edit.overlays, sound: current.edit.sounds, layer: current.layers ?? [] }
+  const before = { overlay: current.edit.overlays, sound: current.edit.sounds, layer: current.layers ?? [], box: current.edit.boxes ?? [] }
   const moved = followFootage(current, next, { keep: (kind, item) => !same(item, before[kind].find((x) => x.id === item.id)) })
   next.edit = moved.edit
   next.comments = moved.comments

@@ -2215,7 +2215,7 @@ export function ProjectTimeline(p: Props) {
             const on = selected?.kind === 'mask' && selected.id === m.id
             if (m.start >= len) return null
             return (
-              <div key={m.id} className={`tl-block text mask ${m.kind} ${on ? 'on' : ''}`} style={{ left: lp(m.start), width: lw(m.start, m.end) }} onPointerDown={dragMask(m, 'move')} title="Drag to move it. Move and resize the box on the video.">
+              <div key={m.id} className={`tl-block text tl-mask ${m.kind} ${on ? 'on' : ''}`} style={{ left: lp(m.start), width: lw(m.start, m.end) }} onPointerDown={dragMask(m, 'move')} title="Drag to move it. Move and resize the box on the video.">
                 <span className={`edge l ${on ? 'bar' : ''}`} onPointerDown={dragMask(m, 'l')} />
                 <span className="tl-text">{MASK_TITLES[m.kind]}</span>
                 <span className={`edge r ${on ? 'bar' : ''}`} onPointerDown={dragMask(m, 'r')} />

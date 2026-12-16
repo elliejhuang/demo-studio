@@ -48,7 +48,7 @@ export function maskOpacity(m: MaskBox, T: number): number {
 export function maskAt(kind: MaskKind, id: string, start: number, end: number, x: number, y: number, pictureAspect: number): MaskBox {
   const w = kind === 'blur' ? 0.24 : 0.34
   const h = Math.min(0.9, (w * pictureAspect) / (kind === 'blur' ? 4 : 2.4))
-  return { id, kind, start, end, x: r4(clamp(x - w / 2, 0, 1 - w)), y: r4(clamp(y - h / 2, 0, 1 - h)), w, h }
+  return { id, kind, start, end, x: r4(clamp(x - w / 2, 0, 1 - w)), y: r4(clamp(y - h / 2, 0, 1 - h)), w, h: r4(h) }
 }
 
 // The chain from the picture to the recording area:

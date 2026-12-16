@@ -119,3 +119,9 @@ export const DEVICE_PAINT: Record<DeviceColor, { edge: string; bezel: string; bu
   dark: { edge: '#3a3a3e', bezel: '#050506', button: '#2c2c30' },
   light: { edge: '#d9dadf', bezel: '#f7f7f9', button: '#c6c7cc' },
 }
+
+// The screen's rounded corners as a CSS border-radius on an element the screen's size.
+export function screenCorners(kind: DeviceKind, aspect: number) {
+  const s = deviceGeometry(kind, aspect).screen
+  return `${(s.r / s.w) * 100}% / ${(s.r / s.h) * 100}%`
+}
