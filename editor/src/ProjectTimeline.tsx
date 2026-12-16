@@ -14,6 +14,8 @@ import { togglePref, prefOn, usePref } from './prefs'
 import { ContextMenu, Slider, Toggle } from './ui'
 import { COLOR_KEYS, DEFAULT_TRANSITION_SECONDS, hasColor, normalizeColor, type ClipColor, type Transition, type TransitionKind } from './vlog'
 import { Waveform } from './Waveform'
+import { isHiddenKey, parseKeyId, trackSound, withTrackSound, type KeyPress, type TrackSource } from './recorder'
+import { KeyPopover, KeyTicks, TakeSoundRows } from './RecorderTimeline'
 
 // The one timeline, in project time (seconds into the finished video). Top to bottom: the
 // ruler with markers, the overlay tracks (layers, highest track on top), the main row of clips
@@ -93,6 +95,8 @@ export interface ClipMeta {
   clicks: ClickPoint[] // every click, hidden ones too (recording time)
   needsFit: boolean // its shape differs from the frame's, so Fit matters
   hasSound: boolean // its recording has sound
+  tracks?: TrackSource[] // a recorder take's sound files (mic, system)
+  keys?: KeyPress[] // a recorder take's shortcuts (recording time)
   image: boolean // a still image
   camera: boolean // imported footage or a photo, not a screen recording (Auto colour is for these)
 }
@@ -136,6 +140,7 @@ interface Props {
   onTileToLayer: (t: Tile, start: number, track: number) => void
   onLayerToClip: (id: string, to: number) => void
   onHideClick: (clipId: string, t: number, hide: boolean) => void
+  onHideKey?: (clipId: string, t: number, hide: boolean) => void
   // Files dropped on the clips row (at place `to` among the tiles; left out: the end), or on
   // the overlay row (a layer at project time `at` on overlay track `track`).
   onAddFiles: (files: File[], to?: number) => void
@@ -1493,6 +1498,9 @@ export function ProjectTimeline(p: Props) {
     } else if (sel.kind === 'click') {
       const [clipId, ms] = sel.id.split('|')
       cur.onHideClick(clipId, Number(ms) / 1000, true)
+    } else if (sel.kind === 'key') {
+      const k = parseKeyId(sel.id)
+      cur.onHideKey?.(k.clipId, k.t, true)
     } else if (sel.kind === 'join') {
       // Delete on a join between clips takes its transition off.
       const ts = tilesOf(cur.clips, cur.lay)
@@ -1648,6 +1656,13 @@ export function ProjectTimeline(p: Props) {
     if (i < 0) return undefined
     const t = Number(ms) / 1000
     return { i, clip: clips[i], t, hidden: isHiddenClick(clips[i].edit, t), at: P(i, t) }
+  })()
+  const selKey = (() => {
+    if (selected?.kind !== 'key') return undefined
+    const k = parseKeyId(selected.id)
+    const i = clipIndex(k.clipId)
+    const press = i < 0 ? undefined : p.meta(clips[i]).keys?.find((x) => Math.round(x.t * 1000) === Math.round(k.t * 1000))
+    return press && { clip: clips[i], t: press.t, label: press.label, hidden: isHiddenKey(clips[i].edit, press.t), at: P(i, press.t) }
   })()
   const selText = selected?.kind === 'text' ? project.overlays.find((o) => o.id === selected.id) : undefined
   const selSound = selected?.kind === 'sound' ? project.sounds.find((s) => s.id === selected.id) : undefined
@@ -1900,7 +1915,7 @@ export function ProjectTimeline(p: Props) {
                 title={`${m.name} · ${(t.end - t.start).toFixed(1)}s. Click to select it, double-click for its settings, drag to move it, drag it up to put it on top of the video, Delete to take it out.`}
               >
                 <Filmstrip src={m.src} a={t.a} b={t.b} widthPx={((t.end - t.start) / vlen) * w} />
-                <Waveform media={t.clip.media} on={m.hasSound && t.clip.edit.videoSound.on} a={t.a} b={t.b} speeds={t.clip.edit.speeds} widthPx={((t.end - t.start) / vlen) * w} />
+                <Waveform media={t.clip.media} on={(m.hasSound && t.clip.edit.videoSound.on) || (!!m.tracks?.includes('mic') && trackSound(t.clip.edit, 'mic').on)} a={t.a} b={t.b} speeds={t.clip.edit.speeds} widthPx={((t.end - t.start) / vlen) * w} />
                 {clicks.map((c) => {
                   const hidden = isHiddenClick(t.clip.edit, c.t)
                   const id = `${t.clip.id}|${Math.round(c.t * 1000)}`
@@ -1920,6 +1935,21 @@ export function ProjectTimeline(p: Props) {
                     />
                   )
                 })}
+                {m.keys?.length ? (
+                  <KeyTicks
+                    clip={t.clip}
+                    keys={m.keys}
+                    a={t.a}
+                    b={t.b}
+                    x={(r) => ((P(t.index, r) - t.start) / Math.max(t.end - t.start, 1e-6)) * 100}
+                    at={(r) => P(t.index, r)}
+                    selectedId={selected?.kind === 'key' ? selected.id : null}
+                    onPick={(id, r) => {
+                      setSelected({ kind: 'key', id })
+                      p.onSeekClip(t.index, r)
+                    }}
+                  />
+                ) : null}
                 {/* The part a trim will take away, greyed out until you let go. */}
                 {cutAway && (
                   <span
@@ -2275,6 +2305,7 @@ export function ProjectTimeline(p: Props) {
             onResetBox={() => p.patchClip(selTile.clip.id, { box: undefined })}
             onRemove={() => p.onDeleteTile(selTile)}
             onSound={(videoSound) => p.setClipEdit(selTile.clip.id, (e) => ({ ...e, videoSound }))}
+            onTrackSound={(s, v) => p.patchClips([selTile.clip.id], (c) => withTrackSound(c, s, v))}
             onCleanVoice={(on) => p.patchClip(selTile.clip.id, { cleanVoice: on || undefined })}
             onColor={(color) => p.patchClip(selTile.clip.id, { color })}
             onScenes={p.onSplitScenes && !p.meta(selTile.clip).image ? () => p.onSplitScenes!(selTile.clip.id) : undefined}
@@ -2291,6 +2322,16 @@ export function ProjectTimeline(p: Props) {
             onTransition={(transition) => p.patchClip(selJoin.t.clip.id, { transition })}
             onPointerEnter={() => window.clearTimeout(joinTimer.current)}
             onPointerLeave={leaveJoin}
+          />
+        )}
+        {selKey && w > 0 && p.onHideKey && (
+          <KeyPopover
+            key={selected!.id}
+            label={selKey.label}
+            at={selKey.at}
+            hidden={selKey.hidden}
+            style={popPlace(selKey.at, mainBottom, Math.min(300, w))}
+            onHide={(hide) => p.onHideKey!(selKey.clip.id, selKey.t, hide)}
           />
         )}
         {selClick && w > 0 && (
@@ -2431,6 +2472,7 @@ function ClipPopover(props: {
   onResetBox: () => void
   onRemove: () => void
   onSound: (s: EditState['videoSound']) => void
+  onTrackSound: (s: TrackSource, v: EditState['videoSound']) => void
   onCleanVoice: (on: boolean) => void
   onColor: (c: ClipColor | undefined) => void
   onScenes?: () => void
@@ -2463,15 +2505,20 @@ function ClipPopover(props: {
           ))}
         </div>
       )}
-      {meta.hasSound && (
+      {meta.tracks?.length ? <TakeSoundRows clip={c} tracks={meta.tracks} onChange={props.onTrackSound} /> : null}
+      {(meta.hasSound || meta.tracks?.includes('mic')) && (
         <div className="pop-sound">
-          <Toggle on={vs.on} onChange={(on) => props.onSound({ ...vs, on })} label={vs.on ? 'Sound on' : 'Muted'} />
-          <div data-disabled={!vs.on}>
-            <Slider label="Volume" value={Math.round(vs.volume * 100)} min={0} max={100} step={10} unit="%" onChange={(v) => props.onSound({ ...vs, volume: Math.round(v) / 100 })} />
-          </div>
+          {meta.hasSound && (
+            <>
+              <Toggle on={vs.on} onChange={(on) => props.onSound({ ...vs, on })} label={vs.on ? 'Sound on' : 'Muted'} />
+              <div data-disabled={!vs.on}>
+                <Slider label="Volume" value={Math.round(vs.volume * 100)} min={0} max={100} step={10} unit="%" onChange={(v) => props.onSound({ ...vs, volume: Math.round(v) / 100 })} />
+              </div>
+            </>
+          )}
           <label
             className="check"
-            data-disabled={!vs.on}
+            data-disabled={meta.hasSound ? !vs.on : !trackSound(c.edit, 'mic').on}
             title="Takes out background hiss and hum, and low rumble, from this clip's sound in the export. The preview plays it as recorded."
           >
             <input type="checkbox" checked={!!c.cleanVoice} onChange={(e) => props.onCleanVoice(e.target.checked)} />

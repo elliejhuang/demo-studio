@@ -96,7 +96,25 @@ import {
   type ZoomSettings,
   zoomSettingsOf,
 } from './zoom'
-import { PLAIN_CURSOR, SIZE_MAX, SIZE_MIN, SMOOTHINGS, cursorPos, cursorState, drawCursor, type CursorSettings } from './cursor'
+import { PLAIN_CURSOR, SIZE_MAX, SIZE_MIN, SMOOTHINGS, cursorPos, cursorState, cursorTypeAt, drawCursor, type CursorSettings } from './cursor'
+import {
+  KEY_SIZE_MAX,
+  KEY_SIZE_MIN,
+  RecorderAudio,
+  bubbleLayer,
+  bubbleOrigin,
+  bubbleScale,
+  followTime,
+  hideKey,
+  keyCaps,
+  keyPillAt,
+  keySettingsOf,
+  keysOf,
+  recTracks,
+  trackSound,
+  type KeySettings,
+} from './recorder'
+import './recorder.css'
 
 const RIPPLE_SECONDS = 0.6
 
@@ -762,6 +780,7 @@ export function Preview({
         hasSound: !!infoOf(c.media).data.video.hasAudio,
         duration: infoOf(c.media).data.video.duration,
         cleanVoice: c.cleanVoice,
+        tracks: recTracks(infoOf(c.media).data),
       })),
       d.edit,
       l,
@@ -819,7 +838,9 @@ export function Preview({
   // nudged back toward T (a little faster or slower), or put straight back when it's far
   // out; paused, it is put exactly on T. The export seeks them itself (renderFrame).
   // `clipBox` is where the clip playing has been put on the video (its own size), if anywhere.
-  const paintLayers = (T: number, clipBox?: Box) => {
+  // `playing`: the clip playing, its recording time and its camera's scale (for layers that follow
+  // a take, like its camera bubble, which also shrinks while the clip is zoomed in).
+  const paintLayers = (T: number, clipBox?: Box, playing?: { i: number; r: number; scale: number }) => {
     const { doc, lay, look } = live.current
     const total = lay.total
     const shown = drawOrder(doc.layers.filter((l) => mediaRef.current[l.media]))
@@ -869,8 +890,17 @@ export function Preview({
       const el = layerEls.current.get(l.id)
       if (!card || !el) continue
       const data = infoOf(l.media).data
-      const on = layerShows(l, T, total)
+      const ft = playing ? followTime(l, doc.clips[playing.i]?.media, playing.r) : l.follow ? null : undefined
+      const on = layerShows(l, T, total) && ft !== null
       card.style.visibility = on ? 'visible' : 'hidden'
+      if (l.follow) {
+        const k = bubbleScale(playing?.scale ?? 1, live.current.zoom.level)
+        const tf = k < 0.999 ? `scale(${Math.round(k * 1000) / 1000})` : ''
+        if (card.style.transform !== tf) {
+          card.style.transformOrigin = bubbleOrigin(l.box)
+          card.style.transform = tf
+        }
+      }
       el.muted = exportMode || !data.video.hasAudio || !l.sound.on
       el.volume = clamp(l.sound.volume * masterGainAt(T, doc.fades, total), 0, 1)
       setFilter(el, pictureFilter(undefined, look.grade))
@@ -883,19 +913,21 @@ export function Preview({
         if (T < l.start && l.start - T < 2 && Math.abs(el.currentTime - l.offset) > 0.05 && !el.seeking) el.currentTime = Math.min(l.offset, dur)
         continue
       }
-      const want = still ? Math.min(l.offset, Math.max(0, dur - 0.05)) : layerSourceTime(l, T, dur)
+      const want = still ? Math.min(l.offset, Math.max(0, dur - 0.05)) : ft != null ? clamp(ft, 0, Math.max(0, dur - 0.02)) : layerSourceTime(l, T, dur)
+      // A layer following the take plays at the take's speed.
+      const lrate = ft != null ? (activeEl.current?.playbackRate ?? 1) : l.rate
       if (playingRef.current && !still && want < dur - 0.05) {
         const err = el.currentTime - want
         if (el.paused) {
           if (Math.abs(err) > 0.04) el.currentTime = want
-          el.playbackRate = l.rate
+          el.playbackRate = lrate
           el.play().catch(() => {})
         } else if (Math.abs(err) > 0.25) el.currentTime = want
         else {
           // Up to a quarter faster or slower to catch up after starting (or a stall in the
           // main video); gentler once it's close.
           const k = Math.abs(err) > 0.05 ? 0.25 : 0.08
-          const rate = l.rate * (1 - clamp(err * 3, -k, k))
+          const rate = lrate * (1 - clamp(err * 3, -k, k))
           if (Math.abs(el.playbackRate - rate) > 0.003) el.playbackRate = rate
         }
       } else {
@@ -976,6 +1008,45 @@ export function Preview({
     }
   }
 
+  // ---- Recorder extras (recorder.ts) -------------------------------------------------------
+  // The take's mic.wav and system.wav in the preview: one <audio> each, with the clip's setting
+  // for it and the same fades as its plan in the export.
+  const recAudio = useRef(new RecorderAudio())
+  useEffect(() => () => recAudio.current.stop(), [])
+  const takeSoundsAt = (i: number, T: number) => {
+    const c = live.current.doc.clips[i]
+    if (!c) return []
+    return recTracks(infoOf(c.media).data).map((tr) => {
+      const ts = trackSound(c.edit, tr.source)
+      return {
+        url: `/recordings/${encodeURIComponent(c.media)}/${encodeURIComponent(tr.file)}`,
+        start: tr.start,
+        duration: tr.duration,
+        volume: ts.on ? ts.volume * clipGainAt(planRef.current, i, T, tr.source) : 0,
+      }
+    })
+  }
+  // The shortcut on screen: a key-cap pill at the bottom of the frame (see keyPillAt).
+  const keyPillRef = useRef<HTMLDivElement>(null)
+  const paintKeyPill = (c: ClipState, r: number) => {
+    const el = keyPillRef.current
+    if (!el) return
+    const ks = keySettingsOf(live.current.look.keys)
+    const p = ks.show ? keyPillAt(keysOf(infoOf(c.media).data), r, c.edit.hiddenKeys) : null
+    if (!p || p.alpha < 0.002) {
+      if (el.style.visibility !== 'hidden') el.style.visibility = 'hidden'
+      return
+    }
+    if (el.dataset.label !== p.label) {
+      el.dataset.label = p.label
+      el.replaceChildren(...keyCaps(p.label).map((k) => Object.assign(document.createElement('kbd'), { textContent: k })))
+    }
+    el.style.visibility = 'visible'
+    el.style.opacity = String(Math.round(p.alpha * 1000) / 1000)
+    el.style.setProperty('--key-size', String(ks.size))
+    el.style.transform = `translateX(-50%) scale(${Math.round(p.scale * 1000) / 1000})`
+  }
+
   // Draws the camera, the text, the layers and the cursor layer for clip i at recording time
   // r. `at` is the project time the export asks for (layers use it, so they switch on and
   // off on exactly the frames the audio plan expects).
@@ -1002,7 +1073,7 @@ export function Preview({
     // Text overlays show between their start and end and fade at the edges. The one you
     // are working on shows fully while paused, so you can see what you're changing.
     const T = (lay.slots[i]?.start ?? 0) + outputTime(edit, r)
-    paintLayers(at ?? T, c.box)
+    paintLayers(at ?? T, c.box, { i, r, scale: cam.scale })
     for (const o of doc.edit.overlays) {
       const el = textEls.current.get(o.id)
       if (!el) continue
@@ -1023,6 +1094,8 @@ export function Preview({
     if (fill) setFilter(fill, pf ? `blur(4cqw) brightness(0.85) ${pf}` : '')
     // Its sound: its volume, with the fades at transitions and at the ends of the video.
     if (!exportMode && v) v.volume = clamp(c.edit.videoSound.volume * clipGainAt(planRef.current, i, at ?? T), 0, 1)
+    // A recorder take's mic and computer sound play along, kept on its picture's moment and speed.
+    if (!exportMode) recAudio.current.sync(takeSoundsAt(i, at ?? T), r, v && !v.paused ? v.playbackRate : 1, playingRef.current)
 
     // Transitions and fades: the other clip's still during a dissolve, and black for a dip
     // or a fade from or to black, over everything.
@@ -1049,7 +1122,8 @@ export function Preview({
       }
     }
     const p = cursorState(info.pointer, clicksOf(c).map((k) => k.t), r, look.cursor ?? PLAIN_CURSOR)
-    if (p) drawCursor(ctx, p.x * canvas.width, p.y * canvas.height, (canvas.width / 1600) * p.scale, p.alpha)
+    if (p) drawCursor(ctx, p.x * canvas.width, p.y * canvas.height, (canvas.width / 1600) * p.scale, p.alpha, cursorTypeAt(info.data.cursorTypes, r))
+    paintKeyPill(c, r)
   }
   const paintRef = useRef(paint)
   paintRef.current = paint
@@ -1217,10 +1291,11 @@ export function Preview({
       const { doc, lay } = live.current
       for (const l of doc.layers) {
         const lv = layerEls.current.get(l.id)
-        if (!lv || !mediaRef.current[l.media] || !layerShows(l, T, lay.total)) continue
+        const ft = followTime(l, doc.clips[f.c]?.media, f.t)
+        if (!lv || !mediaRef.current[l.media] || !layerShows(l, T, lay.total) || ft === null) continue
         const data = infoOf(l.media).data
         const dur = data.video.duration
-        const want = data.source.kind === 'image' ? Math.min(l.offset, Math.max(0, dur - 0.05)) : layerSourceTime(l, T, dur)
+        const want = data.source.kind === 'image' ? Math.min(l.offset, Math.max(0, dur - 0.05)) : ft !== undefined ? clamp(ft, 0, Math.max(0, dur - 0.02)) : layerSourceTime(l, T, dur)
         await loaded(lv)
         if (Math.abs(lv.currentTime - want) > 1e-4) {
           await new Promise<void>((resolve) => {
@@ -1572,6 +1647,42 @@ export function Preview({
   const ensureLayerMedia = async (names: string[]) => {
     for (const m of [...new Set(names)]) if (!mediaRef.current[m]) await ensureMedia([m])
   }
+
+  // A recorder take with a camera gets its bubble, an ordinary layer, the first time it's opened
+  // in a project: with no project file yet, or as a clip saved without an edit (just added). It
+  // is saved then, so a bubble you delete stays gone.
+  useEffect(() => {
+    if (exportMode) return
+    const fresh = new Set((saved ? saved.clips.filter((c) => !c.edit) : [{ media: name }]).map((c) => c.media))
+    const want = [...fresh].filter((m) => mediaRef.current[m]?.camera && !live.current.doc.layers.some((l) => l.follow?.media === m))
+    if (!want.length) return
+    let stop = false
+    void (async () => {
+      const made: Layer[] = []
+      for (const m of want) {
+        const res = (await fetch(`/api/recordings/${encodeURIComponent(m)}/camera`, { method: 'POST' })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null)) as { name?: string } | null
+        if (stop || !res?.name || !(await ensureMedia([res.name]))) continue
+        const { doc, lay } = live.current
+        const slots = lay.slots.filter((sl) => doc.clips[sl.index]?.media === m)
+        if (!slots.length) continue
+        const start = Math.min(...slots.map((sl) => sl.start))
+        const end = Math.max(...slots.map((sl) => sl.end))
+        made.push(bubbleLayer(newId(), res.name, m, mediaRef.current[m].camera!.start, start, end, screenAspect))
+      }
+      if (stop || !made.length) return
+      saveSoon.current = true
+      setLayers((ls) => {
+        const add = made.filter((b) => !ls.some((l) => l.follow?.media === b.follow?.media))
+        return [...ls, ...add.map((b) => ({ ...b, track: freeTrack(ls, b.start, b.end) }))]
+      })
+    })()
+    return () => {
+      stop = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exportMode])
 
   // Loads a spec someone else saved (usually the review agent) into the editor.
   const applyExternal = async (f: ProjectFile) => {
@@ -2329,7 +2440,8 @@ export function Preview({
     const selClipIds = new Set(selIds(sel, 'clip').map((k) => k.split('#')[0]))
     const selId = selClipIds.size ? [...selClipIds][0] : null
     const targets = live.current.doc.clips.filter((c) => !selClipIds.size || selClipIds.has(c.id))
-    const withSound = targets.filter((c) => infoOf(c.media).data.video.hasAudio)
+    // A recorder take's talking is in its mic.wav (the server reads that one when it's there).
+    const withSound = targets.filter((c) => infoOf(c.media).data.video.hasAudio || recTracks(infoOf(c.media).data).some((t) => t.source === 'mic'))
     if (!withSound.length) {
       showToast(selId ? 'No talking found in this clip (it has no sound)' : 'No talking found: no clip has sound')
       return
@@ -2648,6 +2760,8 @@ export function Preview({
     setClips(() => rearrange(segs, live.current.zoom), { commit: true, layers: (ls) => ls.filter((x) => x.id !== id) })
     landOn(to)
   }
+  // Takes a shortcut's pill out, or brings it back (like a click).
+  const hideShortcut = (clipId: string, t: number, hide: boolean) => setClipEdit(clipId, (e) => hideKey(e, t, hide))
   // Takes a click out (no ripple, click sound or auto zoom), or brings it back.
   const hideClick = (clipId: string, t: number, hide: boolean) => {
     const ms = Math.round(t * 1000)
@@ -2754,6 +2868,9 @@ export function Preview({
   const cursor: CursorSettings = look.cursor ?? PLAIN_CURSOR
   const setCursor = (c: CursorSettings) => setLook((l) => ({ ...l, cursor: c }))
   const hasCursor = doc.clips.some((c) => infoOf(c.media).pointer.length > 0)
+  const hasKeys = doc.clips.some((c) => keysOf(infoOf(c.media).data).length > 0)
+  const keySet = keySettingsOf(look.keys)
+  const setKeys = (k: KeySettings) => setLook((l) => ({ ...l, keys: k }))
 
   const pickImage = (file: File | undefined) => {
     if (!file) return
@@ -3255,6 +3372,7 @@ export function Preview({
         </div>
         </div>
         {layerCardsEl}
+        <div className="key-pill" ref={keyPillRef} aria-hidden />
         {!exportMode && (
           <div className="pins-box" ref={pinsBoxRef}>
           <div className="pins-zoom" ref={pinsZoomRef}>
@@ -3436,6 +3554,8 @@ export function Preview({
       clicks: allClicksOf(c),
       needsFit: !rectOf(c).full,
       hasSound: !!info.data.video.hasAudio,
+      tracks: recTracks(info.data).map((t) => t.source),
+      keys: keysOf(info.data),
       image: info.data.source.kind === 'image',
       camera: info.data.source.kind === 'import' || info.data.source.kind === 'image',
     }
@@ -3892,6 +4012,7 @@ export function Preview({
             onSplitScenes={(id) => void splitScenes(id)}
             findingScenes={findingScenes}
             onHideClick={hideClick}
+            onHideKey={hideShortcut}
             onAddFiles={(files, to) => void addFiles(files, to)}
             onAddLayerFiles={(files, at, track) => void addLayerFile(files, at, track)}
             hoverSave={hoverSave}
@@ -4215,6 +4336,19 @@ export function Preview({
                 <Toggle on={cursor.press} onChange={(on) => setCursor({ ...cursor, press: on })} label="Press on click" />
               </div>
               <p className="muted small">Smoothing takes the shake out of your mouse; clicks still land on the exact spot. Hide when still fades the cursor out after 1.5 s without moving.</p>
+            </section>
+          )}
+
+          {hasKeys && (
+            <section className="panel">
+              <div className="panel-head">
+                <h3>Shortcuts</h3>
+                <Toggle on={keySet.show} onChange={(on) => setKeys({ ...keySet, show: on })} label="Show shortcuts" />
+              </div>
+              <div className="fields" data-disabled={!keySet.show}>
+                <Slider label="Size" value={keySet.size} min={KEY_SIZE_MIN} max={KEY_SIZE_MAX} step={0.25} unit="×" onChange={(v) => setKeys({ ...keySet, size: v })} />
+              </div>
+              <p className="muted small">Each ⌘, ⌃ or ⌥ shortcut you pressed shows at the bottom of the video for a moment. To take one out, select its mark on the clip (Edit) and press Delete.</p>
             </section>
           )}
 

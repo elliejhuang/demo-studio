@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react'
 import { frameGeometry } from './sequence.js'
 import type { ColorLook } from './vlog'
 import { DEFAULT_CURSOR, cursorSettingsOf, type CursorSettings } from './cursor'
+import type { KeySettings } from './recorder'
 
 // The recording area inside the output frame: `x`, `w` are fractions of the frame's width,
 // `y`, `h` of its height; `aspect` is the frame's width / height.
@@ -37,6 +38,8 @@ export interface LookSettings {
   grade?: ColorLook
   // The drawn cursor (left out: as it always was, see cursorSettingsOf).
   cursor?: CursorSettings
+  // Shortcut pills (left out: shown, normal size; see recorder.ts).
+  keys?: KeySettings
 }
 
 export const DEFAULT_LOOK: LookSettings = {

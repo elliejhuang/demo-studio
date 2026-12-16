@@ -264,6 +264,13 @@ function problems(spec, current, media) {
       const v = e.videoSound
       if (typeof v?.on !== 'boolean' || !inRange(v.volume, 0, 1)) out.push(`${at}.edit.videoSound must be {on: true/false, volume 0 to 1}`)
     }
+    // A recorder take's mic.wav and system.wav, and the shortcuts taken out (no pill).
+    for (const k of ['micSound', 'systemSound']) {
+      const v = e[k]
+      if (v !== undefined && (typeof v?.on !== 'boolean' || !inRange(v.volume, 0, 1))) out.push(`${at}.edit.${k} must be {on: true/false, volume 0 to 1}`)
+    }
+    if (e.hiddenKeys !== undefined && (!Array.isArray(e.hiddenKeys) || e.hiddenKeys.some((t) => !inRange(t, 0, duration))))
+      out.push(`${at}.edit.hiddenKeys must be a list of shortcut times inside the recording`)
     // Noise reduction on the clip's sound in the export.
     if (c.cleanVoice !== undefined && typeof c.cleanVoice !== 'boolean') out.push(`${at}.cleanVoice must be true or false`)
     // Its colour: whole numbers -100 to 100, 0 (or left out) changes nothing.
@@ -298,6 +305,17 @@ function problems(spec, current, media) {
       if (cur.smoothing !== undefined && !CURSOR_SMOOTHINGS.includes(cur.smoothing)) out.push(`look.cursor.smoothing must be one of ${CURSOR_SMOOTHINGS.join(', ')}`)
       if (cur.size !== undefined && !inRange(cur.size, 0.5, 3)) out.push('look.cursor.size must be between 0.5 and 3')
       for (const f of ['hideIdle', 'press']) if (cur[f] !== undefined && typeof cur[f] !== 'boolean') out.push(`look.cursor.${f} must be true or false`)
+    }
+  }
+  // Shortcut pills (editor/src/recorder.ts).
+  const keys = spec.look?.keys
+  if (keys !== undefined) {
+    if (!keys || typeof keys !== 'object' || Array.isArray(keys)) out.push('look.keys must be { show, size }')
+    else {
+      const extra = Object.keys(keys).filter((k) => !['show', 'size'].includes(k))
+      if (extra.length) out.push(`look.keys has unknown fields: ${extra.join(', ')}`)
+      if (keys.show !== undefined && typeof keys.show !== 'boolean') out.push('look.keys.show must be true or false')
+      if (keys.size !== undefined && !inRange(keys.size, 0.5, 2)) out.push('look.keys.size must be between 0.5 and 2')
     }
   }
   if (spec.zoom !== undefined) {
@@ -387,6 +405,9 @@ function problems(spec, current, media) {
         if (l.opacity !== undefined && !inRange(l.opacity, 0, 1)) out.push(`${at}.opacity must be 0 to 1`)
         if (l.sound !== undefined && (typeof l.sound !== 'object' || typeof l.sound.on !== 'boolean' || !inRange(l.sound.volume, 0, 1)))
           out.push(`${at}.sound must be {on: true/false, volume 0 to 1}`)
+        // A camera bubble plays in step with a take that's one of the clips.
+        if (l.follow !== undefined && (!l.follow || typeof l.follow !== 'object' || !spec.clips.some((c) => c.media === l.follow.media) || !inRange(l.follow.start, 0, 3600)))
+          out.push(`${at}.follow must be {media: one of the clips' recordings, start: 0 or more seconds}, or left out`)
       })
     }
   }
@@ -474,7 +495,16 @@ if (cmd === 'list') {
               imported: rec.recorder === 'import',
               image: rec.source?.kind === 'image',
               hasSound: !!rec.video.hasAudio,
+              // A recorder take's extras (docs/recorder-events.md): its sound files, camera and shortcuts.
+              ...(Array.isArray(rec.audio) && rec.audio.length ? { soundFiles: rec.audio.map((a) => ({ source: a.source, start: a.start, duration: a.duration })) } : {}),
+              ...(rec.camera ? { camera: { start: rec.camera.start, duration: rec.camera.duration } } : {}),
             },
+            ...(Array.isArray(rec.audio) && rec.audio.length
+              ? { takeSound: Object.fromEntries(rec.audio.map((a) => [a.source, c.edit[a.source === 'mic' ? 'micSound' : 'systemSound'] ?? { on: true, volume: 1 }])) }
+              : {}),
+            ...(Array.isArray(rec.keys) && rec.keys.length
+              ? { shortcuts: rec.keys.map((k) => ({ t: k.t, label: k.label, ...((c.edit.hiddenKeys ?? []).some((x) => Math.round(x * 1000) === Math.round(k.t * 1000)) ? { hidden: true } : {}) })) }
+              : {}),
             clicks: rec.events
               .filter((e) => e.type === 'down')
               .map((e) => ({ t: e.t, x: e.x, y: e.y, ...(isHiddenClick(c.edit, e.t) ? { hidden: true } : {}) })),

@@ -6,6 +6,7 @@ import path from 'node:path'
 import react from '@vitejs/plugin-react'
 import { chromium } from 'playwright-core'
 import { defineConfig, type Plugin } from 'vite'
+import { cameraRecording, takeFile, voiceOf } from './server/takes.ts'
 
 const HERE = import.meta.dirname
 const RECORDINGS = path.resolve(HERE, '../recordings')
@@ -559,6 +560,18 @@ function recordingsPlugin(): Plugin {
           )
           return
         }
+        // A recorder take's camera.mp4 as a recording a layer can show (see server/takes.ts).
+        const cm = url.pathname.match(/^\/api\/recordings\/([^/]+)\/camera$/)
+        if (cm && req.method === 'POST') {
+          res.setHeader('Content-Type', 'application/json')
+          try {
+            res.end(JSON.stringify({ name: cameraRecording(RECORDINGS, decodeURIComponent(cm[1])) }))
+          } catch (e) {
+            res.statusCode = 404
+            res.end(JSON.stringify({ error: (e as Error).message }))
+          }
+          return
+        }
         // A recording's waveform, pauses and scene changes (see "Sound analysis" above).
         const an = url.pathname.match(/^\/api\/recordings\/([^/]+)\/(peaks|silences|scenes)$/)
         if (an && req.method === 'GET') {
@@ -576,11 +589,17 @@ function recordingsPlugin(): Plugin {
             )
             return
           }
-          const file = soundFileOf(decodeURIComponent(an[1]))
+          // A recorder take's mic.wav when it has one (moved to recording time), else the video's sound.
+          const voice = voiceOf(RECORDINGS, decodeURIComponent(an[1]))
+          const file = voice?.file ?? soundFileOf(decodeURIComponent(an[1]))
+          const lag = voice?.start ?? 0
           if (!file) return reply(200, an[2] === 'peaks' ? { rate: PEAKS_PER_SECOND, peaks: [] } : [])
           const noise = Math.min(-10, Math.max(-90, Number(url.searchParams.get('noise')) || -35))
           const min = Math.min(10, Math.max(0.1, Number(url.searchParams.get('min')) || 0.5))
-          ;(an[2] === 'peaks' ? peaksOf(file) : silencesOf(file, noise, min, url.searchParams.get('band') === 'voice')).then(
+          ;(an[2] === 'peaks'
+            ? peaksOf(file).then((p) => (lag ? { ...p, peaks: [...new Array(Math.round(lag * PEAKS_PER_SECOND)).fill(0), ...p.peaks] } : p))
+            : silencesOf(file, noise, min, url.searchParams.get('band') === 'voice').then((l) => (lag ? l.map((q) => ({ start: q.start + lag, end: q.end + lag })) : l))
+          ).then(
             (v) => reply(200, v),
             (e: Error) => reply(500, { error: e.message }),
           )
@@ -895,7 +914,7 @@ function recordingsPlugin(): Plugin {
           return
         }
         const size = fs.statSync(file).size
-        const type = file.endsWith('.mp4') ? 'video/mp4' : 'application/json'
+        const type = file.endsWith('.mp4') ? 'video/mp4' : file.endsWith('.wav') ? 'audio/wav' : 'application/json'
         const range = req.headers.range?.match(/bytes=(\d*)-(\d*)/)
         res.setHeader('Content-Type', type)
         res.setHeader('Accept-Ranges', 'bytes')
@@ -1191,7 +1210,7 @@ interface AudioPlan {
   fades?: { in?: number; out?: number } // fades of the whole mix (from and to black)
   loudness?: boolean // normalise to -14 LUFS
 }
-type MixSource = { at: number; volume: number; runs: { a: number; b: number; rate: number }[]; fadeIn?: number; fadeOut?: number; clean?: boolean }
+type MixSource = { at: number; volume: number; runs: { a: number; b: number; rate: number }[]; fadeIn?: number; fadeOut?: number; clean?: boolean; file?: string; start?: number }
 
 // ffmpeg's atempo takes 0.5 to 100 per step, so slower speeds are chained.
 function tempo(rate: number) {
@@ -1219,7 +1238,10 @@ function mixAudio(video: string, out: string, plan: AudioPlan, total: number, so
     const n = inputs.filter((x) => x === '-i').length
     inputs.push('-i', src.file)
     const parts = runs.map((r, i) => `[s${n}_${i}]${['atrim=start=' + r.a.toFixed(3) + ':end=' + r.b.toFixed(3), 'asetpts=PTS-STARTPTS', ...tempo(r.rate)].join(',')}[r${n}_${i}]`)
-    const split = runs.length > 1 ? `[${n}:a]asplit=${runs.length}${runs.map((_, i) => `[s${n}_${i}]`).join('')}` : `[${n}:a]anull[s${n}_0]`
+    // A take's mic.wav or system.wav starts `start` seconds into the recording: delayed by that
+    // and padded with silence, its time is the recording's, so the runs cut it like the picture.
+    const pre = src.start !== undefined ? `adelay=${Math.round(src.start * 1000)}:all=1,apad=whole_dur=${Math.max(...runs.map((r) => r.b)).toFixed(3)},` : ''
+    const split = runs.length > 1 ? `[${n}:a]${pre}asplit=${runs.length}${runs.map((_, i) => `[s${n}_${i}]`).join('')}` : `[${n}:a]${pre}anull[s${n}_0]`
     const tail: string[] = []
     // Clean up voice: rumble below 80 Hz off, then FFT noise reduction (tracking the noise floor).
     if (src.clean) tail.push('highpass=f=80', 'afftdn=nr=18:nf=-50')
@@ -1398,6 +1420,12 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     // Each clip's own sound comes from its recording's video file.
     const sources: Parameters<typeof mixAudio>[4] = []
     for (const s of info.audio.sources ?? []) {
+      // A take's mic.wav or system.wav, from its start.
+      if (s.file) {
+        const f = takeFile(RECORDINGS, s.media, s.file)
+        if (f) sources.push({ file: f, at: s.at, volume: s.volume, runs: s.runs, fadeIn: s.fadeIn, fadeOut: s.fadeOut, clean: s.clean, start: s.start ?? 0 })
+        continue
+      }
       try {
         const dir = path.join(RECORDINGS, s.media)
         const ev = JSON.parse(fs.readFileSync(path.join(dir, 'events.json'), 'utf8')) as { video: { file: string } }

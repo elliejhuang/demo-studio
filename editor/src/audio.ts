@@ -2,6 +2,7 @@ import type { EditState } from './edit'
 import { inSection, keptRuns, outputTime, type Layout, type Run } from './sequence.js'
 import type { Layer, ProjectEdit } from './types'
 import { masterGainAt, type Fades, type TransitionWindow } from './vlog'
+import { trackSound, type RecTrack, type TrackSource } from './recorder'
 
 // Sounds are named by where they come from:
 //   builtin/<name>  one of the four sounds that ship with the editor (editor/public/sounds)
@@ -100,6 +101,11 @@ export interface AudioSource {
   fadeIn?: number // seconds from `at`
   fadeOut?: number // seconds before it ends
   clean?: boolean // noise reduction and a high-pass in the export ("Clean up voice")
+  // A take's mic.wav or system.wav rather than its video file: `file` in its folder, whose
+  // time 0 is recording time `start` (runs stay in recording time).
+  file?: string
+  start?: number
+  track?: TrackSource
 }
 
 // How long a source plays, in seconds of finished video.
@@ -122,6 +128,7 @@ export interface PlanClip {
   hasSound: boolean
   duration?: number // its recording's length (for a dissolve's crossfade past its trim)
   cleanVoice?: boolean
+  tracks?: RecTrack[] // a recorder take's mic.wav and system.wav
 }
 
 // Whole-video settings the plan carries: transitions at the joins, fades, loudness.
@@ -160,6 +167,16 @@ export function audioPlan(clips: PlanClip[], project: ProjectEdit, lay: Layout, 
     if (clip.hasSound && vs?.on && vs.volume > 0) {
       const src: AudioSource = { media: clip.media, at, volume: vs.volume, runs: keptRuns(edit), clip: i }
       if (clip.cleanVoice) src.clean = true
+      withTransitions(src, i, clip, extras.windows ?? [])
+      sources.push(src)
+    }
+    // A take's mic and computer sound play the same kept stretches as its picture. Clean up
+    // voice goes on the mic.
+    for (const tr of clip.tracks ?? []) {
+      const ts = trackSound(edit, tr.source)
+      if (!ts.on || !(ts.volume > 0)) continue
+      const src: AudioSource = { media: clip.media, at, volume: ts.volume, runs: keptRuns(edit), clip: i, file: tr.file, start: tr.start, track: tr.source }
+      if (clip.cleanVoice && tr.source === 'mic') src.clean = true
       withTransitions(src, i, clip, extras.windows ?? [])
       sources.push(src)
     }
@@ -206,8 +223,8 @@ function withTransitions(src: AudioSource, i: number, clip: PlanClip, windows: T
 
 // The preview's gain for a clip's own sound at project time T: its volume, its fades at the
 // joins and the fades of the whole video, the same numbers the export mixes with.
-export function clipGainAt(plan: AudioPlan, clip: number, T: number) {
-  const s = plan.sources?.find((x) => x.clip === clip)
+export function clipGainAt(plan: AudioPlan, clip: number, T: number, track?: TrackSource) {
+  const s = plan.sources?.find((x) => x.clip === clip && x.track === track)
   if (!s) return 1
   return sourceGainAt(s, T) * masterGainAt(T, plan.fades, plan.total)
 }

@@ -9,7 +9,7 @@ import { MIN_GLIDE, resolveZoom, type PanPoint, type Zoom, type ZoomSettings } f
 // two tiles (id: the key of the tile after it). Clips and layers can be picked several at a time
 // (Shift- or ⌘-click): `ids` lists them all, `id` is the one pressed last.
 export type Sel = {
-  kind: 'zoom' | 'pan' | 'speed' | 'click' | 'sound' | 'music' | 'text' | 'clip' | 'marker' | 'layer' | 'join'
+  kind: 'zoom' | 'pan' | 'speed' | 'click' | 'key' | 'sound' | 'music' | 'text' | 'clip' | 'marker' | 'layer' | 'join'
   id: string
   clip?: string
   ids?: string[]

@@ -121,7 +121,17 @@ export function fillClipEdit(edit, duration, clicks = []) {
     clickSound: { ...DEFAULT_CLICK_SOUND, ...(e.clickSound ?? {}) },
     videoSound: { ...DEFAULT_VIDEO_SOUND, ...(e.videoSound ?? {}) },
     ...(Array.isArray(e.hiddenClicks) && e.hiddenClicks.length ? { hiddenClicks: e.hiddenClicks } : {}),
+    ...takeExtras(e),
   }
+}
+
+// A recorder take's optional settings: its mic and computer sound (on, volume) and the
+// shortcuts taken out. Kept only when there.
+function takeExtras(e) {
+  const out = {}
+  for (const k of ['micSound', 'systemSound']) if (e[k] && typeof e[k] === 'object') out[k] = { on: e[k].on !== false, volume: typeof e[k].volume === 'number' ? e[k].volume : 1 }
+  if (Array.isArray(e.hiddenKeys) && e.hiddenKeys.length) out.hiddenKeys = e.hiddenKeys
+  return out
 }
 
 // Clicks you took out (Delete on a click's tick): recording times, matched to the millisecond.
@@ -173,6 +183,7 @@ export function openClip(clip, events) {
       clickSound: e.clickSound,
       videoSound: e.videoSound,
       ...(Array.isArray(e.hiddenClicks) && e.hiddenClicks.length ? { hiddenClicks: e.hiddenClicks } : {}),
+      ...takeExtras(e),
     },
   }
 }
@@ -349,6 +360,7 @@ export function normalizeLayer(raw, clips = []) {
   if (preset) out.layout = preset
   if (isBox(raw.mainBox)) out.mainBox = raw.mainBox
   if (Number.isInteger(raw.track) && raw.track >= 0) out.track = Math.min(raw.track, 50)
+  if (raw.follow && typeof raw.follow.media === 'string') out.follow = { media: raw.follow.media, start: Math.max(0, num(raw.follow.start, 0)) }
   return out
 }
 

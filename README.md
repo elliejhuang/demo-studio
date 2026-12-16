@@ -92,7 +92,8 @@ In the **Edit** tab:
 Music and sounds you add are kept in `audio/` (not in git) and are mixed into the MP4 on export. Tracks whose license needs a credit get a `-credits.txt` file next to the export.
 
 - **Each clip's and layer's own sound** (not in the Audio panel): double-click it on the timeline (or click it and press the **⋯** on it) to open its settings, which have **Sound on / Muted** and a **Volume** stepper (in %). Nothing is muted for you: a layer's sound plays over the clip's until you turn one of them down. The clips row draws each clip's sound as a waveform.
-- **Clean up voice** (in a clip's settings) takes background hiss, hum and rumble out of that clip's sound in the export. The preview plays it as recorded.
+- **Clean up voice** (in a clip's settings) takes background hiss, hum and rumble out of that clip's sound in the export. The preview plays it as recorded On a recording made with `--mic` it cleans the mic.
+- **Mic and Computer sound** (in a recording's settings, when it was made with `--mic` or `--system-audio`): each has its own on/off and volume, and plays in step with the picture through trims, cuts and speed changes, in the preview and the export.
 - **Frame rate** (in the panel Export MP4 opens): **Match** (the clips' own: the highest of them, at most 60; screen recordings are 60), 24, 30 or 60 fps.
 - **Even out loudness** (in the panel Export MP4 opens, with the size; on by default) brings the whole video to YouTube's loudness (-14 LUFS) in the export, so it isn't quieter or louder than other videos.
 
@@ -209,8 +210,10 @@ macOS grants permissions to **the app you run the recorder from**, not to the re
 |---|---|---|
 | **Screen & System Audio Recording** | **Required** | Records the video |
 | **Accessibility** | **Needed for clicks** | Without it, macOS starts the click listener but silently sends it nothing. The recorder then falls back to polling the mouse buttons, which can miss quick trackpad taps |
-| Input Monitoring | Alternative | Granting this instead of Accessibility also works for clicks |
-| Cursor position | No permission | Reading where the cursor is needs no permission |
+| Input Monitoring | Alternative | Granting this instead of Accessibility also works for clicks (and `--keys`) |
+| **Microphone** | Only for `--mic` | Records your voice to `mic.wav`. macOS asks the first time (or `doctor --fix` asks) |
+| **Camera** | Only for `--camera` | Records your camera to `camera.mp4`. macOS asks the first time |
+| Cursor position | No permission | Reading where the cursor is (and its shape) needs no permission |
 
 The quick way:
 
@@ -251,12 +254,24 @@ Other ways to start:
 
 Useful options: `--countdown 0`, `--fps 30`, `--name checkout-flow`, `--out ~/Movies/demos`, `--show-cursor`, `--codec hevc`.
 
+Sound, camera and shortcuts (each off unless you ask for it):
+
+| Option | What you get | In the editor |
+|---|---|---|
+| `--mic` | `mic.wav`, your voice (run with no options at all and you're asked "Record your mic too?") | Plays with the video in step, through trims, cuts and speed changes. **Mic** on/off and volume in the clip's settings; Remove pauses, Clean up voice and the waveform use it |
+| `--system-audio` | `system.wav`, the computer's sound (not the recorder's own) | **Computer sound** on/off and volume in the clip's settings |
+| `--camera` | `camera.mp4` | A round camera bubble in the bottom-left corner, added once when the recording is first opened: an ordinary layer you can move, resize or delete. It stays in step with the clip and shrinks while a zoom is in |
+| `--keys` | Shortcuts in `events.json` (⌘, ⌃ or ⌥ combos only; plain typing is never logged) | Each shows as a key-cap pill at the bottom of the video for a moment. **Style → Shortcuts** turns them off or resizes them; select one's mark on the clip and press Delete to take it out |
+
+Every recording also logs the cursor's shape, so the editor draws the pointing hand over links and buttons and the I-beam over text. The format is in [docs/recorder-events.md](docs/recorder-events.md).
+
 ### What you get
 
 ```
 recordings/2026-12-13_14-03-22_figma/
   recording.mp4
   events.json
+  mic.wav, system.wav, camera.mp4   (with --mic, --system-audio, --camera)
 ```
 
 **recording.mp4**
@@ -306,5 +321,5 @@ recordings/2026-12-13_14-03-22_figma/
 ### How it works
 
 - `recorder/Sources/DemoRecorder/VideoWriter.swift` captures frames with ScreenCaptureKit and encodes them to MP4 with AVAssetWriter. It writes frames itself, rather than letting macOS write the file, so it knows the exact timestamp of the first frame. That timestamp is `t = 0`.
-- `EventLogger.swift` polls the cursor position 120×/s and listens for clicks and scrolls with a listen-only event tap. It can only observe input, never change or block it. It never records keystrokes.
+- `EventLogger.swift` polls the cursor position 120×/s and listens for clicks and scrolls with a listen-only event tap. It can only observe input, never change or block it. It records no typing: with `--keys` it logs only shortcuts (a key pressed with ⌘ or ⌃ held, or a non-typing key with ⌥), and nothing at all while a password field is focused.
 - `EventsFile.swift` writes `events.json`. `Doctor.swift` and `Permissions.swift` handle the permission checks.

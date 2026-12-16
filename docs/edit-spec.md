@@ -29,7 +29,8 @@ When clips change (trimmed, cut, sped up, reordered, removed), the editor moves 
       "media": "2026-12-14_Chrome", // a folder in recordings/
       "edit": { "trim", "splits", "cuts", "speeds", "zooms",  // this clip's recording time
                 "clickSound", "videoSound",
-                "hiddenClicks" },  // clicks taken out, see Clicks (optional)
+                "hiddenClicks",    // clicks taken out, see Clicks (optional)
+                "micSound", "systemSound", "hiddenKeys" },  // a recorder take's sound files and shortcuts, see Recorder takes (optional)
       "fit": "blur",          // a clip of another shape than the frame: blur | bars | crop
       "useTest": false,       // use made-up test clicks when the take has none
       "cover": { … },         // fake browser header on this clip, see Browser header
@@ -41,7 +42,7 @@ When clips change (trimmed, cut, sped up, reordered, removed), the editor moves 
   ],
   "edit": { "overlays", "sounds", "music" },  // project time, see Audio and Overlays
   "zoom":  { … },             // auto-zoom defaults, see Zooms and pans
-  "look":  { … },             // background, padding, corners, shadow, aspect ratio; "grade": a colour look (optional), see Colour; "cursor" (optional), see Cursor
+  "look":  { … },             // background, padding, corners, shadow, aspect ratio; "grade": a colour look (optional), see Colour; "cursor" (optional), see Cursor; "keys" (optional), see Recorder takes
   "fades": { "in": 1, "out": 1 },  // fade from and to black at the ends, seconds (optional), see Transitions
   "loudness": false,          // left out (or true): the export evens the sound out to -14 LUFS, see Audio
   "markers": [                // places to come back to, dropped with M (optional)
@@ -56,7 +57,8 @@ When clips change (trimmed, cut, sped up, reordered, removed), the editor moves 
   ],
   "layers": [                 // recordings shown on top of the sequence, see Layers (optional)
     { "id", "media", "start", "end", "offset", "rate", "box", "mainBox", "fit",
-      "radius", "shadow", "opacity", "sound", "layout", "track" }
+      "radius", "shadow", "opacity", "sound", "layout", "track",
+      "follow" }              // a camera bubble, see Recorder takes (optional)
   ]
 }
 ```
@@ -121,6 +123,31 @@ A **pan** keeps the zoom's level and glides the camera from where it was looking
 - **Press** shrinks the arrow over the 0.06 s before a click and lets it grow back over 0.22 s. Hidden clicks (`hiddenClicks`) don't press.
 
 A new project (no `look` saved) gets the values above. A saved `look` without `cursor`, or with fields left out, means `off`, `1`, `false`, `false`: the cursor exactly as it was before these settings. Set in the Style tab under **Cursor**. Everything is worked out from the recording time alone (`editor/src/cursor.ts`), so the preview and the export draw the same cursor.
+
+## Recorder takes
+
+A recording made with `--mic`, `--system-audio`, `--camera` or `--keys` has extra files and fields (`docs/recorder-events.md`). A take without them, and every project from before, loads and exports exactly as before. The logic is in `editor/src/recorder.ts`.
+
+**Mic and computer sound.** `mic.wav` and `system.wav` play as part of their clip, like the video's own sound: the same kept stretches at the same speeds (`keptRuns`), so they follow the trim, cuts and speed sections, and a file's time 0 sits at recording time `audio[].start`. Each has its own setting in the clip's edit:
+
+```jsonc
+"micSound":    { "on": true, "volume": 1 },   // mic.wav; volume 0 to 1 (left out: on, 1)
+"systemSound": { "on": true, "volume": 1 }    // system.wav, shown as "Computer sound"
+```
+
+Set as **Mic** and **Computer sound** in the clip's settings card (a row for each file the take has). In the audio plan each is a source with `file` and `start`: the export delays the file by `start` (`adelay`), pads it with silence (`apad`) so its time is the recording's, then cuts and speeds the runs exactly like a clip's own sound, with the clip's fades at transitions. The preview plays one `<audio>` per file kept on the video element's moment minus `start` and its speed, nudged back into step when it drifts and put straight back after a cut or seek (`RecorderAudio`). **Clean up voice** (`cleanVoice`) goes on the mic. The waveform on the timeline, **Remove pauses** and `GET /api/recordings/<name>/peaks` and `/silences` read `mic.wav` when the take has one, moved to recording time (peaks padded with `start` of silence, silences shifted by it). Loudness evens out the whole mix, the mic and computer sound included.
+
+**Shortcuts.** Each `keys[]` entry shows as a pill of key caps (the modifiers on their own, then the key: ⇧ ⌘ 4) at the bottom centre of the recording area, dark and translucent with white text, from its `t` for 1.2 s of recording time: it fades and grows in over 0.15 s (from 90%) and fades out over its last 0.25 s. A shortcut pressed while the last one is still up replaces it at once, with a small pop from 95% (`keyPillAt`). `look.keys` (optional): `{ show, size }`, left out meaning shown at size 1 (0.5 to 2); the Style tab's **Shortcuts** panel (only when a clip has shortcuts) sets them. `clips[].edit.hiddenKeys` (optional) lists the recording times of shortcuts taken out, matched to the millisecond like `hiddenClicks`: each shortcut is a small dark mark on its clip's tile; select it and press Delete (or **Take out this shortcut** in its pop-up), and select it again to bring it back. The pill is part of the page the export renders, so both draw it the same.
+
+**Cursor shape.** With `cursorTypes`, the cursor is drawn as the pointing hand (`pointingHand`) or the I-beam (`iBeam`) from each entry's `t` to the next one's, and as the arrow for everything else (`other` and the rest). The hand and I-beam are vector shapes with the arrow's outline weight and shadow, scaled by the cursor's size and press around their hot spot (the fingertip, the I-beam's middle) (`cursorTypeAt`, `drawCursor` in `editor/src/cursor.ts`).
+
+**Camera bubble.** A take's `camera.mp4` becomes an ordinary layer, so it moves, resizes and deletes like any layer. The server makes it a recording of its own, `<take> camera` (`POST /api/recordings/<take>/camera`: the same file hard-linked as its `recording.mp4`, with `source.kind` `camera` and `source.clip: true`, so it isn't a project in the sidebar). The layer has:
+
+```jsonc
+"follow": { "media": "<take>", "start": 0.021 }  // camera.start
+```
+
+A layer with `follow` plays in step with that take: while a clip of it plays at recording time `r`, it shows its own time `r - start` (its `offset` and `rate` aren't used), so it follows the clip's trims, cuts and speed changes; while another recording plays it's hidden. While the main clip's zoom is in, a following layer shrinks toward its nearest corner, to 70% at the project's zoom level, moving with the zoom (`bubbleScale`). The editor adds the bubble when the take is first opened in a project, meaning a project with no file yet or a clip saved without an `edit` (just added): a circle (`fit: crop`, corners half its width) in the bottom-left corner, 18% of the recording area's height, 4% in from the edges, with a shadow, from the start to the end of the take's clips. It is saved then, so a bubble you delete stays gone.
 
 ## Layers
 
@@ -306,6 +333,7 @@ With no cursor or clicks, an imported video gets no auto zooms, cursor, click ri
 | `GET /api/recordings/<name>/silences?noise=-35&min=0.5` | the quiet stretches of its sound, `[{ start, end }]` in recording time (ffmpeg `silencedetect`; `noise` in dB, `min` in seconds; `band=voice` listens to 300 to 3400 Hz only), cached the same way. Remove pauses uses it with `band=voice` |
 | `GET /api/recordings/<name>/scenes` | where its picture changes at once, `[{ t, score }]` in recording time, every frame scoring 0.1 or more, cached the same way. Split at scene changes uses it |
 | `GET /api/recordings/<name>/colorstats?from=&to=` | five frames between `from` and `to` (recording time) measured for Auto colour: `[{ yavg, ylow, yhigh, satavg, uavg, vavg }]`, ffmpeg `signalstats` on 8-bit video (luma 16 to 235, chroma 128 neutral) |
+| `POST /api/recordings/<name>/camera` | a recorder take's `camera.mp4` as the recording `<name> camera` (made once), for its bubble layer (see Recorder takes); replies `{ name }`, or 404 when the take has no camera |
 | `POST /api/recordings/<name>/freeze?t=` | the frame at recording time `t` as a new still recording (see Freeze frames); replies `{ name }` |
 | `POST /api/export?name=<project>&width=&fps=&blur=1` | render the project to `outputs/` (one at a time); `fps` is 24, 25, 30, 50 or 60 (default 30; the editor's Match uses the clips' highest, at most 60). `GET /api/export` for progress, `DELETE` to cancel |
 | `POST /api/export/frame?name=<project>&width=&t=` | one frame of the finished video at project time `t`, drawn by the export's renderer, as `outputs/<project> frame <m-ss.s>.png`; replies `{ file }` |
@@ -321,9 +349,9 @@ The editor and the review agent can both change a spec. Every editor save says w
 | Command | What it does |
 | --- | --- |
 | `list` | every saved edit with its status, clip count and open comments |
-| `show <name>` | read only: the video's length; each clip with its recording (length, size, imported, image, sound), clicks (`hidden: true` on the ones taken out), its `box` if it has one, and where it plays in project time; the sounds and text styles it can use; the text overlays; the layers (track, time, offset, rate, layout, box, mainBox, sound, and their recording's length, size, shape and sound); the layer layouts; every recording a layer can show; the open comments, each with the clip it's on, the recording time there and its spot on that clip; the spec (version 3, every clip's edit filled in) |
+| `show <name>` | read only: the video's length; each clip with its recording (length, size, imported, image, sound), clicks (`hidden: true` on the ones taken out), a recorder take's sound files, camera, `takeSound` settings and `shortcuts` (`hidden: true` on those taken out), its `box` if it has one, and where it plays in project time; the sounds and text styles it can use; the text overlays; the layers (track, time, offset, rate, layout, box, mainBox, sound, and their recording's length, size, shape and sound); the layer layouts; every recording a layer can show; the open comments, each with the clip it's on, the recording time there and its spot on that clip; the spec (version 3, every clip's edit filled in) |
 | `draft <name>` | writes an editable copy to `projects/.review/<name>.json` (a large background image is replaced by `__image_kept__`) |
-| `apply <name>` | checks the draft (version 3; clips only from recordings already in the project, unique ids, each clip's edit inside its own recording, `hiddenClicks` inside it too, a clip `box` inside the output frame, see Layers → Space (a box the draft didn't change passes); zoom pans with their own ids, `t` inside the zoom's hold and x, y 0 to 1; text and sounds inside the video's length; overlays with words, x and y inside the frame, a known preset and, if given, a known `template`, a `color` like `#ffffff` and `shadow` false; a clip's `cleanVoice` true or false, `color` with only the four keys each -100 to 100, `transition` kind dissolve or dip with duration 0.1 to 3 and none on the first clip; `fades` in and out 0 to 5; `loudness` true or false; `look.grade` a known look; `look.cursor` with only `smoothing` (off, smooth or smoother), `size` 0.5 to 3, `hideIdle` and `press` true or false; `zoom.easing` spring, smooth, snappy or linear, `zoom.follow` and each zoom's `follow` true or false, `zoom.level` 1 to 5 and its times 0 to 30 s; layers with their own ids, a recording that exists, a time inside the video, an offset inside their recording, rate 0.1 to 16, a `box` or a known `layout`, boxes inside the output frame, `track` a whole number 0 to 50, fit, corners, shadow, opacity and sound in range; `markers` unchanged; no comments added, removed or reworded; same `revision` as on disk). A layer with a `layout` and no `box` gets that layout's `box`, `mainBox`, fit, corners and shadow. Text, sounds, layers and comments the draft didn't change, and markers, follow their footage if clips changed. Then it snapshots the file as it was as a version, writes the new one as version 3 with `revision + 1` and status `in_review` (`--keep-status` keeps it) |
+| `apply <name>` | checks the draft (version 3; clips only from recordings already in the project, unique ids, each clip's edit inside its own recording, `hiddenClicks` and `hiddenKeys` inside it too, `micSound` and `systemSound` like `videoSound`, a clip `box` inside the output frame, see Layers → Space (a box the draft didn't change passes); zoom pans with their own ids, `t` inside the zoom's hold and x, y 0 to 1; text and sounds inside the video's length; overlays with words, x and y inside the frame, a known preset and, if given, a known `template`, a `color` like `#ffffff` and `shadow` false; a clip's `cleanVoice` true or false, `color` with only the four keys each -100 to 100, `transition` kind dissolve or dip with duration 0.1 to 3 and none on the first clip; `fades` in and out 0 to 5; `loudness` true or false; `look.grade` a known look; `look.cursor` with only `smoothing` (off, smooth or smoother), `size` 0.5 to 3, `hideIdle` and `press` true or false; `look.keys` with only `show` true or false and `size` 0.5 to 2; `zoom.easing` spring, smooth, snappy or linear, `zoom.follow` and each zoom's `follow` true or false, `zoom.level` 1 to 5 and its times 0 to 30 s; layers with their own ids, a recording that exists, a time inside the video, an offset inside their recording, rate 0.1 to 16, a `box` or a known `layout`, boxes inside the output frame, `track` a whole number 0 to 50, fit, corners, shadow, opacity and sound in range, and a `follow` on one of the clips' recordings; `markers` unchanged; no comments added, removed or reworded; same `revision` as on disk). A layer with a `layout` and no `box` gets that layout's `box`, `mainBox`, fit, corners and shadow. Text, sounds, layers and comments the draft didn't change, and markers, follow their footage if clips changed. Then it snapshots the file as it was as a version, writes the new one as version 3 with `revision + 1` and status `in_review` (`--keep-status` keeps it) |
 | `status <name> <status>` | sets the status (an older file keeps its version) |
 | `search-audio <music\|sound> <words>` | finds free CC0 and CC BY audio on Openverse |
 | `add-audio <music\|sound> <words> <n>` | adds result `n` of that search to the sound library and prints its `library/<file>` id |

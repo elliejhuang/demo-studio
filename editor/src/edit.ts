@@ -32,6 +32,11 @@ export interface EditState {
   videoSound: VideoSound
   // Clicks taken out (recording times): no ripple, click sound or auto zoom for them.
   hiddenClicks?: number[]
+  // The take's mic.wav and system.wav (left out: on, full volume). See recorder.ts.
+  micSound?: VideoSound
+  systemSound?: VideoSound
+  // Shortcuts taken out (recording times): no pill for them.
+  hiddenKeys?: number[]
 }
 
 export interface VideoSound {
