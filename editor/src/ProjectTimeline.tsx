@@ -10,7 +10,7 @@ import { dropEmpty, MIN_TOTAL, round3, selIds, SpeedPopover, toggleSel, useRevea
 import type { Layer, LayerLayout, Marker, ProjectEdit } from './types'
 import { focusAt as panFocusAt, newId, panTimes, resolveZoom, zoomSpan, type ClickPoint, type PanPoint, type Zoom, type ZoomSettings } from './zoom'
 import { typingIn } from './keys'
-import { Slider, Toggle } from './ui'
+import { ContextMenu, Slider, Toggle } from './ui'
 import { COLOR_KEYS, DEFAULT_TRANSITION_SECONDS, hasColor, normalizeColor, type ClipColor, type Transition, type TransitionKind } from './vlog'
 import { Waveform } from './Waveform'
 
@@ -42,6 +42,41 @@ const CUT_GAP = 28
 const CLIP_GAP = 4
 const CUT_CARD_W = 168
 const THEME_KEY = 'demo-studio:timeline-theme'
+
+// The timeline's rows, top to bottom. Their order is yours to change (drag a row by its name):
+// a view setting kept on this Mac, not in the project, so the export and the review agent never
+// see it.
+type RowId = 'layers' | 'clips' | 'zoom' | 'speed' | 'text' | 'sound'
+const ROW_IDS: RowId[] = ['layers', 'clips', 'zoom', 'speed', 'text', 'sound']
+const ROW_NAMES: Record<RowId, string> = { layers: 'On top', clips: 'Clips', zoom: 'Zoom', speed: 'Speed', text: 'Text', sound: 'Sound' }
+const ORDER_KEY = 'demo-studio:timeline-rows'
+const sameOrder = (a: RowId[], b: RowId[]) => a.every((x, i) => x === b[i])
+function readOrder(): RowId[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(ORDER_KEY) ?? 'null')
+    if (Array.isArray(v) && v.length === ROW_IDS.length && ROW_IDS.every((id) => v.includes(id))) return v as RowId[]
+  } catch {
+    // Nothing kept, or something unreadable: the usual order.
+  }
+  return ROW_IDS
+}
+// The order with one row moved to place k.
+const insertRow = (o: RowId[], id: RowId, k: number) => {
+  const rest = o.filter((x) => x !== id)
+  return [...rest.slice(0, k), id, ...rest.slice(k)]
+}
+const ROW_MS = 180
+const ROW_EASE = 'cubic-bezier(0.2, 0, 0, 1)'
+// Each row's top, from the ruler down, with the rows in this order and these heights.
+function rowTops(order: RowId[], h: Record<RowId, number>) {
+  const top = {} as Record<RowId, number>
+  let y = RULER_H
+  for (const id of order) {
+    top[id] = y
+    y += h[id] + LANE_GAP
+  }
+  return top
+}
 
 // A layer's recording, as the overlay tracks and the layer pop-up show it.
 export interface LayerMedia extends LayerInfo {
@@ -165,6 +200,19 @@ export function ProjectTimeline(p: Props) {
   // A clip's or a layer's settings card. A click only selects; a double-click (or the ⋯ on the
   // selected block) opens its settings. 'clip:<tile key>' or 'layer:<id>'.
   const [card, setCard] = useState<string | null>(null)
+  // The rows' order (kept on this Mac), a row being dragged by its name, and the name's menu.
+  const [rowOrder, setRowOrder] = useState<RowId[]>(readOrder)
+  const [rowDrag, setRowDrag] = useState<{ id: RowId; y: number; to: number; settle: boolean } | null>(null)
+  const [rowMenu, setRowMenu] = useState<{ x: number; y: number } | null>(null)
+  const keepOrder = (o: RowId[]) => {
+    setRowOrder(o)
+    try {
+      if (sameOrder(o, ROW_IDS)) localStorage.removeItem(ORDER_KEY)
+      else localStorage.setItem(ORDER_KEY, JSON.stringify(o))
+    } catch {
+      // Private mode: it just isn't remembered.
+    }
+  }
   const cardRef = useRef(card)
   cardRef.current = card
   if (p.cardApi) p.cardApi.current = setCard
@@ -567,24 +615,155 @@ export function ProjectTimeline(p: Props) {
   // what it would become shows at its real height.
   const liftingTile = drag?.kind === 'tile' && drag.zone === 'track'
   const ovH = tracks ? tracks * OV_ROW : liftingTile ? OV_ROW : OV_EMPTY
-  const ovTop = RULER_H
-  const mainTop = ovTop + ovH + LANE_GAP
+  const zoomLaneH = focusView ? FOCUS_H : LANE_H
+  const rowH: Record<RowId, number> = { layers: ovH, clips: MAIN_H, zoom: zoomLaneH, speed: LANE_H, text: LANE_H, sound: SOUND_H }
+  const tops = rowTops(rowOrder, rowH)
+  const ovTop = tops.layers
+  const mainTop = tops.clips
   const mainBottom = mainTop + MAIN_H
-  const zoomTop = mainBottom + LANE_GAP
+  const zoomTop = tops.zoom
+  const speedTop = tops.speed
+  const textTop = tops.text
+  const soundTop = tops.sound
   // The rows as they are now, for drags that started a few renders ago.
-  const rows = useRef({ tracks, mainTop })
-  rows.current = { tracks, mainTop }
+  const rows = useRef({ tracks, mainTop, ovTop, ovH })
+  rows.current = { tracks, mainTop, ovTop, ovH }
   // The overlay track at a height on the timeline (above the top one makes a new one), or
-  // 'main' for the main row and below.
+  // 'main' for the clips row. Anywhere else goes to whichever of the two is nearer, so it works
+  // with the rows in any order.
   const zoneAt = (y: number): number | 'main' => {
-    const { tracks, mainTop } = rows.current
-    if (y >= mainTop - LANE_GAP / 2) return 'main'
+    const { tracks, mainTop, ovTop, ovH } = rows.current
+    const inMain = y >= mainTop - LANE_GAP / 2 && y <= mainTop + MAIN_H + LANE_GAP / 2
+    const inOv = y >= ovTop - LANE_GAP / 2 && y <= ovTop + ovH + LANE_GAP / 2
+    if (inMain) return 'main'
+    if (!inOv && Math.abs(y - (mainTop + MAIN_H / 2)) <= Math.abs(y - (ovTop + ovH / 2))) return 'main'
     if (!tracks) return 0
     if (y < ovTop) return tracks
     return clamp(tracks - 1 - Math.floor((y - ovTop) / OV_ROW), 0, tracks - 1)
   }
+  // ---- Moving a row ----------------------------------------------------------------------
+  // Press a row's name and drag it up or down: the row lifts and follows the pointer, the others
+  // slide out of its way, and a line shows where it will go. Let go to put it there; Esc (or
+  // switching away) puts it back. A right-click on a name offers the usual order again.
+  const still = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+  const rowTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(rowTimer.current), [])
+  const shownTops = rowDrag ? rowTops(insertRow(rowOrder, rowDrag.id, rowDrag.to), rowH) : tops
+  // Where the dragged row would land (the line), before it's drawn where the pointer has it.
+  const landTop = rowDrag ? shownTops[rowDrag.id] : 0
+  if (rowDrag) shownTops[rowDrag.id] = rowDrag.y
+  // Whether a row (or its name) glides to where it's shown: the others always do while one is
+  // dragged; the dragged one only as it settles into place.
+  const rowMoves = (id: RowId) => !!rowDrag && (rowDrag.id !== id || rowDrag.settle) && !still()
+  const rowStyle = (id: RowId): React.CSSProperties => ({
+    order: rowOrder.indexOf(id),
+    margin: 0,
+    ...(rowDrag
+      ? {
+          transform: `translateY(${shownTops[id] - tops[id]}px)`,
+          transition: rowMoves(id) ? `transform ${ROW_MS}ms ${ROW_EASE}` : 'none',
+          zIndex: rowDrag.id === id ? 9 : undefined,
+        }
+      : {}),
+  })
+  const rowCls = (id: RowId) => (rowDrag?.id === id ? ' row-lifted' : '')
+  const pressRowName = (id: RowId) => (e: React.PointerEvent) => {
+    if (e.button !== 0 || rowDrag) return
+    e.preventDefault()
+    e.stopPropagation()
+    try {
+      ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+    } catch {
+      // A synthetic press can't be captured; the window listeners still work.
+    }
+    blurField()
+    setRowMenu(null)
+    const order0 = rowOrder
+    const h = rowH
+    const from = order0.indexOf(id)
+    const top0 = tops[id]
+    const y0 = e.clientY
+    const grab = y0 - ref.current!.getBoundingClientRect().top - top0
+    const lowest = rowTops(insertRow(order0, id, order0.length - 1), h)[id]
+    // The slot each place in the order would give it, to find the nearest one as it moves.
+    const slots = order0.map((_, k) => rowTops(insertRow(order0, id, k), h)[id])
+    let moved = false
+    let to = from
+    let lastY = y0
+    // The page scrolls under the pinned video: near the top of what's in view (just under the
+    // video) or near the bottom, it scrolls along, so a row can be taken anywhere. The timeline
+    // is measured afresh each time, since it moves as the page scrolls.
+    const scroller = rootRef.current?.closest('main') as HTMLElement | null
+    const pinned = document.querySelector('.preview > .stage-row')
+    const place = () => {
+      const y = clamp(lastY - ref.current!.getBoundingClientRect().top - grab, RULER_H - 24, lowest + 24)
+      to = slots.reduce((best, t, k) => (Math.abs(t - y) < Math.abs(slots[best] - y) ? k : best), from)
+      setRowDrag({ id, y, to, settle: false })
+    }
+    let raf = 0
+    const edge = () => {
+      raf = requestAnimationFrame(edge)
+      if (!moved || !scroller) return
+      const m = scroller.getBoundingClientRect()
+      const pin = pinned?.getBoundingClientRect()
+      const viewTop = pin && pin.bottom > m.top ? pin.bottom : m.top
+      const zone = 48
+      const step =
+        lastY < viewTop + zone ? -Math.ceil((viewTop + zone - lastY) / 4) : lastY > m.bottom - zone ? Math.ceil((lastY - (m.bottom - zone)) / 4) : 0
+      if (!step) return
+      const before = scroller.scrollTop
+      scroller.scrollTop = before + step
+      if (scroller.scrollTop !== before) place()
+    }
+    raf = requestAnimationFrame(edge)
+    const mv = (ev: PointerEvent) => {
+      if (ev.buttons === 0) return finish(false)
+      lastY = ev.clientY
+      if (!moved && Math.abs(ev.clientY - y0) < 3) return
+      moved = true
+      place()
+    }
+    const esc = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return
+      ev.preventDefault()
+      ev.stopImmediatePropagation()
+      finish(true)
+    }
+    const away = () => finish(true)
+    const up = () => finish(false)
+    let done = false
+    function finish(back: boolean) {
+      if (done) return
+      done = true
+      cancelAnimationFrame(raf)
+      window.removeEventListener('pointermove', mv)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', away)
+      window.removeEventListener('keydown', esc, true)
+      window.removeEventListener('blur', away)
+      if (!moved) return
+      const k = back ? from : to
+      const next = insertRow(order0, id, k)
+      // It glides into its slot, then the order is kept (with nothing left to move).
+      setRowDrag({ id, y: slots[k], to: k, settle: true })
+      window.clearTimeout(rowTimer.current)
+      rowTimer.current = window.setTimeout(
+        () => {
+          if (!sameOrder(next, order0)) keepOrder(next)
+          setRowDrag(null)
+        },
+        still() ? 0 : ROW_MS,
+      )
+    }
+    window.addEventListener('pointermove', mv)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', away)
+    window.addEventListener('keydown', esc, true)
+    window.addEventListener('blur', away)
+  }
+
   // Above the top track (a new one) a block shows raised over the ruler, still inside the timeline.
-  const trackTop = (t: number) => (t >= tracks ? ovTop - 16 : ovTop + (tracks - 1 - t) * OV_ROW)
+  const trackTop =(t: number) => (t >= tracks ? ovTop - 16 : ovTop + (tracks - 1 - t) * OV_ROW)
 
   // ---- Clips -----------------------------------------------------------------------------
   // Press a tile to select it (purple outline and edge bars) and put the playhead there. Drag
@@ -1381,7 +1560,7 @@ export function ProjectTimeline(p: Props) {
   useEffect(() => {
     if (!selected) return
     const onDown = (e: PointerEvent) => {
-      if (!(e.target as Element).closest('.timeline, .ov, .aim, .layer-card, .box-mover, .box-handle, .floating-card')) setSelected(null)
+      if (!(e.target as Element).closest('.timeline, .ov, .aim, .layer-card, .box-mover, .box-handle, .floating-card, .ctx-menu')) setSelected(null)
     }
     document.addEventListener('pointerdown', onDown)
     return () => document.removeEventListener('pointerdown', onDown)
@@ -1416,10 +1595,6 @@ export function ProjectTimeline(p: Props) {
     const limit = k === ghosts.length - 1 ? w - GHOST_W : ghosts[k + 1].x - GHOST_W - 2
     if (ghosts[k].x > limit) ghosts[k].x = limit
   }
-  const zoomLaneH = focusView ? FOCUS_H : LANE_H
-  const speedTop = zoomTop + zoomLaneH + LANE_GAP
-  const textTop = speedTop + LANE_H + LANE_GAP
-  const soundTop = textTop + LANE_H + LANE_GAP
 
   const popW = Math.min(POP_W, w || POP_W)
   const popPlace = (t: number, laneBottom: number, pw = popW) => {
@@ -1508,7 +1683,7 @@ export function ProjectTimeline(p: Props) {
         style={{ '--strip-top': `${RULER_H}px`, '--strip-h': `${MAIN_H}px` } as React.CSSProperties}
         onPointerMove={onHover}
         onPointerLeave={leaveLanes}
-        onPointerDownCapture={commitHover}
+        onPointerDownCapture={(e) => ((e.target as Element).closest('.tl-gutter') ? endHover() : commitHover())}
         onContextMenu={(e) => {
           // Text boxes and the pop-ups keep the browser's own menu.
           if (!p.onMenu || typingIn(e.target) || (e.target as Element).closest('.tl-pop, .cut-card')) return
@@ -1520,30 +1695,32 @@ export function ProjectTimeline(p: Props) {
         {/* Each row's name, in a gutter to the left of the rows (which clip what runs past
             their ends when the timeline is zoomed in), so a name never sits on a block. */}
         <div className="tl-gutter">
-          <span className="tl-lanename" style={{ top: ovTop, height: ovH }}>
-            On top
-          </span>
-          <span className="tl-lanename" style={{ top: mainTop, height: MAIN_H }}>
-            Clips
-          </span>
-          {focusView ? (
-            <button className="tl-back" style={{ top: zoomTop + zoomLaneH / 2 }} onPointerDown={(e) => e.stopPropagation()} onClick={() => setSelected(null)}>
-              ‹ All zooms
-            </button>
-          ) : (
-            <span className="tl-lanename" style={{ top: zoomTop, height: zoomLaneH }}>
-              Zoom
-            </span>
+          {ROW_IDS.map((id) =>
+            id === 'zoom' && focusView ? (
+              <button key={id} className="tl-back" style={{ top: zoomTop + zoomLaneH / 2 }} onPointerDown={(e) => e.stopPropagation()} onClick={() => setSelected(null)}>
+                ‹ All zooms
+              </button>
+            ) : (
+              <span
+                key={id}
+                className={`tl-lanename movable ${rowDrag?.id === id ? 'lifted' : ''}`}
+                style={{ top: shownTops[id], height: rowH[id], transition: rowMoves(id) ? `top ${ROW_MS}ms ${ROW_EASE}` : undefined }}
+                title={`Drag to move the ${ROW_NAMES[id]} row up or down`}
+                onPointerDown={pressRowName(id)}
+                onPointerMove={(e) => e.stopPropagation()}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setRowMenu({ x: e.clientX, y: e.clientY })
+                }}
+              >
+                <span className="row-grip" aria-hidden>
+                  <GripGlyph />
+                </span>
+                {ROW_NAMES[id]}
+              </span>
+            ),
           )}
-          <span className="tl-lanename" style={{ top: speedTop, height: LANE_H }}>
-            Speed
-          </span>
-          <span className="tl-lanename" style={{ top: textTop, height: LANE_H }}>
-            Text
-          </span>
-          <span className="tl-lanename" style={{ top: soundTop, height: SOUND_H }}>
-            Sound
-          </span>
         </div>
         <div className="tl-ruler" style={{ height: RULER_H }} onPointerDown={scrub}>
           {p.commentMarks
@@ -1572,8 +1749,11 @@ export function ProjectTimeline(p: Props) {
             ))}
         </div>
 
+        {/* The rows, in the order you've put them in (see pressRowName): a column whose items
+            take that order, so each row keeps its own place in the code. */}
+        <div className="tl-rows" style={{ gap: LANE_GAP }}>
         {/* Overlay tracks: the highest track at the top. */}
-        <div className={`ov-tracks ${tracks ? '' : 'empty'}`} style={{ height: ovH, marginBottom: LANE_GAP }} onPointerDown={() => setSelected(null)}>
+        <div className={`ov-tracks ${tracks ? '' : 'empty'}${rowCls('layers')}`} style={{ height: ovH, ...rowStyle('layers') }} onPointerDown={() => setSelected(null)}>
           {!tracks && (
             <span
               className={`ov-hint ${drag || dropping?.zone === 'layer' ? 'on' : ''}`}
@@ -1644,7 +1824,7 @@ export function ProjectTimeline(p: Props) {
           )}
         </div>
 
-        <div className={`ptl-clips ${settling ? 'settling' : ''}`} style={{ height: MAIN_H }} onPointerDown={(e) => e.target === e.currentTarget && scrub(e)}>
+        <div className={`ptl-clips ${settling ? 'settling' : ''}${rowCls('clips')}`} style={{ height: MAIN_H, ...rowStyle('clips') }} onPointerDown={(e) => e.target === e.currentTarget && scrub(e)}>
           {tiles.map((t, k) => {
             const on = selKeys.includes(t.key)
             const box = tileBox(t, k)
@@ -1820,7 +2000,7 @@ export function ProjectTimeline(p: Props) {
           )}
         </div>
 
-        <div className={`tl-lane zoom-lane ${focusView ? 'focus' : ''}`} style={{ height: zoomLaneH, marginTop: LANE_GAP }} onPointerDown={(e) => (focusView ? scrub(e) : setSelected(null))}>
+        <div className={`tl-lane zoom-lane ${focusView ? 'focus' : ''}${rowCls('zoom')}`} style={{ height: zoomLaneH, ...rowStyle('zoom') }} onPointerDown={(e) => (focusView ? scrub(e) : setSelected(null))}>
           {joins.map((t, i) => (
             <span key={`j${i}`} className="ptl-join" style={{ left: lp(t) }} />
           ))}
@@ -1911,7 +2091,7 @@ export function ProjectTimeline(p: Props) {
             }),
           )}
         </div>
-        <div className={`tl-lane speed-lane ${focusView ? 'dim' : ''}`} style={{ height: LANE_H, marginTop: LANE_GAP }} onPointerDown={() => setSelected(null)}>
+        <div className={`tl-lane speed-lane ${focusView ? 'dim' : ''}${rowCls('speed')}`} style={{ height: LANE_H, ...rowStyle('speed') }} onPointerDown={() => setSelected(null)}>
           {joins.map((t, i) => (
             <span key={`j${i}`} className="ptl-join" style={{ left: lp(t) }} />
           ))}
@@ -1936,7 +2116,7 @@ export function ProjectTimeline(p: Props) {
           )}
         </div>
 
-        <div className={`tl-lane text ${focusView ? 'dim' : ''}`} style={{ height: LANE_H, marginTop: LANE_GAP }} onPointerDown={() => setSelected(null)}>
+        <div className={`tl-lane text ${focusView ? 'dim' : ''}${rowCls('text')}`} style={{ height: LANE_H, ...rowStyle('text') }} onPointerDown={() => setSelected(null)}>
           {joins.map((t, i) => (
             <span key={`j${i}`} className="ptl-join" style={{ left: lp(t) }} />
           ))}
@@ -1953,7 +2133,7 @@ export function ProjectTimeline(p: Props) {
           })}
         </div>
 
-        <div className={`tl-lane sound ${focusView ? 'dim' : ''}`} style={{ height: SOUND_H, marginTop: LANE_GAP }} onPointerDown={() => setSelected(null)}>
+        <div className={`tl-lane sound ${focusView ? 'dim' : ''}${rowCls('sound')}`} style={{ height: SOUND_H, ...rowStyle('sound') }} onPointerDown={() => setSelected(null)}>
           {joins.map((t, i) => (
             <span key={`j${i}`} className="ptl-join" style={{ left: lp(t) }} />
           ))}
@@ -1987,6 +2167,9 @@ export function ProjectTimeline(p: Props) {
             )
           })}
         </div>
+
+        </div>
+        {rowDrag && !rowDrag.settle && <div className="row-drop" style={{ top: landTop - LANE_GAP / 2 }} />}
 
         {hoverT !== null && !dragging && inV(hoverT) && <div className="tl-hover" style={{ left: lp(hoverT) }} />}
         {snap && inV(snap.t) && <div className={`tl-snap ${snap.hit ? 'hit' : ''}`} style={{ left: lp(snap.t) }} />}
@@ -2153,6 +2336,15 @@ export function ProjectTimeline(p: Props) {
           </div>,
           document.body,
         )}
+      {rowMenu && (
+        <ContextMenu
+          x={rowMenu.x}
+          y={rowMenu.y}
+          label="Timeline rows"
+          onClose={() => setRowMenu(null)}
+          items={[{ label: 'Reset row order', disabled: sameOrder(rowOrder, ROW_IDS), onPick: () => keepOrder(ROW_IDS) }]}
+        />
+      )}
     </div>
   )
 }
@@ -2499,6 +2691,15 @@ function MediaGlyph() {
       <rect x="2.5" y="4" width="15" height="12" rx="2" />
       <circle cx="7" cy="8.25" r="1.4" />
       <path d="M2.75 14.25 7.5 10.5l3 2.5 2.75-2.25 4.25 3.5" />
+    </svg>
+  )
+}
+
+// Six dots (⋮⋮) beside a row's name: you can pick the row up and move it.
+function GripGlyph() {
+  return (
+    <svg viewBox="0 0 8 12" width="8" height="12" aria-hidden fill="currentColor">
+      {[1.5, 6].map((x) => [1.5, 6, 10.5].map((y) => <circle key={`${x}${y}`} cx={x + 0.5} cy={y} r="1.1" />))}
     </svg>
   )
 }

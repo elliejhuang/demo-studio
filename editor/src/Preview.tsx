@@ -250,6 +250,32 @@ const zoomOnFrame = (z: Zoom, r: Rect): Zoom =>
         ...(z.pans ? { pans: z.pans.map((q) => ({ ...q, x: r.x + q.x * r.w, y: r.y + q.y * r.h })) } : {}),
       }
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+const r3 = (v: number) => Math.round(v * 1000) / 1000
+
+// What ⌘C copied: the selected thing(s) as they were then. Zooms and speed sections are in
+// their clip's recording time; clips are the tiles (a whole clip or one piece of it).
+type Copied =
+  | { kind: 'text'; items: TextOverlay[] }
+  | { kind: 'sound'; items: SoundCue[] }
+  | { kind: 'layer'; items: Layer[] }
+  | { kind: 'zoom'; items: Zoom[] }
+  | { kind: 'speed'; items: SpeedSection[] }
+  | { kind: 'clip'; items: Seg[] }
+
+// A clip's copy with new ids for it and everything in it, so it never gets mixed up with the original.
+function cloneClip(c: ClipState): ClipState {
+  const e = c.edit
+  return {
+    ...c,
+    id: newId(),
+    edit: {
+      ...e,
+      cuts: e.cuts.map((x) => ({ ...x, id: newId() })),
+      speeds: e.speeds.map((x) => ({ ...x, id: newId() })),
+      zooms: e.zooms.map((z) => ({ ...z, id: newId(), ...(z.pans ? { pans: z.pans.map((q) => ({ ...q, id: newId() })) } : {}) })),
+    },
+  }
+}
 
 // The first kept moment of a clip.
 function startOf(e: EditState) {
@@ -1577,6 +1603,16 @@ export function Preview({
         return
       }
       if (e.key === 'Escape' && !typing) cancelCommentingRef.current()
+      // ⌘C ⌘V ⌘D on the timeline's things; never in a text field, and ⌘C leaves words you've
+      // highlighted on the page to the browser.
+      const cmd = e.key.toLowerCase()
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && !typing && (cmd === 'c' || cmd === 'v' || cmd === 'd')) {
+        if (cmd === 'c' && window.getSelection()?.toString()) return
+        if (cmd === 'd') e.preventDefault() // never the browser's bookmark
+        if (e.repeat && cmd !== 'd') return
+        if (copyKeys.current[cmd]()) e.preventDefault()
+        return
+      }
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing) {
         e.preventDefault()
         undoRef.current()
@@ -1689,16 +1725,16 @@ export function Preview({
   }
   // Right-click on the timeline (at a moment) or on the video (at the playhead): the tools, at
   // that moment. On the video, Comment pins the note where you clicked.
-  const [menu, setMenu] = useState<{ x: number; y: number; pin?: { x: number; y: number } } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; pin?: { x: number; y: number }; sel: Sel | null } | null>(null)
   const openMenu = (x: number, y: number, t?: number) => {
     if (t !== undefined) seekProject(t)
     pause()
     let pin: { x: number; y: number } | undefined
     const box = t === undefined ? zoomRef.current?.getBoundingClientRect() : undefined
     if (box && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) pin = { x: (x - box.left) / box.width, y: (y - box.top) / box.height }
-    setMenu({ x, y, pin })
+    setMenu({ x, y, pin, sel: live.current.selected })
   }
-  const menuItems = (pin?: { x: number; y: number }): MenuItem[] => [
+  const menuItems = (pin?: { x: number; y: number }, sel: Sel | null = null): MenuItem[] => [
     { label: 'Zoom', onPick: addZoom },
     { label: 'Speed', onPick: addSpeed },
     { label: 'Sound', onPick: () => addSound() },
@@ -1715,9 +1751,191 @@ export function Preview({
       },
     },
     { label: 'Marker', keys: 'M', onPick: addMarker },
+    { label: 'Copy', keys: '⌘C', disabled: !copyOf(sel), onPick: () => copySel(sel) },
+    { label: 'Paste', keys: '⌘V', disabled: !hasCopy, onPick: () => pasteCopy() },
+    { label: 'Duplicate', keys: '⌘D', disabled: !copyOf(sel), onPick: () => duplicateSel(sel) },
   ]
   const addMarkerRef = useRef(addMarker)
   addMarkerRef.current = addMarker
+
+  // ---- Copy, paste, duplicate (⌘C ⌘V ⌘D) -----------------------------------------------
+  // Copy keeps the selected thing(s). Paste puts them at the playhead, several keeping their
+  // timing to each other; Duplicate puts the copy right after the original (a clip goes in
+  // right after it). Each is one undo step and selects what it made.
+  const copied = useRef<Copied | null>(null)
+  const [hasCopy, setHasCopy] = useState(false)
+  const copyOf = (sel: Sel | null): Copied | null => {
+    if (!sel) return null
+    const { doc } = live.current
+    const some = <T,>(items: T[]) => (items.length ? items : null)
+    if (sel.kind === 'text') {
+      const items = some(doc.edit.overlays.filter((o) => o.id === sel.id))
+      return items && { kind: 'text', items }
+    }
+    if (sel.kind === 'sound') {
+      const items = some(doc.edit.sounds.filter((s) => s.id === sel.id))
+      return items && { kind: 'sound', items }
+    }
+    if (sel.kind === 'layer') {
+      const ids = selIds(sel, 'layer')
+      const items = some(doc.layers.filter((l) => ids.includes(l.id)))
+      return items && { kind: 'layer', items }
+    }
+    if (sel.kind === 'zoom' || sel.kind === 'speed') {
+      const c = doc.clips.find((x) => x.id === sel.clip)
+      if (!c) return null
+      if (sel.kind === 'zoom') {
+        const items = some(c.edit.zooms.filter((z) => z.id === sel.id))
+        return items && { kind: 'zoom', items }
+      }
+      const items = some(c.edit.speeds.filter((s) => s.id === sel.id))
+      return items && { kind: 'speed', items }
+    }
+    if (sel.kind === 'clip') {
+      const keys = selIds(sel, 'clip')
+      const items = some(segsOf(tilesNow().filter((t) => keys.includes(t.key))))
+      return items && { kind: 'clip', items }
+    }
+    return null
+  }
+  const copySel = (sel: Sel | null = live.current.selected) => {
+    const c = copyOf(sel)
+    if (!c) return false
+    copied.current = c
+    setHasCopy(true)
+    return true
+  }
+  // Puts `what` in: at the playhead, or (`after`) right after where it came from.
+  const place = (what: Copied, after: boolean, from?: Sel | null) => {
+    const { doc, lay, zoom: zs } = live.current
+    const total = lay.total
+    const T = clamp(nowT(), 0, total)
+    const noRoom = () => {
+      showToast(after ? 'No room after it' : 'No room for it at the playhead')
+      return false
+    }
+    lastChangeAt.current = 0 // its own undo step
+    if (what.kind === 'text') {
+      const s0 = Math.min(...what.items.map((o) => o.start))
+      const d = after ? Math.max(...what.items.map((o) => o.end)) - s0 : T - s0
+      const made = what.items
+        .map((o) => ({ ...o, id: newId(), start: r3(o.start + d), end: r3(Math.min(o.end + d, total)) }))
+        .filter((o) => o.end - o.start >= 0.1)
+      if (!made.length) return noRoom()
+      setProject((e) => ({ ...e, overlays: [...e.overlays, ...made] }))
+      setSelected({ kind: 'text', id: made[0].id })
+      return true
+    }
+    if (what.kind === 'sound') {
+      const t0 = Math.min(...what.items.map((s) => s.t))
+      const d = after ? Math.max(...what.items.map((s) => s.t)) - t0 + 0.5 : T - t0
+      const made = what.items.map((s) => ({ ...s, id: newId(), t: r3(s.t + d) })).filter((s) => s.t < total - 0.05)
+      if (!made.length) return noRoom()
+      setProject((e) => ({ ...e, sounds: [...e.sounds, ...made] }))
+      setSelected({ kind: 'sound', id: made[0].id })
+      return true
+    }
+    if (what.kind === 'layer') {
+      const s0 = Math.min(...what.items.map((l) => l.start))
+      const d = after ? Math.max(...what.items.map((l) => l.end)) - s0 : T - s0
+      const all = [...doc.layers]
+      const made: Layer[] = []
+      for (const l of what.items) {
+        const start = r3(l.start + d)
+        const end = r3(Math.min(l.end + d, total))
+        if (end - start < 0.2) continue
+        const n: Layer = { ...l, id: newId(), start, end, track: freeTrack(all, start, end, l.track ?? 0) }
+        all.push(n)
+        made.push(n)
+      }
+      if (!made.length) return noRoom()
+      setLayers((ls) => [...ls, ...made])
+      const ids = made.map((l) => l.id)
+      setSelected(ids.length > 1 ? { kind: 'layer', id: ids[0], ids } : { kind: 'layer', id: ids[0] })
+      return true
+    }
+    if (what.kind === 'zoom' || what.kind === 'speed') {
+      // Into the same clip (Duplicate) or the clip under the playhead (Paste).
+      const c = after ? doc.clips.find((x) => x.id === from?.clip) : doc.clips[pos.current.i]
+      if (!c) return false
+      const { trim } = c.edit
+      if (what.kind === 'zoom') {
+        const spans = what.items.map((z) => zoomSpan(z, zs))
+        const t0 = Math.min(...what.items.map((z) => z.t))
+        const d = after ? Math.max(...spans.map((s) => s.end)) - Math.min(...spans.map((s) => s.start)) : pos.current.r - t0
+        const made = what.items
+          .map((z) => ({
+            ...z,
+            id: newId(),
+            t: r3(z.t + d),
+            ...(z.pans ? { pans: z.pans.map((q) => ({ ...q, id: newId(), t: r3(q.t + d) })) } : {}),
+          }))
+          .filter((z) => z.t >= trim.start && z.t <= trim.end)
+        if (!made.length) return noRoom()
+        setClipEdit(c.id, (e) => ({ ...e, zooms: [...e.zooms, ...made] }))
+        setSelected({ kind: 'zoom', id: made[0].id, clip: c.id })
+        return true
+      }
+      // Speed sections never overlap: each copy is cut short at the next one, and none goes
+      // where one already is.
+      const s0 = Math.min(...what.items.map((s) => s.start))
+      const d = after ? Math.max(...what.items.map((s) => s.end)) - s0 : pos.current.r - s0
+      const taken = [...c.edit.speeds]
+      const made: SpeedSection[] = []
+      for (const s of what.items) {
+        const start = r3(Math.max(s.start + d, trim.start))
+        if (taken.some((x) => start >= x.start - 0.01 && start < x.end - 0.01)) continue
+        const next = Math.min(...taken.filter((x) => x.start >= start).map((x) => x.start), Infinity)
+        const end = r3(Math.min(s.end + d, trim.end, next))
+        if (end - start < 0.3) continue
+        const n = { ...s, id: newId(), start, end }
+        taken.push(n)
+        made.push(n)
+      }
+      if (!made.length) return noRoom()
+      setClipEdit(c.id, (e) => ({ ...e, speeds: [...e.speeds, ...made] }))
+      setSelected({ kind: 'speed', id: made[0].id, clip: c.id })
+      return true
+    }
+    // Clips: Duplicate puts the copies right after the last one copied; Paste puts them at the
+    // join nearest the playhead.
+    const all = tilesNow()
+    let to: number
+    if (after) {
+      const keys = selIds(from ?? null, 'clip')
+      to = Math.max(...all.map((t, k) => (keys.includes(t.key) ? k + 1 : -1)))
+      if (to < 0) return false
+    } else {
+      to = all.findIndex((t) => (projectTimeOf(t.index, t.a) + projectTimeOf(t.index, t.b)) / 2 > T)
+      if (to < 0) to = all.length
+    }
+    const clones = new Map<string, ClipState>()
+    const made: Seg[] = what.items.map((s) => {
+      let c = clones.get(s.clip.id)
+      if (!c) clones.set(s.clip.id, (c = cloneClip(s.clip)))
+      return { ...s, clip: c }
+    })
+    const segs = segsOf(all)
+    segs.splice(to, 0, ...made)
+    const next = rearrange(segs, zs)
+    const ts = tilesOf(next, layout(next)).slice(to, to + made.length)
+    setClips(() => next, { commit: true })
+    if (!ts.length) return true
+    setFocusId(ts[0].clip.id)
+    setSelected(ts.length > 1 ? { kind: 'clip', id: ts[0].key, ids: ts.map((t) => t.key) } : { kind: 'clip', id: ts[0].key })
+    afterRender.current = () => {
+      const i = live.current.doc.clips.findIndex((c) => c.id === ts[0].clip.id)
+      if (i >= 0) seekClip(i, ts[0].a)
+    }
+    return true
+  }
+  const pasteCopy = () => !!copied.current && place(copied.current, false)
+  const duplicateSel = (sel: Sel | null = live.current.selected) => {
+    const c = copyOf(sel)
+    return !!c && place(c, true, sel)
+  }
+  const copyKeys = useRef({ c: copySel, v: pasteCopy, d: duplicateSel })
+  copyKeys.current = { c: () => copySel(), v: pasteCopy, d: () => duplicateSel() }
   const patchText = (id: string, patch: Partial<TextOverlay>) =>
     setProject((e) => ({ ...e, overlays: e.overlays.map((o) => (o.id === id ? { ...o, ...patch } : o)) }))
 
@@ -2362,7 +2580,44 @@ export function Preview({
       if (skip.has(l.id) || !data || !layerShowsNow(l)) continue
       out.push(fitInBox(l.box, screenAspect, data.video.width / data.video.height, l.fit))
     }
+    return [...out, ...textBoxesNow(skip)]
+  }
+  // The text showing now, each as the box it draws (its own edges, a label's included), in the
+  // recording area's fractions: what other things line up with.
+  const textBoxesNow = (skip: Set<string>): Box[] => {
+    const a = screenRef.current?.getBoundingClientRect()
+    if (!a?.width || !a.height) return []
+    const out: Box[] = []
+    for (const [id, el] of textEls.current) {
+      if (skip.has(id) || getComputedStyle(el).visibility !== 'visible') continue
+      const r = el.getBoundingClientRect()
+      out.push({ x: (r.left - a.left) / a.width, y: (r.top - a.top) / a.height, w: r.width / a.width, h: r.height / a.height })
+    }
     return out
+  }
+  // Dragging text on the video: its box moves like a picture's, snapping its edges and middle to
+  // the frame, the recording area and the other pictures and text (Option or ⌘ turns that off,
+  // Esc puts it back). It can hang out past the frame's edge, but 24px of it always stay inside.
+  // x and y are the anchor `align` sets (left edge, middle or right edge; the vertical middle).
+  const dragTextOnVideo = (e: React.PointerEvent, o: TextOverlay, el: HTMLElement, onClick: () => void) => {
+    const a = screenRef.current?.getBoundingClientRect()
+    if (!a?.width || !a.height) return
+    const r = el.getBoundingClientRect()
+    const box = { x: (r.left - a.left) / a.width, y: (r.top - a.top) / a.height, w: r.width / a.width, h: r.height / a.height }
+    const shift = o.align === 'left' ? 0 : o.align === 'right' ? box.w : box.w / 2
+    dragBox(e, {
+      box,
+      mode: 'move',
+      keep: 24,
+      others: boxesNow(o.id),
+      area: screenBox,
+      frame: layoutFrame.area,
+      onGuides: setGuides,
+      onStart: beginGesture,
+      onEnd: endGesture,
+      onClick,
+      onChange: (b) => patchText(o.id, { x: Math.round((b.x + shift) * 1e4) / 1e4, y: Math.round((b.y + b.h / 2) * 1e4) / 1e4 }),
+    })
   }
   // Several layers picked: each shows an outline on the video.
   const pickedLayers = selIds(selected, 'layer')
@@ -2649,18 +2904,20 @@ export function Preview({
           </div>
         )}
         {boxMoverEl}
-        <TextLayer
+      </div>
+      {/* Text: over the recording area but not clipped by it, so it can go anywhere in the frame. */}
+      <TextLayer
+          place={{ left: layoutFrame.screen.left, top: layoutFrame.screen.top, width: layoutFrame.screen.width, height: layoutFrame.screen.height }}
           overlays={doc.edit.overlays}
           selectedId={selected?.kind === 'text' ? selected.id : null}
           editingId={exportMode ? null : editingText}
           interactive={!exportMode && !commenting}
           register={textRef}
           onSelect={(id) => setSelected({ kind: 'text', id })}
-          onMove={(id, x, y) => patchText(id, { x, y })}
+          onDrag={dragTextOnVideo}
           onEdit={setEditingText}
           onText={(id, text) => patchText(id, { text })}
         />
-      </div>
       <div className="fade-black" ref={blackRef} aria-hidden />
       {warmths.length > 0 && (
         <svg className="color-defs" width="0" height="0" aria-hidden>
@@ -3024,7 +3281,7 @@ export function Preview({
         {stageWrapEl}
         {sides && <div className="side-col right">{headRight}</div>}
       </div>
-      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.pin)} onClose={() => setMenu(null)} label="Add at the playhead" />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.pin, menu.sel)} onClose={() => setMenu(null)} label="At the playhead" />}
       {toast && (
         <div className="toast" role="status">
           {toast}

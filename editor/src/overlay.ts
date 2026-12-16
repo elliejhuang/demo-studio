@@ -21,7 +21,21 @@ export interface TextOverlay {
   // The ready-made title it was made from (left out: plain text). 'lower-third' shows the lines
   // after the first one smaller, as the place or role under a name.
   template?: TextTemplate
+  // The text's colour, as #rrggbb (left out: the preset's own, white or near-black).
+  color?: string
+  // false takes away the soft shadow (under plain text, or around a label). Left out: it has one.
+  shadow?: false
 }
+
+// The text colours offered as swatches; any other #rrggbb can be picked too.
+export const TEXT_COLORS: { id: string; title: string }[] = [
+  { id: '#ffffff', title: 'White' },
+  { id: '#1a1a1f', title: 'Black' },
+  { id: '#5b5bf0', title: 'Purple' },
+  { id: '#ff8a3d', title: 'Orange' },
+  { id: '#38b6ff', title: 'Blue' },
+]
+export const isTextColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
 
 export type TextTemplate = 'title' | 'lower-third' | 'note'
 export const TEXT_TEMPLATE_IDS: TextTemplate[] = ['title', 'lower-third', 'note']
@@ -96,6 +110,8 @@ export function normalizeOverlay(o: Partial<TextOverlay> & { id: string; start: 
     fadeIn: Math.max(0, num(o.fadeIn, TEXT_DEFAULTS.fadeIn)),
     fadeOut: Math.max(0, num(o.fadeOut, TEXT_DEFAULTS.fadeOut)),
     ...(TEXT_TEMPLATE_IDS.includes(o.template as TextTemplate) ? { template: o.template } : {}),
+    ...(isTextColor(o.color) ? { color: o.color.toLowerCase() } : {}),
+    ...(o.shadow === false ? { shadow: false as const } : {}),
   }
 }
 
@@ -122,23 +138,25 @@ export function overlayCss(o: TextOverlay): CSSProperties {
     fontWeight: o.weight === 'bold' ? 650 : 450,
     textAlign: o.align,
   }
+  // A colour of its own replaces the preset's; shadow: false takes the shadow away.
+  const shade = o.shadow !== false
   if (o.preset === 'plain')
-    return { ...base, color: '#fff', textShadow: '0 0.04em 0.12em rgba(0,0,0,0.45), 0 0.08em 0.5em rgba(0,0,0,0.35)' }
+    return { ...base, color: o.color ?? '#fff', textShadow: shade ? '0 0.04em 0.12em rgba(0,0,0,0.45), 0 0.08em 0.5em rgba(0,0,0,0.35)' : 'none' }
   if (o.preset === 'light')
     return {
       ...base,
-      color: '#1a1a1f',
+      color: o.color ?? '#1a1a1f',
       background: 'rgba(255,255,255,0.95)',
       padding: '0.32em 0.62em',
       borderRadius: '0.45em',
-      boxShadow: '0 0.08em 0.5em rgba(0,0,0,0.16)',
+      boxShadow: shade ? '0 0.08em 0.5em rgba(0,0,0,0.16)' : 'none',
     }
   return {
     ...base,
-    color: '#fff',
+    color: o.color ?? '#fff',
     background: 'rgba(22,22,26,0.86)',
     padding: '0.32em 0.62em',
     borderRadius: '0.45em',
-    boxShadow: '0 0.08em 0.5em rgba(0,0,0,0.2)',
+    boxShadow: shade ? '0 0.08em 0.5em rgba(0,0,0,0.2)' : 'none',
   }
 }
