@@ -4544,9 +4544,6 @@ body.box-dragging * {
   justify-self: start;
   font-size: 13px;
 }
-.export-panel .export-hint {
-  margin: -2px 0 0 38px;
-}
 .export-panel .export-go {
   width: 100%;
 }
@@ -5291,6 +5288,13 @@ span.side-icon.quiet:hover {
   font-size: 12px;
   color: #6a6a74;
 }
+/* A thin line between groups of a menu. */
+.ctx-sep {
+  height: 1px;
+  margin: 4px 6px;
+  border: 0;
+  background: #ececf0;
+}
 
 /* ---- Dragging a clip or layer: a lifted copy follows the pointer anywhere (fixed to the
    window), and the timeline keeps an empty slot where it will land. ---- */
@@ -5906,42 +5910,6 @@ aside > * {
   top: 5px;
   width: 22px;
 }
-/* Remove pauses and its Gentle / Tight choice, as one control: the choice is a quiet
-   select that reads like the toolbar's own buttons. */
-.pause-tool {
-  display: inline-flex;
-  align-items: center;
-}
-.ptl-head .tl-toolbar .pause-mode {
-  appearance: none;
-  width: auto;
-  min-width: 0;
-  height: 30px;
-  margin-left: -6px;
-  padding: 0 22px 0 8px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a8a94' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 8px center / 9px 6px;
-  color: #a9a9b3;
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-.ptl-head .tl-toolbar .pause-mode:hover {
-  background-color: #4c4c54;
-  color: #ececf0;
-}
-.ptl-head .tl-toolbar .pause-mode:focus-visible {
-  outline: 2px solid #8a8aff;
-  outline-offset: -2px;
-}
-.timeline.ptl.light .ptl-head .tl-toolbar .pause-mode {
-  color: #5f5f69;
-}
-.timeline.ptl.light .ptl-head .tl-toolbar .pause-mode:hover {
-  background-color: #d6d6dc;
-  color: #1a1a1f;
-}
 /* A join with its sound shifted (J- or L-cut): a small dot under its mark. */
 .ptl-joint.shift::after {
   content: '';
@@ -5958,15 +5926,26 @@ aside > * {
   color: #5b5bf0;
 }
 .preset-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   padding-top: 10px;
   padding-bottom: 10px;
 }
 .preset-chips {
   flex-wrap: wrap;
+  margin: 0;
+}
+.preset-actions {
+  margin-left: auto;
+}
+.default-btn {
+  gap: 6px;
 }
 .look-extras,
 .fill-row {
-  margin-top: 4px;
+  margin-top: 10px;
   flex-wrap: wrap;
   gap: 12px;
 }
@@ -6048,15 +6027,6 @@ aside > * {
 }
 .export-panel .chips.four {
   grid-template-columns: repeat(4, 1fr);
-}
-.export-go-row {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 8px;
-}
-.export-go-row .btn:not(.primary) {
-  border: 0;
-  background: #e8e8ea;
 }
 
 /* ---- The editor fills the window, as in iMovie: the video on top (its share of the height set
@@ -6227,6 +6197,121 @@ details.more > .fields {
 .frame-row .tabs {
   margin-bottom: 12px;
 }
-.default-look {
-  justify-content: flex-end;
+
+/* ---- Tools: the timeline's whole-clip helpers, in one menu off the toolbar ---- */
+.ptl-head .tl-toolbar .tools-btn {
+  gap: 6px;
+}
+.tools-caret {
+  width: 9px;
+  height: 6px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.7;
+}
+.tools-menu {
+  min-width: 260px;
+}
+.tools-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tools-row > button[role='menuitem'] {
+  flex: 1;
+  min-width: 0;
+}
+.text-menu button:disabled {
+  color: #9a9aa2;
+  cursor: default;
+}
+.text-menu button:disabled:hover {
+  background: none;
+}
+.text-menu button:disabled .muted {
+  opacity: 0.7;
+}
+/* Gentle / Tight beside Remove pauses: small chips, like the rest. */
+.tools-menu .chips.mini {
+  flex: none;
+  gap: 2px;
+  margin: 0 4px 0 0;
+}
+.tools-menu .chips.mini button {
+  width: auto;
+  height: 24px;
+  padding: 0 8px 1px;
+  border-radius: 7px;
+  background: #e8e8ea;
+  font-size: 12px;
+}
+.tools-menu .chips.mini button:hover:not(.on) {
+  background: #dcdce0;
+}
+.tools-menu .chips.mini button.on {
+  background: #dcdcf7;
+  color: #3a3ab8;
+}
+/* The blurred-last-frame end screen in the Text menu. */
+.tpl-end.blurred {
+  background: linear-gradient(135deg, #c9c3cf, #8f8a99);
+}
+.tpl-end.blurred span {
+  background: #fff;
+}
+/* A clip card that opens upward grows from its bottom edge; its buttons wrap, never overflow. */
+.tl-pop.up {
+  transform-origin: bottom center;
+}
+.clip-pop .pop-actions {
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+/* Export's More: frame rate, loudness, motion blur, the .srt and Save frame, folded away. */
+.more-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: #6a6a74;
+  cursor: pointer;
+}
+.more-toggle:hover {
+  color: #1a1a1f;
+}
+.more-toggle .caret {
+  width: 12px;
+  height: 12px;
+  transition: transform 0.15s ease;
+}
+.export-more.open .more-toggle .caret {
+  transform: rotate(90deg);
+}
+.export-more-body {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+}
+.export-more-body > .reset-btn {
+  justify-self: start;
+}
+/* Speed's quick picks and Time-lapse fit the card's width on one line. */
+.speed-chips {
+  gap: 4px;
+}
+.speed-chips button {
+  padding-left: 9px;
+  padding-right: 9px;
+}
+/* A layer card's Remove sits in the stepper grid's last corner, so the card stays short. */
+.pop-trio .trio-remove {
+  align-self: end;
+  justify-self: end;
 }

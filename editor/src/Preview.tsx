@@ -48,7 +48,6 @@ import { paintGrain, GRAIN_STYLE } from './grain'
 import { EndScreenGuides } from './EndScreen'
 import { FillChoice, LookExtras, PresetRow } from './VlogTools'
 import { applyPreset, appliedPreset, withFill, type PresetId, type PresetState } from './presets'
-import { chapters } from './chapters'
 import { END_SCREEN_SECONDS, endScreenImage } from './EndScreen'
 import { SCENE_LEVELS, SCENE_NORMAL, sceneCuts, type SceneScore } from './scenes'
 import { useCaptions } from './CaptionsPanel'
@@ -2044,6 +2043,15 @@ export function Preview({
   const textBtn = useRef<HTMLButtonElement>(null)
   const closeTextMenu = useCallback(() => setTextMenu(false), [])
   useDismiss(textMenu, '.text-menu, .text-btn', closeTextMenu)
+  // Tools: the whole-clip helpers (each works on the selected clip, or every clip).
+  const [toolsMenu, setToolsMenu] = useState(false)
+  const toolsBtn = useRef<HTMLButtonElement>(null)
+  const closeToolsMenu = useCallback(() => setToolsMenu(false), [])
+  useDismiss(toolsMenu, '.tools-menu, .tools-btn', closeToolsMenu)
+  const runTool = (f: () => unknown) => {
+    setToolsMenu(false)
+    void f()
+  }
 
   // ---- Markers ------------------------------------------------------------------------
   // M drops a marker at the playhead (project time), like iMovie. One already there is
@@ -2071,52 +2079,22 @@ export function Preview({
     if (box && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) pin = { x: (x - box.left) / box.width, y: (y - box.top) / box.height }
     setMenu({ x, y, pin, sel: sel ?? live.current.selected })
   }
-  const menuItems = (pin?: { x: number; y: number }, sel: Sel | null = null): MenuItem[] => {
-    const sceneClip = sceneClipOf(sel)
-    return [
-    { label: 'Zoom', onPick: addZoom },
-    { label: 'Speed', onPick: addSpeed },
-    { label: 'Sound', onPick: () => addSound() },
-    { label: 'Text', keys: 'T', onPick: () => addText() },
-    { label: 'Blur area', onPick: () => addMask('blur', pin) },
-    { label: 'Spotlight', onPick: () => addMask('spotlight', pin) },
+  // Only what acts on the moment or spot you clicked: the tools with a toolbar button and a key
+  // (Zoom, Speed, Sound, Text, Comment, Marker) and the whole-video tools (in Tools) aren't here.
+  const deleteApi = useRef<(() => void) | null>(null)
+  const menuItems = (pin?: { x: number; y: number }, sel: Sel | null = null): MenuItem[] => [
     { label: 'Split', keys: '⌘B', onPick: splitAtPlayhead },
-    ...(sceneClip ? [{ label: findingScenes ? 'Finding scene changes…' : 'Split at scene changes', disabled: findingScenes, onPick: () => void splitScenes(sceneClip) }] : []),
-    { label: findingQuiet ? 'Finding quiet parts…' : 'Speed up quiet parts', disabled: findingQuiet, onPick: () => void speedUpQuiet() },
     { label: freezing ? 'Making freeze frame…' : 'Freeze frame', keys: '⌥F', disabled: freezing, onPick: () => void freezeFrame() },
-    { label: 'Trim start to here', keys: '⌥[', onPick: () => trimToHere('start') },
-    { label: 'Trim end to here', keys: '⌥]', onPick: () => trimToHere('end') },
-    ...(range ? [{ label: `Delete range (${(range.b - range.a).toFixed(1)}s)`, keys: '⌫', onPick: deleteRange }] : []),
-    ...captions.menuItems(sel),
-    {
-      label: pin ? 'Comment here' : 'Comment',
-      keys: 'C',
-      onPick: () => {
-        if (!pin) return startCommenting()
-        startCommenting()
-        const now = projectTimeOf(pos.current.i, pos.current.r)
-        setDraft({ t: Math.min(lay.total, Math.max(0, now)), x: pin.x, y: pin.y, text: '' })
-      },
-    },
-    { label: 'Marker', keys: 'M', onPick: addMarker },
-    ...(doc.markers.length ? [{ label: 'Copy chapters', onPick: copyChapters }] : []),
-    { label: makingEnd ? 'Making end screen…' : 'Add end screen', disabled: makingEnd, onPick: () => void addEndScreen() },
-    { label: 'Add end screen on last frame', disabled: makingEnd, onPick: () => void addEndScreen(true) },
-    { label: 'Copy', keys: '⌘C', disabled: !copyOf(sel), onPick: () => copySel(sel) },
+    range
+      ? { label: `Delete range (${(range.b - range.a).toFixed(1)}s)`, keys: '⌫', onPick: deleteRange }
+      : { label: 'Delete', keys: '⌫', disabled: !sel, onPick: () => deleteApi.current?.() },
+    { label: 'Copy', keys: '⌘C', disabled: !copyOf(sel), onPick: () => copySel(sel), sep: true },
     { label: 'Paste', keys: '⌘V', disabled: !hasCopy, onPick: () => pasteCopy() },
     { label: 'Duplicate', keys: '⌘D', disabled: !copyOf(sel), onPick: () => duplicateSel(sel) },
-    { label: savingFrame ? 'Saving frame…' : 'Save frame as PNG', disabled: savingFrame, onPick: () => void saveFramePng() },
+    { label: 'Blur area', onPick: () => addMask('blur', pin), sep: true },
+    { label: 'Spotlight', onPick: () => addMask('spotlight', pin) },
+    { ...captions.menuItem(sel), sep: true },
   ]
-  }
-  // YouTube chapters from the markers, onto the clipboard; what YouTube would refuse, said.
-  const copyChapters = () => {
-    const ch = chapters(live.current.doc.markers, live.current.lay.total)
-    void navigator.clipboard.writeText(ch.text).then(
-      () => showToast(ch.problems.length ? `Chapters copied. ${ch.problems[0]}` : 'Chapters copied for the description'),
-      () => showToast("Couldn't copy the chapters"),
-    )
-  }
-
   // ---- End screen ---------------------------------------------------------------------
   // A 15-second still card after the last clip (the end-screen colour, or the last frame
   // blurred) with a title on it, for YouTube's end-screen elements. It's a still-image clip.
@@ -2557,7 +2535,7 @@ export function Preview({
     window.clearTimeout(toastTimer.current)
     if (!stay) toastTimer.current = window.setTimeout(() => setToast(null), actions?.length ? 8000 : 4500)
   }
-  // Auto captions (CaptionsPanel.tsx): the menu items, the clip card's button, a caption's pop-up, the .srt.
+  // Auto captions (CaptionsPanel.tsx): the Tools and right-click item, a caption's pop-up, the .srt.
   const captions = useCaptions({
     overlays: doc.edit.overlays,
     live,
@@ -2711,6 +2689,16 @@ export function Preview({
     const c = live.current.doc.clips.find((x) => x.id === id)
     return c && infoOf(c.media).data.source.kind !== 'image' ? c.id : null
   }
+  // What the Tools menu says it acts on: the selected clip(s), or every clip (nothing with one clip).
+  const toolScope = doc.clips.length < 2 ? '' : selected?.kind === 'clip' ? (selIds(selected, 'clip').length > 1 ? 'Selected clips' : 'Selected clip') : 'Every clip'
+  // Scene changes: the selected clip, or the clip at the playhead (read when it's picked).
+  const sceneTargetNow = () => {
+    const sel = live.current.selected
+    if (sel?.kind === 'clip') return sceneClipOf(sel)
+    const c = live.current.doc.clips[pos.current.i]
+    return c && infoOf(c.media).data.source.kind !== 'image' ? c.id : null
+  }
+  const captionTool = captions.menuItem(selected)
 
   // ---- Clips on the timeline -----------------------------------------------------------
   // Each tile is a kept piece of a clip (see clipOps.ts). These change the clip list; what
@@ -3055,6 +3043,7 @@ export function Preview({
       }),
     )
   const [hasDefault, setHasDefault] = useState(!!savedDefault())
+  const [defaultMenu, setDefaultMenu] = useState<{ x: number; y: number } | null>(null)
   const saveAsDefault = async () => {
     if (await saveDefaultLook(defaultFrom(look, focus.cover, focus.device))) {
       setHasDefault(true)
@@ -3233,8 +3222,9 @@ export function Preview({
   // moves: a zoom or a cursor.
   const [blurChoice, setBlurChoice] = useState<boolean | null>(null)
   const motionBlur = blurChoice ?? doc.clips.some((c) => c.edit.zooms.length > 0 || infoOf(c.media).pointer.length > 0)
-  // Export MP4 opens a small panel with the size and loudness, and the Export button.
+  // Export opens a small panel: format, size and Export, with the rest under More.
   const [exportOpen, setExportOpen] = useState(false)
+  const [exportMore, setExportMore] = useState(false)
   const closeExport = useCallback(() => setExportOpen(false), [])
   useDismiss(exportOpen, '.export-anchor', closeExport)
   // Asks the server once on open (an export may already be running), then follows a running
@@ -4173,7 +4163,7 @@ export function Preview({
                     <span className="export-label" id="export-size">
                       Size <span className="muted">({exportGif ? 'width' : 'longest side'})</span>
                     </span>
-                    <div className="chips" role="group" aria-labelledby="export-size">
+                    <div className={`chips ${exportGif ? '' : 'four'}`} role="group" aria-labelledby="export-size">
                       {(exportGif ? GIF_SIZES : EXPORT_SIZES).map((x) => (
                         <button key={x.width} className={exportWidth === x.width ? 'on' : ''} aria-pressed={exportWidth === x.width} onClick={() => setExportWidth(x.width)}>
                           {x.title}
@@ -4182,60 +4172,67 @@ export function Preview({
                       ))}
                     </div>
                   </div>
-                  {!exportGif && (<>
-                  <div className="export-field">
-                    <span className="export-label" id="export-fps">
-                      Frame rate
-                    </span>
-                    <div className="chips four" role="group" aria-labelledby="export-fps">
-                      <button className={exportFps === 'match' ? 'on' : ''} aria-pressed={exportFps === 'match'} onClick={() => setExportFps('match')} title="The clips' own frame rate">
-                        Match
-                        <span className="chip-sub">{sourceFps}</span>
-                      </button>
-                      {EXPORT_RATES.map((f) => (
-                        <button key={f} className={exportFps === f ? 'on' : ''} aria-pressed={exportFps === f} onClick={() => setExportFps(f)}>
-                          {f}
-                          <span className="chip-sub">fps</span>
+                  {/* The rest, which rarely changes, folds away under More. */}
+                  <div className={`export-more ${exportMore ? 'open' : ''}`}>
+                    <button className="more-toggle" aria-expanded={exportMore} onClick={() => setExportMore((o) => !o)}>
+                      <svg className="caret" viewBox="0 0 12 12" aria-hidden>
+                        <path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                      More
+                    </button>
+                    {exportMore && (
+                      <div className="export-more-body">
+                        {!exportGif && (
+                          <>
+                            <div className="export-field">
+                              <span className="export-label" id="export-fps">
+                                Frame rate
+                              </span>
+                              <div className="chips four" role="group" aria-labelledby="export-fps">
+                                <button className={exportFps === 'match' ? 'on' : ''} aria-pressed={exportFps === 'match'} onClick={() => setExportFps('match')} title="The clips' own frame rate">
+                                  Match
+                                  <span className="chip-sub">{sourceFps}</span>
+                                </button>
+                                {EXPORT_RATES.map((f) => (
+                                  <button key={f} className={exportFps === f ? 'on' : ''} aria-pressed={exportFps === f} onClick={() => setExportFps(f)}>
+                                    {f}
+                                    <span className="chip-sub">fps</span>
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                            <div className="export-field" title="Brings the sound to YouTube's level (-14 LUFS). The preview plays your sound as it is.">
+                              <Toggle on={doc.loudness !== false} onChange={(on) => setDocState((d) => ({ ...d, loudness: on ? undefined : false }))} label="Even out loudness" />
+                            </div>
+                            <div className="export-field" title="Softens fast zooms and cursor moves. Only frames that move fast are blurred, so the export stays quick.">
+                              <Toggle on={motionBlur} onChange={setBlurChoice} label="Motion blur" />
+                            </div>
+                            {captions.exportField}
+                          </>
+                        )}
+                        <button
+                          className="reset-btn"
+                          disabled={savingFrame}
+                          title="The frame at the playhead as a PNG at this size, in outputs/ (for a thumbnail)"
+                          onClick={() => {
+                            setExportOpen(false)
+                            void saveFramePng()
+                          }}
+                        >
+                          Save frame as PNG
                         </button>
-                      ))}
-                    </div>
+                      </div>
+                    )}
                   </div>
-                  <div className="export-field">
-                    <Toggle on={doc.loudness !== false} onChange={(on) => setDocState((d) => ({ ...d, loudness: on ? undefined : false }))} label="Even out loudness" />
-                    <span className="muted small export-hint" title="-14 LUFS. Preview plays your sound as it is.">
-                      Brings the sound to YouTube's level
-                    </span>
-                  </div>
-                  <div className="export-field">
-                    <Toggle on={motionBlur} onChange={setBlurChoice} label="Motion blur" />
-                    <span className="muted small export-hint" title="Only frames where the camera or cursor moves fast are blurred, so the export stays quick.">
-                      Softens fast zooms and cursor moves
-                    </span>
-                  </div>
-                  {captions.exportField}
-                  </>)}
-                  <div className="export-go-row">
-                    <button
-                      className="btn"
-                      disabled={savingFrame}
-                      title="The frame at the playhead as a PNG at this size, in outputs/ (for a thumbnail)"
-                      onClick={() => {
-                        setExportOpen(false)
-                        void saveFramePng()
-                      }}
-                    >
-                      Save frame as PNG
-                    </button>
-                    <button
-                      className="btn primary export-go"
-                      onClick={() => {
-                        setExportOpen(false)
-                        void startExport()
-                      }}
-                    >
-                      Export
-                    </button>
-                  </div>
+                  <button
+                    className="btn primary export-go"
+                    onClick={() => {
+                      setExportOpen(false)
+                      void startExport()
+                    }}
+                  >
+                    Export
+                  </button>
                 </div>
               )}
             </span>
@@ -4399,6 +4396,15 @@ export function Preview({
                             <span className="muted small">A 15 s card to finish on</span>
                           </span>
                         </button>
+                        <button role="menuitem" disabled={makingEnd} onClick={() => void addEndScreen(true)}>
+                          <span className="tpl-icon tpl-end blurred" aria-hidden>
+                            <span />
+                          </span>
+                          <span className="tpl-text">
+                            <strong>End screen on last frame</strong>
+                            <span className="muted small">The last frame, blurred</span>
+                          </span>
+                        </button>
                       </div>
                     </FloatingCard>
                   )}
@@ -4413,26 +4419,86 @@ export function Preview({
                   >
                     Comment <kbd>C</kbd>
                   </button>
-                  <span className="pause-tool">
-                    <button
-                      disabled={findingPauses}
-                      onClick={() => void removePauses()}
-                      title={`Cut out the pauses in the talking (${pauseMode === 'tight' ? 'up to 3 s, leaving 0.15 s' : 'half a second to a second'}) in ${selected?.kind === 'clip' ? 'the selected clip' : 'every clip'}. Each becomes a cut you can drag back or put back. Undo takes them all back.`}
-                    >
-                      {findingPauses ? 'Finding pauses…' : 'Remove pauses'}
-                    </button>
-                    <select className="select pause-mode" aria-label="How many pauses to remove" value={pauseMode} onChange={(e) => choosePauseMode(e.target.value as PauseMode)}>
-                      <option value="gentle">Gentle</option>
-                      <option value="tight">Tight</option>
-                    </select>
-                  </span>
                   <button
-                    disabled={findingQuiet}
-                    onClick={() => void speedUpQuiet()}
-                    title={`Play the stretches with no clicks, cursor movement or talking in ${selected?.kind === 'clip' ? 'the selected clip' : 'every clip'} at 4×. Undo takes them all back.`}
+                    ref={toolsBtn}
+                    className={`tools-btn ${toolsMenu ? 'on' : ''}`}
+                    onClick={() => {
+                      pause()
+                      setToolsMenu((o) => !o)
+                    }}
+                    aria-haspopup="menu"
+                    aria-expanded={toolsMenu}
+                    title="Remove pauses, speed up quiet parts, split at scene changes, captions"
                   >
-                    {findingQuiet ? 'Finding quiet parts…' : 'Speed up quiet parts'}
+                    Tools
+                    <svg className="tools-caret" viewBox="0 0 10 6" aria-hidden>
+                      <path d="M1 1l4 4 4-4" />
+                    </svg>
                   </button>
+                  {toolsMenu && (
+                    <FloatingCard anchor={() => toolsBtn.current ?? undefined} deps={[toolsMenu]}>
+                      <div className="text-menu tools-menu" role="menu" aria-label="Tools">
+                        <div className="tools-row">
+                          <button
+                            role="menuitem"
+                            disabled={findingPauses}
+                            onClick={() => runTool(removePauses)}
+                            title={`Cuts out the pauses in the talking (${pauseMode === 'tight' ? 'up to 3 s, leaving 0.15 s' : 'half a second to a second'}). Each becomes a cut you can drag back or put back. ⌘Z takes them all back.`}
+                          >
+                            <span className="tpl-text">
+                              <strong>{findingPauses ? 'Finding pauses…' : 'Remove pauses'}</strong>
+                              {toolScope && <span className="muted small">{toolScope}</span>}
+                            </span>
+                          </button>
+                          <div className="chips mini" role="group" aria-label="How many pauses to remove">
+                            {(['gentle', 'tight'] as const).map((m) => (
+                              <button key={m} className={pauseMode === m ? 'on' : ''} aria-pressed={pauseMode === m} onClick={() => choosePauseMode(m)}>
+                                {m === 'gentle' ? 'Gentle' : 'Tight'}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <button
+                          role="menuitem"
+                          disabled={findingQuiet}
+                          onClick={() => runTool(speedUpQuiet)}
+                          title="Plays the stretches with no clicks, cursor movement or talking at 4×. ⌘Z takes them all back."
+                        >
+                          <span className="tpl-text">
+                            <strong>{findingQuiet ? 'Finding quiet parts…' : 'Speed up quiet parts'}</strong>
+                            {toolScope && <span className="muted small">{toolScope}</span>}
+                          </span>
+                        </button>
+                        <button
+                          role="menuitem"
+                          disabled={findingScenes}
+                          onClick={() =>
+                            runTool(() => {
+                              const id = sceneTargetNow()
+                              return id ? splitScenes(id) : showToast('Nothing to split in a still')
+                            })
+                          }
+                          title="Splits the clip where the picture changes all at once (a cut, or where videos were joined into one file). ⌘Z undoes it."
+                        >
+                          <span className="tpl-text">
+                            <strong>{findingScenes ? 'Finding scene changes…' : 'Split at scene changes'}</strong>
+                            {doc.clips.length > 1 && <span className="muted small">{selected?.kind === 'clip' ? 'Selected clip' : 'Clip at the playhead'}</span>}
+                          </span>
+                        </button>
+                        <button
+                          role="menuitem"
+                          disabled={captionTool.disabled}
+                          onClick={() => runTool(captionTool.onPick)}
+                          title="Turns what's said into captions on the Text lane. ⌘Z undoes it."
+                        >
+                          <span className="tpl-text">
+                            <strong>{captionTool.label}</strong>
+                            {toolScope && <span className="muted small">{toolScope}</span>}
+                          </span>
+                        </button>
+                      </div>
+                    </FloatingCard>
+                  )}
                 </div>
                 {(adding || addingLayer) && <span className="ptl-busy">{adding ?? addingLayer}</span>}
               </>
@@ -4449,6 +4515,7 @@ export function Preview({
             setClipEdit={setClipEdit}
             onNotice={showToast}
             cardApi={cardApi}
+            deleteApi={deleteApi}
             patchClip={patchClip}
             commentMarks={openComments.map((c) => c.t)}
             markers={doc.markers}
@@ -4469,8 +4536,6 @@ export function Preview({
             onGesture={(on) => (on ? beginGesture() : endGesture())}
             onLayerToClip={layerToClip}
             onMenu={(x, y, t, sel) => openMenu(x, y, t, sel)}
-            onSplitScenes={(id) => void splitScenes(id)}
-            findingScenes={findingScenes}
             captions={captions}
             onHideClick={hideClick}
             onHideKey={hideShortcut}
@@ -4570,7 +4635,6 @@ export function Preview({
           <details className="panel fold">
             <summary>
               <h3>Auto zoom settings</h3>
-              <span className="muted small">How new zooms look, and zooms at every click</span>
             </summary>
             <div className="fold-body">
               <div className="row-actions">
@@ -4613,7 +4677,7 @@ export function Preview({
                 </div>
               </details>
               {focusInfo.realClicks.length === 0 && focusInfo.testClicks.length > 0 && (
-                <label className="check inline">
+                <label className="check inline" title="This recording has no clicks logged. Sample clicks let you try zooms.">
                   <input
                     type="checkbox"
                     checked={focus.useTest}
@@ -4622,7 +4686,7 @@ export function Preview({
                       regenerate(e.target.checked)
                     }}
                   />
-                  This recording has no clicks logged. Use 4 sample clicks so you can try zooms.
+                  Use 4 sample clicks
                 </label>
               )}
             </div>
@@ -4645,19 +4709,39 @@ export function Preview({
               aria-label="Move through the video"
               style={{ ['--pos' as string]: `${(time / Math.max(lay.total, 0.01)) * 100}%` }}
             />
+          </div>
+          <PresetRow applied={appliedPreset(presetState())} onApply={applyStylePreset}>
+            <button
+              className="reset-btn default-btn"
+              aria-haspopup="menu"
+              aria-expanded={!!defaultMenu}
+              title="What new projects start with"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect()
+                setDefaultMenu((m) => (m ? null : { x: r.left, y: r.bottom + 6 }))
+              }}
+            >
+              Default
+              <svg className="tools-caret" viewBox="0 0 10 6" aria-hidden>
+                <path d="M1 1l4 4 4-4" />
+              </svg>
+            </button>
             <button className="reset-btn" disabled={styleIsDefault} onClick={resetStyle} title="Shape, background, colour, fades, cursor and shortcuts back to how a new project starts">
               Reset all
             </button>
-          </div>
-          <PresetRow applied={appliedPreset(presetState())} onApply={applyStylePreset} />
-          <div className="row-actions default-look">
-            <button className="reset-btn" onClick={() => void saveAsDefault()} title="New projects start with this background, shape, colour look, grain, fill, cursor and frame">
-              Save as default
-            </button>
-            <button className="reset-btn" disabled={!hasDefault} onClick={() => void resetDefault()} title="New projects start with the built-in look">
-              Reset default
-            </button>
-          </div>
+          </PresetRow>
+          {defaultMenu && (
+            <ContextMenu
+              x={defaultMenu.x}
+              y={defaultMenu.y}
+              label="Default look"
+              onClose={() => setDefaultMenu(null)}
+              items={[
+                { label: 'Save as default', onPick: () => void saveAsDefault() },
+                { label: 'Reset default', disabled: !hasDefault, onPick: () => void resetDefault() },
+              ]}
+            />
+          )}
           <section className="panel">
             <div className="panel-head">
               <h3>Shape</h3>
@@ -4676,7 +4760,7 @@ export function Preview({
 
           <section className="panel">
             <div className="panel-head">
-              <h3>Background and frame</h3>
+              <h3>Background</h3>
             </div>
             <div className="tabs">
               {(['gradient', 'solid', 'image'] as BackgroundKind[]).map((k) => (
@@ -4726,7 +4810,6 @@ export function Preview({
                     e.target.value = '' // so picking the same file again still counts
                   }}
                 />
-                {!look.image && <span className="muted small bg-note">Pick an image to use as the background.</span>}
               </div>
             )}
             <div className="fields">
@@ -4795,7 +4878,6 @@ export function Preview({
               <div className="fields" data-disabled={!keySet.show}>
                 <Slider label="Size" value={keySet.size} min={KEY_SIZE_MIN} max={KEY_SIZE_MAX} step={0.25} unit="×" onChange={(v) => setKeys({ ...keySet, size: v })} />
               </div>
-              <p className="muted small">Each ⌘, ⌃ or ⌥ shortcut you pressed shows at the bottom of the video for a moment. To take one out, select its mark on the clip (Edit) and press Delete.</p>
             </section>
           )}
 
@@ -4839,13 +4921,16 @@ export function Preview({
                 <span>Address</span>
                 <input className="text" type="text" value={cover.url} placeholder="example.com" onChange={(e) => setC('url', e.target.value)} />
               </label>
-              <label className="field">
+              <div className="field">
                 <span>Style</span>
-                <select className="select" value={cover.theme} onChange={(e) => setC('theme', e.target.value as Cover['theme'])}>
-                  <option value="light">Light</option>
-                  <option value="dark">Dark</option>
-                </select>
-              </label>
+                <div className="tabs fit" role="group" aria-label="Browser style">
+                  {(['light', 'dark'] as const).map((k) => (
+                    <button key={k} className={cover.theme === k ? 'on' : ''} aria-pressed={cover.theme === k} onClick={() => setC('theme', k)}>
+                      {k === 'light' ? 'Light' : 'Dark'}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
             <div className="avatar-row" style={cover.enabled ? undefined : { display: 'none' }}>
               <span className="avatar-title">Profile picture</span>

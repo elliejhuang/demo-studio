@@ -160,7 +160,7 @@ export function SpeedPopover(props: { rate: number; mute?: boolean; style: React
         <span className="muted small">{props.rate < 1 ? 'Slower' : props.rate > 1 ? 'Faster' : 'Normal'}</span>
       </div>
       <Slider label="Speed" value={props.rate} min={0.25} max={8} step={0.1} unit="×" onChange={props.onChange} />
-      <div className="chips">
+      <div className="chips speed-chips">
         {SPEED_CHIPS.map((x) => (
           <button key={x} className={props.rate === x ? 'on' : ''} onClick={() => props.onChange(x)}>
             {x}×

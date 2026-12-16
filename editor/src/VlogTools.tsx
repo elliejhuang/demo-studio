@@ -1,12 +1,14 @@
 // Small Style-tab controls for vlogs: the one-click presets, the look's strength and grain,
 // and how clips of another shape fill the frame. The state lives in Preview; see presets.ts.
+import type { ReactNode } from 'react'
 import type { LookSettings } from './look'
 import { PRESETS, type PresetId } from './presets'
 import type { ClipFit } from './types'
 import { Slider, Toggle } from './ui'
 import { strengthOf } from './vlog'
 
-export function PresetRow(props: { applied: PresetId | null; onApply: (id: PresetId) => void }) {
+// The presets, with the look's own actions (Default, Reset all) at the right of the row.
+export function PresetRow(props: { applied: PresetId | null; onApply: (id: PresetId) => void; children?: ReactNode }) {
   return (
     <section className="panel preset-panel">
       <div className="chips preset-chips" role="group" aria-label="Style presets">
@@ -16,6 +18,7 @@ export function PresetRow(props: { applied: PresetId | null; onApply: (id: Prese
           </button>
         ))}
       </div>
+      {props.children && <div className="row-actions preset-actions">{props.children}</div>}
     </section>
   )
 }

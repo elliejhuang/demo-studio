@@ -125,6 +125,7 @@ export interface MenuItem {
   keys?: string
   onPick: () => void
   disabled?: boolean
+  sep?: boolean // a thin line above it, starting a new group
 }
 export function ContextMenu(props: { x: number; y: number; items: MenuItem[]; onClose: () => void; label?: string }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -175,7 +176,8 @@ export function ContextMenu(props: { x: number; y: number; items: MenuItem[]; on
   }, [])
   return createPortal(
     <div className="ctx-menu" role="menu" aria-label={props.label} ref={ref} style={at} onContextMenu={(e) => e.preventDefault()}>
-      {props.items.map((it) => (
+      {props.items.map((it, n) => [
+        it.sep && n > 0 && <hr key={`${it.label}-sep`} className="ctx-sep" aria-hidden />,
         <button
           key={it.label}
           type="button"
@@ -188,8 +190,8 @@ export function ContextMenu(props: { x: number; y: number; items: MenuItem[]; on
         >
           <span>{it.label}</span>
           {it.keys && <kbd>{it.keys}</kbd>}
-        </button>
-      ))}
+        </button>,
+      ])}
     </div>,
     document.body,
   )

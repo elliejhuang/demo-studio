@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { musicEnd, soundTitle, type LibraryItem, type MusicItem, type SoundCue } from './audio'
 import { tilesOf, type ClipState, type Tile } from './clipOps'
@@ -164,12 +164,11 @@ interface Props {
   // Right-click on the timeline: the menu of tools, at that moment (project time t).
   onMenu?: (x: number, y: number, t: number, sel?: Sel) => void
   // Split at scene changes, for a clip (its settings card has the button too).
-  onSplitScenes?: (clipId: string) => void
-  findingScenes?: boolean
   // Auto captions: the clip card's Captions button, and a caption's own pop-up (CaptionsPanel.tsx).
-  captions?: { clipButton: (clipId: string) => React.ReactNode; popover: (o: TextOverlay) => CaptionPopProps | undefined }
+  captions?: { popover: (o: TextOverlay) => CaptionPopProps | undefined }
   // Lets the video open a clip's or layer's settings card ('clip:<tile key>' or 'layer:<id>').
   cardApi?: { current: ((card: string) => void) | null }
+  deleteApi?: { current: (() => void) | null } // the right-click menu's Delete
   // The I / O range (project time), shown as a band across every row; Delete takes it out.
   range?: { a: number; b: number } | null
   // Frames per second of the finished video: ← → step one of these.
@@ -1601,6 +1600,14 @@ export function ProjectTimeline(p: Props) {
     }
   }
   keyApi.current = { addPan, deleteSel, zoomBy, playAnchor }
+  const deleteRef = p.deleteApi
+  useEffect(() => {
+    if (!deleteRef) return
+    deleteRef.current = () => keyApi.current.deleteSel()
+    return () => {
+      deleteRef.current = null
+    }
+  }, [deleteRef])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement
@@ -2376,6 +2383,7 @@ export function ProjectTimeline(p: Props) {
             tiles={selTiles}
             meta={p.meta}
             style={popPlace((selTile.start + selTile.end) / 2, mainBottom, Math.min(300, w))}
+            laneTop={mainTop}
             patch={(f) => p.patchClips([...new Set(selTiles.map((t) => t.clip.id))], f)}
             onRemove={() => p.onDeleteTiles(selTiles.map((t) => t.key))}
           />
@@ -2386,6 +2394,7 @@ export function ProjectTimeline(p: Props) {
             tile={selTile}
             meta={p.meta(selTile.clip)}
             style={popPlace((selTile.start + selTile.end) / 2, mainBottom, Math.min(300, w))}
+            laneTop={mainTop}
             onFit={(fit) => p.patchClip(selTile.clip.id, { fit })}
             onResetBox={() => p.patchClip(selTile.clip.id, { box: undefined })}
             onRemove={() => p.onDeleteTile(selTile)}
@@ -2393,11 +2402,8 @@ export function ProjectTimeline(p: Props) {
             onTrackSound={(s, v) => p.patchClips([selTile.clip.id], (c) => withTrackSound(c, s, v))}
             onCleanVoice={(on) => p.patchClip(selTile.clip.id, { cleanVoice: on || undefined })}
             onColor={(color) => p.patchClip(selTile.clip.id, { color })}
-            onScenes={p.onSplitScenes && !p.meta(selTile.clip).image ? () => p.onSplitScenes!(selTile.clip.id) : undefined}
-            findingScenes={p.findingScenes}
             onAutoColor={p.onAutoColor && p.meta(selTile.clip).camera ? () => p.onAutoColor!(selTile.clip.id) : undefined}
             autoColoring={p.autoColoring}
-            extra={p.captions && !p.meta(selTile.clip).image ? p.captions.clipButton(selTile.clip.id) : undefined}
           />
         )}
         {selJoin && w > 0 && (
@@ -2562,12 +2568,33 @@ const FITS = [
   { id: 'crop', title: 'Crop', note: 'Cropped to fill the frame' },
 ] as const
 
+// A card under the clip row that would run past the bottom of the window (or of the scrolling
+// area it's in) opens upward instead, above the row, when there's room there.
+function useOpenUp(ref: React.RefObject<HTMLDivElement | null>, style: React.CSSProperties, laneTop: number) {
+  useLayoutEffect(() => {
+    const el = ref.current
+    const down = Number(style.top)
+    if (!el || !Number.isFinite(down)) return
+    el.style.top = `${down}px`
+    el.classList.remove('up')
+    const r = el.getBoundingClientRect()
+    const area = el.closest('.work')?.getBoundingClientRect()
+    const bottom = Math.min(window.innerHeight, area?.bottom ?? Infinity) - 8
+    if (r.bottom <= bottom) return
+    const shift = laneTop - 8 - el.offsetHeight - down
+    if (r.top + shift < Math.max(8, area?.top ?? 0)) return
+    el.style.top = `${down + shift}px`
+    el.classList.add('up')
+  })
+}
+
 // A clip's settings card (double-click a clip, or its ⋯): its sound (volume, clean up voice) if
 // it has any, how it fits the frame if that matters, its colour, its size on the video, remove.
 function ClipPopover(props: {
   tile: Tile
   meta: ClipMeta
   style: React.CSSProperties
+  laneTop: number
   onFit: (fit: ClipState['fit']) => void
   onResetBox: () => void
   onRemove: () => void
@@ -2575,14 +2602,12 @@ function ClipPopover(props: {
   onTrackSound: (s: TrackSource, v: EditState['videoSound']) => void
   onCleanVoice: (on: boolean) => void
   onColor: (c: ClipColor | undefined) => void
-  onScenes?: () => void
-  findingScenes?: boolean
   onAutoColor?: () => void
   autoColoring?: boolean
-  extra?: React.ReactNode // more actions (Captions)
 }) {
   const { tile, meta } = props
   const ref = useReveal()
+  useOpenUp(ref, props.style, props.laneTop)
   const c = tile.clip
   const vs = c.edit.videoSound
   const [colorOpen, setColorOpen] = useState(hasColor(c.color))
@@ -2668,16 +2693,6 @@ function ClipPopover(props: {
             Full size
           </button>
         )}
-        {props.onScenes && (
-          <button
-            onClick={props.onScenes}
-            disabled={props.findingScenes}
-            title="Finds where the picture changes all at once (a cut, or where videos were joined into one file) and splits the clip there. ⌘Z undoes it."
-          >
-            {props.findingScenes ? 'Finding scene changes…' : 'Split at scene changes'}
-          </button>
-        )}
-        {props.extra}
         <button onClick={props.onRemove} title="Take this out of the video (Delete). Undo brings it back.">
           Remove
         </button>
@@ -2693,10 +2708,12 @@ function ClipsPopover(props: {
   tiles: Tile[]
   meta: (c: ClipState) => ClipMeta
   style: React.CSSProperties
+  laneTop: number
   patch: (f: (c: ClipState) => ClipState) => void
   onRemove: () => void
 }) {
   const ref = useReveal()
+  useOpenUp(ref, props.style, props.laneTop)
   const clips = [...new Map(props.tiles.map((t) => [t.clip.id, t.clip])).values()]
   const metas = clips.map(props.meta)
   const same = <T,>(f: (c: ClipState) => T): T | undefined => {
@@ -3031,7 +3048,6 @@ function ClickPopover(props: { at: number; hidden: boolean; style: React.CSSProp
       <div className="pop-actions">
         <button onClick={() => props.onHide(!props.hidden)}>{props.hidden ? 'Bring it back' : 'Take out this click'}</button>
       </div>
-      <p className="muted small pop-hint">A click taken out has no ripple, no click sound and no auto zoom. Delete does the same.</p>
     </div>
   )
 }

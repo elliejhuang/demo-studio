@@ -145,22 +145,11 @@ export function useCaptions(d: CaptionsDeps) {
 
   const clipIdsOf = (sel: Sel | null) => [...new Set(selIds(sel, 'clip').map((k) => k.split('#')[0]))]
 
-  // For the right-click menu.
-  const menuItems = (sel: Sel | null): MenuItem[] => {
+  // The selected clips, or every clip when none is selected (the right-click menu and Tools).
+  const menuItem = (sel: Sel | null): MenuItem => {
     const ids = clipIdsOf(sel)
-    const count = deps.current.live.current.doc.clips.length
-    const items: MenuItem[] = []
-    if (ids.length || count === 1) items.push({ label: busy ? 'Captioning…' : 'Captions', disabled: busy, onPick: () => void run(ids.length ? ids : null) })
-    if (count > 1) items.push({ label: 'Captions for all clips', disabled: busy, onPick: () => void run(null) })
-    return items
+    return { label: busy ? 'Captioning…' : 'Captions', disabled: busy, onPick: () => void run(ids.length ? ids : null) }
   }
-
-  // For a clip's settings card.
-  const clipButton = (clipId: string): ReactNode => (
-    <button onClick={() => void run([clipId])} disabled={busy} title="Turns what's said in this clip into captions on the Text lane. ⌘Z undoes it.">
-      {busy ? 'Captioning…' : 'Captions'}
-    </button>
-  )
 
   // For a caption's pop-up: the look of every caption, and find.
   const popover = (o: TextOverlay): CaptionPopProps | undefined => {
@@ -182,15 +171,12 @@ export function useCaptions(d: CaptionsDeps) {
   const hasCaptions = d.overlays.some((o) => o.caption)
   // For the Export panel: write the captions as an .srt next to the MP4.
   const exportField: ReactNode = hasCaptions ? (
-    <div className="export-field">
+    <div className="export-field" title="Subtitles for YouTube, saved next to the MP4. The captions are burned into the video either way.">
       <Toggle on={srt} onChange={setSrt} label="Captions file (.srt)" />
-      <span className="muted small export-hint" title="The captions are burned into the video either way.">
-        Subtitles for YouTube, next to the MP4
-      </span>
     </div>
   ) : null
 
-  return { busy, run, menuItems, clipButton, popover, exportField, srtParam: hasCaptions && srt ? '&srt=1' : '' }
+  return { busy, run, menuItem, clipIdsOf, popover, exportField, srtParam: hasCaptions && srt ? '&srt=1' : '' }
 }
 
 export interface CaptionPopProps {

@@ -82,7 +82,7 @@ export function MusicPopover(props: {
           onChange={(offset) => props.onChange({ offset })}
         />
       </div>
-      {item?.credit && <p className="muted small pop-hint">This track needs a credit. It's saved next to your export as a -credits.txt file.</p>}
+      {item?.credit && <p className="muted small pop-hint" title="Saved next to your export as a -credits.txt file">Needs a credit</p>}
     </div>
   )
 }
@@ -165,10 +165,6 @@ export function TextPopover(props: { overlay: TextOverlay; style: React.CSSPrope
         <Slider label="Fade in" value={o.fadeIn} min={0} max={3} step={0.1} unit="s" onChange={(fadeIn) => onChange({ fadeIn })} />
         <Slider label="Fade out" value={o.fadeOut} min={0} max={3} step={0.1} unit="s" onChange={(fadeOut) => onChange({ fadeOut })} />
       </div>
-      <p className="muted small pop-hint">
-        {o.template === 'lower-third' ? 'The lines after the first show smaller, for a place or a role. ' : ''}
-        Drag the text on the video to move it, or double-click it to type there. Drag the block's edges to choose when it shows.
-      </p>
     </div>
   )
 }
@@ -244,9 +240,7 @@ export function LayerPopover(props: {
           />
         )}
         {!info?.image && <Slider label="Speed" value={l.rate} min={0.25} max={4} step={0.25} unit="×" onChange={props.onRate} />}
-      </div>
-      <div className="pop-foot">
-        <button className="reset-btn" onClick={props.onRemove} title="Take this overlay out (Delete). Undo brings it back.">
+        <button className="reset-btn trio-remove" onClick={props.onRemove} title="Take this overlay out (Delete). Undo brings it back.">
           Remove
         </button>
       </div>

@@ -74,7 +74,6 @@ export function KeyPopover(props: { label: string; at: number; hidden: boolean; 
       <div className="pop-actions">
         <button onClick={() => props.onHide(!props.hidden)}>{props.hidden ? 'Bring it back' : 'Take out this shortcut'}</button>
       </div>
-      <p className="muted small pop-hint">A shortcut taken out shows no pill on the video. Delete does the same.</p>
     </div>
   )
 }
