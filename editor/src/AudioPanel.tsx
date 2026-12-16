@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { BUILTIN_SOUNDS, DEFAULT_MUSIC, type AudioEngine, type ClickSound, type LibraryItem, type SoundId } from './audio'
+import { addMusicAt, BUILTIN_SOUNDS, musicAt, type AudioEngine, type ClickSound, type LibraryItem, type SoundId } from './audio'
 import type { ProjectEdit } from './types'
 import { Toggle } from './ui'
 
@@ -16,7 +16,8 @@ interface SearchResult {
 
 type Kind = 'music' | 'sound'
 
-// Three rows: Clicks (a sound on every click), Music (one track under the whole video) and Sounds
+// Three rows: Clicks (a sound on every click), Music (the track at the playhead; Add at playhead
+// starts another there, crossfading from the one before) and Sounds
 // (ones you've added, to put at the playhead). "Find music" and "Find sounds" turn into a search
 // box in their row, with the results listed under it: free Creative Commons audio from the web.
 // Audio files dropped on a row go into that row's list. Each clip's own sound is in its settings
@@ -43,7 +44,10 @@ export function AudioPanel(props: {
   library: LibraryItem[]
   refreshLibrary: () => Promise<LibraryItem[]>
   engine: AudioEngine
-  onSelectMusic: () => void
+  // The playhead and the video's length: the Music row is about the track playing there.
+  time: number
+  total: number
+  onSelectMusic: (id: string) => void
   // Puts a sound from the list at the playhead.
   onPlaceSound?: (sound: SoundId) => void
 }) {
@@ -91,9 +95,35 @@ export function AudioPanel(props: {
     a.onended = () => setPlayingUrl((p) => (p === src ? null : p))
   }
 
+  // The music track at the playhead. Picking a track changes it; with none there, the pick
+  // starts one (at the start of the video when there's no music yet). None takes it out.
+  const live = useRef(props)
+  live.current = props
+  const curMusic = musicAt(edit.music, props.time, props.total)
   const pickMusic = (sound: SoundId | null) => {
-    setEdit((e) => ({ ...e, music: sound ? { ...DEFAULT_MUSIC, ...e.music, sound, offset: e.music?.sound === sound ? e.music.offset : 0 } : null }))
-    if (sound) props.onSelectMusic()
+    const { edit: e, time, total } = live.current
+    const cur = musicAt(e.music, time, total)
+    if (!sound) {
+      if (cur) setEdit((x) => ({ ...x, music: x.music.filter((m) => m.id !== cur.id) }))
+      return
+    }
+    if (cur) {
+      setEdit((x) => ({ ...x, music: x.music.map((m) => (m.id === cur.id ? { ...m, sound, offset: m.sound === sound ? m.offset : 0 } : m)) }))
+      props.onSelectMusic(cur.id)
+      return
+    }
+    const r = addMusicAt(e.music, e.music.length ? time : 0, sound, total)
+    setEdit((x) => ({ ...x, music: r.list }))
+    props.onSelectMusic(r.id)
+  }
+  // Starts a new track at the playhead (the same one to begin with: pick another in the list).
+  const musicHere = () => {
+    const { edit: e, time, total } = live.current
+    const cur = musicAt(e.music, time, total)
+    if (!cur) return
+    const r = addMusicAt(e.music, time, cur.sound, total)
+    setEdit((x) => ({ ...x, music: r.list }))
+    props.onSelectMusic(r.id)
   }
 
   const search = async (e?: React.FormEvent) => {
@@ -148,7 +178,7 @@ export function AudioPanel(props: {
     if (!files?.length) return
     setError(null)
     // With no music yet, the first track you import becomes the music (not the last).
-    let hasMusic = !!edit.music
+    let hasMusic = edit.music.length > 0
     for (const f of Array.from(files)) {
       setImporting({ kind: k, name: f.name })
       try {
@@ -171,7 +201,7 @@ export function AudioPanel(props: {
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null)
   const remove = async (item: LibraryItem) => {
     const id = `library/${item.file}`
-    const inUse = edit.music?.sound === id || edit.sounds.some((s) => s.sound === id) || !!props.clicks?.sounds.includes(id)
+    const inUse = edit.music.some((m) => m.sound === id) || edit.sounds.some((s) => s.sound === id) || !!props.clicks?.sounds.includes(id)
     if (inUse && confirmRemove !== item.file) {
       setConfirmRemove(item.file)
       return
@@ -257,7 +287,7 @@ export function AudioPanel(props: {
           {results.length === 0 && <li className="muted small">Nothing found. Try another word.</li>}
           {results.map((r) => {
             const have = owned(r, k)
-            const inUse = k === 'music' && !!have && edit.music?.sound === `library/${have.file}`
+            const inUse = k === 'music' && !!have && curMusic?.sound === `library/${have.file}`
             return (
               <li key={r.url}>
                 <PlayButton on={playingUrl === r.url} onClick={() => audition(r.url)} />
@@ -351,7 +381,7 @@ export function AudioPanel(props: {
       <div className={`audio-sec ${dropKind === 'music' ? 'drop-on' : ''}`} data-kind="music">
         <div className="audio-row">
           <span className="audio-label">Music</span>
-          <select className="select" aria-label="Music" value={edit.music?.sound ?? ''} onChange={(e) => pickMusic(e.target.value || null)}>
+          <select className="select" aria-label="Music at the playhead" value={curMusic?.sound ?? ''} onChange={(e) => pickMusic(e.target.value || null)}>
             <option value="">None</option>
             {music.map((m) => (
               <option key={m.file} value={`library/${m.file}`}>
@@ -359,8 +389,13 @@ export function AudioPanel(props: {
               </option>
             ))}
           </select>
-          {edit.music && (
-            <button className="reset-btn" onClick={props.onSelectMusic} title="Volume, fades and where the track starts">
+          {curMusic && props.time > curMusic.start + 0.5 && (
+            <button className="reset-btn" onClick={musicHere} title="Start another track here. The one before crossfades into it over 2 seconds.">
+              Add at playhead
+            </button>
+          )}
+          {curMusic && (
+            <button className="reset-btn" onClick={() => props.onSelectMusic(curMusic.id)} title="Volume, fades and where the track starts">
               Adjust
             </button>
           )}

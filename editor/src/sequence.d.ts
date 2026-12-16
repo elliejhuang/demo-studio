@@ -49,6 +49,8 @@ export function openClip(
   events: Events & { video: { duration: number } },
 ): { useTest: boolean; edit: EditState }
 
+export const MUSIC_DEFAULTS: { volume: number; fadeIn: number; fadeOut: number; offset: number }
+export function normalizeMusic(raw: unknown): import('./audio').MusicItem[]
 export function migrateProject(raw: unknown, name: string, duration?: number): ProjectFile | null
 
 export const RATIO_ASPECTS: Record<string, number>
@@ -85,5 +87,5 @@ interface Doc {
 export function followFootage(
   from: Doc,
   to: Doc,
-  opts?: { keep?: (kind: 'overlay' | 'sound' | 'layer', item: { id: string }) => boolean },
+  opts?: { keep?: (kind: 'overlay' | 'sound' | 'layer' | 'music', item: { id: string }) => boolean },
 ): { edit: ProjectEdit; comments: ReviewComment[]; markers?: Marker[]; layers?: Layer[] }

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { soundTitle, type LibraryItem, type MusicTrack, type SoundCue } from './audio'
+import { musicEnd, soundTitle, type LibraryItem, type MusicItem, type SoundCue } from './audio'
 import { tilesOf, type ClipState, type Tile } from './clipOps'
 import { fmt, normalizeTrim, subtractRange, type EditState, type SpeedSection } from './edit'
 import type { TextOverlay } from './overlay'
@@ -11,8 +11,9 @@ import type { Layer, LayerLayout, Marker, ProjectEdit } from './types'
 import { focusAt as panFocusAt, newId, panTimes, resolveZoom, zoomSpan, type ClickPoint, type PanPoint, type Zoom, type ZoomSettings } from './zoom'
 import { typingIn } from './keys'
 import { ContextMenu, Slider, Toggle } from './ui'
-import { COLOR_KEYS, DEFAULT_TRANSITION_SECONDS, hasColor, normalizeColor, type ClipColor, type Transition, type TransitionKind } from './vlog'
+import { COLOR_KEYS, DEFAULT_TRANSITION_SECONDS, hasColor, normalizeColor, normalizeTransition, SOUND_SHIFT_MAX, type ClipColor, type Transition, type TransitionKind } from './vlog'
 import { Waveform } from './Waveform'
+import { chapters, chapterTime } from './chapters'
 
 // The one timeline, in project time (seconds into the finished video). Top to bottom: the
 // ruler with markers, the overlay tracks (layers, highest track on top), the main row of clips
@@ -1242,6 +1243,37 @@ export function ProjectTimeline(p: Props) {
     )
   }
 
+  // Music tracks: drag one to move it, its left edge to start it later (the track's own
+  // timing stays put, like trimming), its right edge to stop it sooner or later.
+  const patchMusic = (id: string, patch: Partial<MusicItem>) => setProject((x) => ({ ...x, music: x.music.map((m) => (m.id === id ? { ...m, ...patch } : m)) }))
+  const dragMusic = (m: MusicItem, mode: 'move' | 'l' | 'r') => (e: React.PointerEvent) => {
+    if (e.button !== 0) return
+    e.stopPropagation()
+    setSelected({ kind: 'music', id: m.id })
+    const orig = { start: m.start, end: musicEnd(m, len), offset: m.offset }
+    const span = orig.end - orig.start
+    const snapTo = mode === 'move' ? (t: number) => t : snapper()
+    startDrag(
+      e,
+      (dt) => {
+        if (mode === 'move') {
+          const start = round(clamp(orig.start + dt, 0, Math.max(0, len - Math.min(span, 0.5))))
+          patchMusic(m.id, { start, ...(m.end !== undefined ? { end: round(Math.min(len, start + span)) } : {}) })
+          p.onSeek(start)
+        } else if (mode === 'l') {
+          const start = round(clamp(snapTo(orig.start + dt), Math.max(0, orig.start - orig.offset), orig.end - MIN_LEN))
+          patchMusic(m.id, { start, offset: Math.max(0, round(orig.offset + start - orig.start)) })
+          p.onSeek(start)
+        } else {
+          const end = round(clamp(snapTo(orig.end + dt), orig.start + MIN_LEN, len))
+          patchMusic(m.id, { end: end >= len - 0.01 ? undefined : end })
+          p.onSeek(Math.max(orig.start, end - 0.02))
+        }
+      },
+      () => setSnap(null),
+    )
+  }
+
   // ---- Markers -------------------------------------------------------------------------------
   // Press a marker to go there; drag it to move it (the playhead follows).
   const pressMarker = (m: Marker) => (e: React.PointerEvent) => {
@@ -1509,7 +1541,7 @@ export function ProjectTimeline(p: Props) {
         ...x,
         overlays: sel.kind === 'text' ? x.overlays.filter((o) => o.id !== sel.id) : x.overlays,
         sounds: sel.kind === 'sound' ? x.sounds.filter((s) => s.id !== sel.id) : x.sounds,
-        music: sel.kind === 'music' ? null : x.music,
+        music: sel.kind === 'music' ? x.music.filter((m) => m.id !== sel.id) : x.music,
       }))
       cur.setSelected(null)
     }
@@ -1625,8 +1657,9 @@ export function ProjectTimeline(p: Props) {
   })()
   const selText = selected?.kind === 'text' ? project.overlays.find((o) => o.id === selected.id) : undefined
   const selSound = selected?.kind === 'sound' ? project.sounds.find((s) => s.id === selected.id) : undefined
-  const selMusic: MusicTrack | null = selected?.kind === 'music' ? project.music : null
+  const selMusic = selected?.kind === 'music' ? project.music.find((m) => m.id === selected.id) : undefined
   const selLayer = selected?.kind === 'layer' ? p.layers.find((l) => l.id === selected.id) : undefined
+  const selMarker = selected?.kind === 'marker' ? p.markers.find((m) => m.id === selected.id) : undefined
   const selSpeedIdx = selected?.kind === 'speed' ? selZoomClip : -1
   const selSpeed = selSpeedIdx >= 0 ? clips[selSpeedIdx].edit.speeds.find((s) => s.id === selected!.id) : undefined
   const ghostTile = drag?.kind === 'tile' && drag.zone === 'track' ? tiles.find((t) => t.key === drag.key) : undefined
@@ -1699,6 +1732,12 @@ export function ProjectTimeline(p: Props) {
             sel = { kind: 'clip', id: key }
             setSelected(sel)
           }
+          // On a marker, the menu is for that marker (its name, YouTube chapters).
+          const mk = (e.target as Element).closest<HTMLElement>('.tl-marker')?.dataset.id
+          if (mk) {
+            sel = { kind: 'marker', id: mk }
+            setSelected(sel)
+          }
           p.onMenu(e.clientX, e.clientY, Math.min(timeAt(e.clientX), total), sel)
         }}
       >
@@ -1750,10 +1789,11 @@ export function ProjectTimeline(p: Props) {
             .map((m) => (
               <button
                 key={m.id}
+                data-id={m.id}
                 className={`tl-marker ${selected?.kind === 'marker' && selected.id === m.id ? 'on' : ''}`}
                 style={{ left: lp(m.t) }}
-                title={`Marker at ${fmt(m.t)}. Click to go there, drag to move it, Delete to remove it.`}
-                aria-label={`Marker at ${fmt(m.t)}`}
+                title={`${m.label ? `${m.label}, at` : 'Marker at'} ${fmt(m.t)}. Click to name it or go there, drag to move it, Delete to remove it.`}
+                aria-label={`${m.label ?? 'Marker'} at ${fmt(m.t)}`}
                 onPointerDown={pressMarker(m)}
               />
             ))}
@@ -1975,13 +2015,15 @@ export function ProjectTimeline(p: Props) {
                   </Fragment>
                 )
               const tr = t.clip.transition
+              const kind = tr && tr.kind !== 'cut' ? tr.kind : 'none'
+              const shift = tr && ((tr.soundEarly ?? 0) > 0 || (tr.soundLate ?? 0) > 0)
               const on = selected?.kind === 'join' && selected.id === t.key
               return (
                 <button
                   key={`join-${t.key}`}
-                  className={`ptl-joint clip ${tr ? tr.kind : 'none'} ${on ? 'on' : ''}`}
+                  className={`ptl-joint clip ${kind} ${shift ? 'shift' : ''} ${on ? 'on' : ''}`}
                   style={{ left: lp(t.start) }}
-                  title={tr ? `${tr.kind === 'dissolve' ? 'Dissolve' : 'Dip to black'}, ${tr.duration.toFixed(1)}s` : 'Transition'}
+                  title={[kind === 'none' ? 'Transition' : `${kind === 'dissolve' ? 'Dissolve' : 'Dip to black'}, ${tr!.duration.toFixed(1)}s`, tr?.soundEarly ? `sound ${tr.soundEarly}s early` : '', tr?.soundLate ? `sound runs on ${tr.soundLate}s` : ''].filter(Boolean).join(', ')}
                   aria-label="Transition"
                   onPointerEnter={() => enterJoin(t.key)}
                   onPointerLeave={leaveJoin}
@@ -1993,7 +2035,7 @@ export function ProjectTimeline(p: Props) {
                   }}
                   onClick={() => setSelected(on ? null : { kind: 'join', id: t.key })}
                 >
-                  <JoinGlyph kind={tr?.kind ?? 'none'} />
+                  <JoinGlyph kind={kind} />
                 </button>
               )
             })}
@@ -2148,19 +2190,23 @@ export function ProjectTimeline(p: Props) {
           {joins.map((t, i) => (
             <span key={`j${i}`} className="ptl-join" style={{ left: lp(t) }} />
           ))}
-          {project.music && (
-            <div
-              className={`tl-block music ${selected?.kind === 'music' ? 'on' : ''}`}
-              style={{ left: lp(0), width: lw(0, total) }}
-              title="Music. Click to change the volume and fades."
-              onPointerDown={(e) => {
-                e.stopPropagation()
-                setSelected({ kind: 'music', id: 'music' })
-              }}
-            >
-              <span className="tl-text">♪ {soundTitle(project.music.sound, p.library)}</span>
-            </div>
-          )}
+          {project.music.map((m) => {
+            if (m.start >= len) return null
+            const on = selected?.kind === 'music' && selected.id === m.id
+            return (
+              <div
+                key={m.id}
+                className={`tl-block music ${on ? 'on' : ''}`}
+                style={{ left: lp(m.start), width: lw(m.start, musicEnd(m, len)) }}
+                title="Music. Drag to move it, or its ends to change where it plays. Click for volume and fades."
+                onPointerDown={dragMusic(m, 'move')}
+              >
+                <span className={`edge l ${on ? 'bar' : ''}`} title="Drag to start it later or sooner" onPointerDown={dragMusic(m, 'l')} />
+                <span className="tl-text">♪ {soundTitle(m.sound, p.library)}</span>
+                <span className={`edge r ${on ? 'bar' : ''}`} title="Drag to stop it sooner or later" onPointerDown={dragMusic(m, 'r')} />
+              </div>
+            )
+          })}
           {clips.map((c, i) =>
             c.edit.clickSound.on
               ? shownClicks(p.meta(c).clicks, c.edit)
@@ -2282,6 +2328,8 @@ export function ProjectTimeline(p: Props) {
           <SpeedPopover
             key={`${clips[selSpeedIdx].id}:${selSpeed.id}`}
             rate={selSpeed.rate}
+            mute={selSpeed.mute}
+            onMute={(mute) => patchSpeed(clips[selSpeedIdx].id, selSpeed.id, { mute: mute || undefined })}
             style={(() => {
               const pos = speedPos(selSpeedIdx, selSpeed)
               return popPlace(pos ? (pos.pa + pos.pb) / 2 : p.time, speedTop + LANE_H)
@@ -2324,12 +2372,23 @@ export function ProjectTimeline(p: Props) {
             onListen={p.onListen}
           />
         )}
+        {selMarker && w > 0 && (
+          <MarkerPopover
+            key={selMarker.id}
+            marker={selMarker}
+            markers={p.markers}
+            total={total}
+            style={popPlace(selMarker.t, RULER_H, Math.min(300, w))}
+            onLabel={(label) => p.setMarkers((ms) => ms.map((m) => (m.id === selMarker.id ? { ...m, label: label || undefined } : m)))}
+          />
+        )}
         {selMusic && w > 0 && (
           <MusicPopover
+            key={selMusic.id}
             music={selMusic}
             library={p.library}
-            style={popPlace(total / 2, soundTop + SOUND_H)}
-            onChange={(patch) => setProject((x) => ({ ...x, music: x.music ? { ...x.music, ...patch } : x.music }))}
+            style={popPlace((selMusic.start + musicEnd(selMusic, total)) / 2, soundTop + SOUND_H)}
+            onChange={(patch) => patchMusic(selMusic.id, patch)}
             onListen={p.onListen}
           />
         )}
@@ -2636,6 +2695,47 @@ function ClipsPopover(props: {
   )
 }
 
+// A marker's pop-up: its name, which is its YouTube chapter title, and Copy chapters (every
+// marker as a chapter list for the video's description), with what YouTube would refuse.
+function MarkerPopover(props: { marker: Marker; markers: Marker[]; total: number; style: React.CSSProperties; onLabel: (label: string) => void }) {
+  const ref = useReveal()
+  const [copied, setCopied] = useState(false)
+  const ch = chapters(props.markers, props.total)
+  return (
+    <div className="tl-pop marker-pop" style={props.style} ref={ref} onPointerDown={(e) => e.stopPropagation()}>
+      <div className="pop-head">
+        <strong>Marker</strong>
+        <span className="muted small">{chapterTime(props.marker.t)}</span>
+      </div>
+      <input
+        className="text"
+        type="text"
+        aria-label="Chapter name"
+        placeholder="Chapter name"
+        value={props.marker.label ?? ''}
+        onChange={(e) => props.onLabel(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+      />
+      <div className="row-actions">
+        <button
+          className="reset-btn"
+          onClick={() => {
+            void navigator.clipboard.writeText(ch.text).then(() => setCopied(true))
+          }}
+          title={ch.text}
+        >
+          {copied ? 'Copied' : 'Copy chapters'}
+        </button>
+      </div>
+      {ch.problems.map((x) => (
+        <p key={x} className="muted small pop-hint warn">
+          {x}
+        </p>
+      ))}
+    </div>
+  )
+}
+
 const TRANSITIONS: { id: TransitionKind | 'none'; title: string; note: string }[] = [
   { id: 'none', title: 'None', note: 'A straight cut' },
   { id: 'dissolve', title: 'Dissolve', note: 'One clip fades into the next' },
@@ -2654,29 +2754,32 @@ function JoinPopover(props: {
 }) {
   const ref = useReveal()
   const t = props.transition
+  const look = t && t.kind !== 'cut' ? t : undefined
+  // A change keeps the sound shifts; a straight cut with none is no transition at all.
+  const set = (patch: Partial<Transition>) => props.onTransition(normalizeTransition({ kind: 'cut', duration: 0, ...t, ...patch }))
   return (
     <div className="tl-pop join-pop" style={props.style} ref={ref} onPointerEnter={props.onPointerEnter} onPointerLeave={props.onPointerLeave} onPointerDown={(e) => e.stopPropagation()}>
       <div className="pop-head">
         <strong>Transition</strong>
-        <span className="muted small">{t ? `${t.duration.toFixed(1)}s` : 'Straight cut'}</span>
+        <span className="muted small">{look ? `${look.duration.toFixed(1)}s` : 'Straight cut'}</span>
       </div>
       <div className="chips" role="group" aria-label="Transition">
         {TRANSITIONS.map((x) => (
           <button
             key={x.id}
-            className={(t?.kind ?? 'none') === x.id ? 'on' : ''}
+            className={(look?.kind ?? 'none') === x.id ? 'on' : ''}
             title={x.note}
-            onClick={() => props.onTransition(x.id === 'none' ? undefined : { kind: x.id, duration: t?.duration ?? DEFAULT_TRANSITION_SECONDS })}
+            onClick={() => set(x.id === 'none' ? { kind: 'cut', duration: 0 } : { kind: x.id, duration: look?.duration ?? DEFAULT_TRANSITION_SECONDS })}
           >
             {x.title}
           </button>
         ))}
       </div>
-      {t && (
-        <div className="pop-fields">
-          <Slider label="Length" value={t.duration} min={0.2} max={2} step={0.1} unit="s" onChange={(duration) => props.onTransition({ ...t, duration })} />
-        </div>
-      )}
+      <div className="pop-fields">
+        {look && <Slider label="Length" value={look.duration} min={0.2} max={2} step={0.1} unit="s" onChange={(duration) => set({ duration })} />}
+        <Slider label="Sound starts early" value={t?.soundEarly ?? 0} min={0} max={SOUND_SHIFT_MAX} step={0.25} unit="s" onChange={(soundEarly) => set({ soundEarly })} />
+        <Slider label="Sound runs on" value={t?.soundLate ?? 0} min={0} max={SOUND_SHIFT_MAX} step={0.25} unit="s" onChange={(soundLate) => set({ soundLate })} />
+      </div>
     </div>
   )
 }

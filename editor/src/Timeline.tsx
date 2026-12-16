@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { fmt } from './edit'
-import { Slider } from './ui'
+import { Slider, Toggle } from './ui'
 import { MIN_GLIDE, resolveZoom, type PanPoint, type Zoom, type ZoomSettings } from './zoom'
 
 // What is selected on the timeline: a clip's tile (id: clip id # piece), a zoom, a pan inside
@@ -154,8 +154,13 @@ export function ZoomPopover(props: {
 
 const SPEED_CHIPS = [0.25, 0.5, 2, 4, 8]
 
-export function SpeedPopover(props: { rate: number; style: React.CSSProperties; onChange: (rate: number) => void }) {
+export const TIME_LAPSE_RATE = 8
+
+// `mute`: the clip's own sound is off in this section (a time-lapse). Time-lapse sets 8× and
+// mutes it; the Sound switch turns it back on.
+export function SpeedPopover(props: { rate: number; mute?: boolean; style: React.CSSProperties; onChange: (rate: number) => void; onMute?: (mute: boolean) => void }) {
   const ref = useReveal()
+  const lapse = props.rate === TIME_LAPSE_RATE && !!props.mute
   return (
     <div className="tl-pop" style={props.style} ref={ref}>
       <div className="pop-head">
@@ -169,7 +174,20 @@ export function SpeedPopover(props: { rate: number; style: React.CSSProperties; 
             {x}×
           </button>
         ))}
+        {props.onMute && (
+          <button
+            className={lapse ? 'on' : ''}
+            title={`${TIME_LAPSE_RATE}× with its sound muted`}
+            onClick={() => {
+              props.onChange(TIME_LAPSE_RATE)
+              props.onMute!(true)
+            }}
+          >
+            Time-lapse
+          </button>
+        )}
       </div>
+      {props.mute && props.onMute && <Toggle on={false} onChange={() => props.onMute!(false)} label="Sound (muted here)" />}
       <p className="muted small pop-hint">Drag the block's edges to choose where it starts and ends.</p>
     </div>
   )

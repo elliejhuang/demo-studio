@@ -16,8 +16,9 @@ export function pickMedia(files: FileList | File[]): { list: File[]; skipped: nu
 
 // Uploads one file and returns the recording it became, or why it couldn't. A file brought
 // in as a clip of a project (asClip) doesn't show in the sidebar as a project of its own.
-export async function importFile(f: File, asClip = false): Promise<{ name: string } | { error: string }> {
-  const res = await fetch(`/api/recordings/import?name=${encodeURIComponent(f.name)}${asClip ? '&clip=1' : ''}`, { method: 'POST', body: f }).catch(() => null)
+// `seconds` sets how long an image's still clip is (left out: 10).
+export async function importFile(f: File, asClip = false, seconds?: number): Promise<{ name: string } | { error: string }> {
+  const res = await fetch(`/api/recordings/import?name=${encodeURIComponent(f.name)}${asClip ? '&clip=1' : ''}${seconds ? `&seconds=${seconds}` : ''}`, { method: 'POST', body: f }).catch(() => null)
   const body = res ? ((await res.json().catch(() => null)) as { name?: string; error?: string } | null) : null
   if (!res || !res.ok || !body?.name) return { error: `Couldn't import "${f.name}". ${body?.error ?? 'Is the editor still running?'}` }
   return { name: body.name }

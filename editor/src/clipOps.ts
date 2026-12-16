@@ -24,6 +24,7 @@ export interface ClipState {
   cleanVoice?: boolean // noise reduction on its sound in the export
   color?: ClipColor
   transition?: Transition // how it comes in after the clip before it
+  endScreen?: boolean // a card made by Add end screen
 }
 
 export interface Tile {

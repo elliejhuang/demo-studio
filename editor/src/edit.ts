@@ -13,6 +13,8 @@ export interface Section {
 
 export interface SpeedSection extends Section {
   rate: number
+  // The clip's own sound is silent in this section (a time-lapse).
+  mute?: boolean
 }
 
 // One clip's own edit. Everything is in that clip's recording time (seconds into its

@@ -61,7 +61,7 @@ function writeEvents(dir: string, source: { kind: string; title: string; file: s
 // Saves an uploaded video (or an image, as a still clip) as a new recording: recordings/<name>/recording.mp4 plus an
 // events.json with no cursor or clicks. Anything the browser and the export can't rely on
 // (not H.264, not 4:2:0, rotated phone video) is converted; the sound becomes AAC.
-async function importVideo(req: import('node:http').IncomingMessage, original: string, asClip = false) {
+async function importVideo(req: import('node:http').IncomingMessage, original: string, asClip = false, stillSeconds = STILL_SECONDS) {
   const ext = path.extname(original).toLowerCase()
   const isImage = IMAGE_EXT.includes(ext)
   if (!VIDEO_EXT.includes(ext) && !isImage) throw new Error(`Use a video (${VIDEO_EXT.join(', ')}) or an image (${IMAGE_EXT.join(', ')}).`)
@@ -93,7 +93,7 @@ async function importVideo(req: import('node:http').IncomingMessage, original: s
       fs.mkdirSync(dir)
       const out = path.join(dir, 'recording.mp4')
       try {
-        await run('ffmpeg', ['-y', '-v', 'error', '-loop', '1', '-framerate', '30', '-t', String(STILL_SECONDS), '-i', still,
+        await run('ffmpeg', ['-y', '-v', 'error', '-loop', '1', '-framerate', '30', '-t', String(stillSeconds), '-i', still,
           '-vf', 'scale=w=min(iw\\,3840):h=min(ih\\,3840):force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p',
           '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'stillimage', '-crf', '16', '-movflags', '+faststart', out])
       } catch {
@@ -102,7 +102,7 @@ async function importVideo(req: import('node:http').IncomingMessage, original: s
       }
       const done = JSON.parse(await run('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', out])) as Probe
       const dv = done.streams.find((st) => st.codec_type === 'video')!
-      writeEvents(dir, { kind: 'image', title: base, file: path.basename(original), ...(asClip ? { clip: true } : {}) }, dv.width!, dv.height!, 30, STILL_SECONDS, false)
+      writeEvents(dir, { kind: 'image', title: base, file: path.basename(original), ...(asClip ? { clip: true } : {}) }, dv.width!, dv.height!, 30, stillSeconds, false)
       return name
     }
     const probe = JSON.parse(await run('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', src]).catch(() => {
@@ -479,7 +479,9 @@ function recordingsPlugin(): Plugin {
         const url = new URL(req.url ?? '/', 'http://localhost')
         // A video file brought in from outside the recorder. Body is the raw file.
         if (url.pathname === '/api/recordings/import' && req.method === 'POST') {
-          importVideo(req, url.searchParams.get('name') ?? 'video.mp4', url.searchParams.get('clip') === '1').then(
+          // `seconds` (1 to 60): how long an image's still clip is (left out: 10).
+          const secs = Number(url.searchParams.get('seconds'))
+          importVideo(req, url.searchParams.get('name') ?? 'video.mp4', url.searchParams.get('clip') === '1', secs >= 1 && secs <= 60 ? secs : STILL_SECONDS).then(
             (name) => {
               res.setHeader('Content-Type', 'application/json')
               res.end(JSON.stringify({ name }))
@@ -1116,14 +1118,30 @@ function uniqueOutput(name: string) {
 // What the editor says plays in the finished video (see editor/src/audio.ts).
 interface AudioPlan {
   total: number
-  tracks: { sound: string; at: number; volume: number; offset?: number; loop?: boolean; fadeIn?: number; fadeOut?: number }[]
+  tracks: { sound: string; at: number; volume: number; offset?: number; loop?: boolean; fadeIn?: number; fadeOut?: number; until?: number }[]
   // Each clip's own sound: the kept stretches of its recording, starting `at` seconds in,
   // with fades at transitions and, for "Clean up voice", noise reduction.
   sources?: (MixSource & { media: string })[]
   fades?: { in?: number; out?: number } // fades of the whole mix (from and to black)
   loudness?: boolean // normalise to -14 LUFS
 }
-type MixSource = { at: number; volume: number; runs: { a: number; b: number; rate: number }[]; fadeIn?: number; fadeOut?: number; clean?: boolean }
+type MixSource = { at: number; volume: number; runs: { a: number; b: number; rate: number }[]; fadeIn?: number; fadeOut?: number; clean?: boolean; ducks?: Duck[] }
+// A stretch (project time) where a clip's sound is turned down: J- and L-cuts, time-lapses.
+type Duck = { from: number; to: number; level: number; fade: number }
+
+// The ducks as one ffmpeg volume expression in the source's own time (0 = `at`), the same
+// shape as duckGain in editor/src/audio.ts: down to `level` inside, ramping just outside.
+function duckExpr(ducks: Duck[], at: number) {
+  const n = (v: number) => v.toFixed(4)
+  const one = (d: Duck) => {
+    const F = d.from - at
+    const T = d.to - at
+    const f = Math.max(0.001, d.fade)
+    const L = d.level
+    return `if(lt(t,${n(F - f)}),1,if(lt(t,${n(F)}),1-${n(1 - L)}*(t-${n(F - f)})/${n(f)},if(lte(t,${n(T)}),${n(L)},if(lt(t,${n(T + f)}),${n(L)}+${n(1 - L)}*(t-${n(T)})/${n(f)},1))))`
+  }
+  return ducks.map(one).reduce((a, b) => `min(${a},${b})`)
+}
 
 // ffmpeg's atempo takes 0.5 to 100 per step, so slower speeds are chained.
 function tempo(rate: number) {
@@ -1156,6 +1174,7 @@ function mixAudio(video: string, out: string, plan: AudioPlan, total: number, so
     // Clean up voice: rumble below 80 Hz off, then FFT noise reduction (tracking the noise floor).
     if (src.clean) tail.push('highpass=f=80', 'afftdn=nr=18:nf=-50')
     tail.push(`volume=${src.volume.toFixed(3)}`)
+    if (src.ducks?.length) tail.push(`volume='${duckExpr(src.ducks, src.at)}':eval=frame`)
     const len = runs.reduce((n, r) => n + (r.b - r.a) / r.rate, 0)
     if (src.fadeIn) tail.push(`afade=t=in:st=0:d=${src.fadeIn.toFixed(3)}`)
     if (src.fadeOut) tail.push(`afade=t=out:st=${Math.max(0, len - src.fadeOut).toFixed(3)}:d=${src.fadeOut.toFixed(3)}`)
@@ -1171,10 +1190,12 @@ function mixAudio(video: string, out: string, plan: AudioPlan, total: number, so
     inputs.push('-i', file)
     const f = [`aresample=48000`, `aformat=channel_layouts=stereo`]
     if (t.offset) f.push(`atrim=start=${t.offset.toFixed(3)}`, 'asetpts=PTS-STARTPTS')
-    if (t.loop) f.push(`atrim=end=${(total - t.at).toFixed(3)}`)
+    // A music track plays to its own end (left out: the end of the video).
+    const end = t.loop ? Math.min(total, t.until ?? total) : total
+    if (t.loop) f.push(`atrim=end=${(end - t.at).toFixed(3)}`)
     f.push(`volume=${t.volume.toFixed(3)}`)
     if (t.fadeIn) f.push(`afade=t=in:st=0:d=${t.fadeIn.toFixed(3)}`)
-    if (t.fadeOut) f.push(`afade=t=out:st=${Math.max(0, total - t.at - t.fadeOut).toFixed(3)}:d=${t.fadeOut.toFixed(3)}`)
+    if (t.fadeOut) f.push(`afade=t=out:st=${Math.max(0, end - t.at - t.fadeOut).toFixed(3)}:d=${t.fadeOut.toFixed(3)}`)
     if (t.at > 0) f.push(`adelay=${Math.round(t.at * 1000)}:all=1`)
     chains.push(`[${n}:a]${f.join(',')}[a${n}]`)
     labels.push(`[a${n}]`)
@@ -1311,7 +1332,7 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
         const ev = JSON.parse(fs.readFileSync(path.join(dir, 'events.json'), 'utf8')) as { video: { file: string } }
         const f = path.join(dir, ev.video.file)
         if (dir.startsWith(RECORDINGS + path.sep) && f.startsWith(dir + path.sep) && fs.existsSync(f))
-          sources.push({ file: f, at: s.at, volume: s.volume, runs: s.runs, fadeIn: s.fadeIn, fadeOut: s.fadeOut, clean: s.clean })
+          sources.push({ file: f, at: s.at, volume: s.volume, runs: s.runs, fadeIn: s.fadeIn, fadeOut: s.fadeOut, clean: s.clean, ducks: s.ducks })
       } catch {
         /* a clip whose recording can't be read plays silent */
       }

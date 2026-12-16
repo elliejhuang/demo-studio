@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-const decimalsFor = (step: number) => (step >= 1 ? 0 : step >= 0.1 ? 1 : 2)
+const decimalsFor = (step: number) => (step >= 1 ? 0 : step >= 0.1 && Math.abs(step * 10 - Math.round(step * 10)) < 1e-9 ? 1 : 2)
 
 // A number you can step with − / + (or the arrow keys) or type exactly, like 1.1.
 // Typed values aren't snapped to the step; they're only kept between min and max.

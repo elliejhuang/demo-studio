@@ -81,7 +81,7 @@ export function MusicPopover(props: {
         />
       </div>
       {item?.credit && <p className="muted small pop-hint">This track needs a credit. It's saved next to your export as a -credits.txt file.</p>}
-      <p className="muted small pop-hint">The music plays under the whole video and loops if it's shorter. Press Delete to remove it.</p>
+      <p className="muted small pop-hint">Loops if it's shorter. Drag it, or its ends, on the Sound lane. Delete removes it.</p>
     </div>
   )
 }

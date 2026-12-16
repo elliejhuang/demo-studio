@@ -14,7 +14,7 @@ export interface EventsFile {
   events: StudioEvent[]
 }
 
-import type { MusicTrack, SoundCue } from './audio'
+import type { MusicItem, SoundCue } from './audio'
 import type { EditState } from './edit'
 import type { Cover } from './Chrome'
 import type { LookSettings } from './look'
@@ -55,13 +55,16 @@ export interface Clip {
   color?: ClipColor
   // How this clip comes in after the one before it (left out: a plain cut).
   transition?: Transition
+  // A still card made by "Add end screen": the editor shows YouTube's end-screen guides on it.
+  endScreen?: boolean
 }
 
 // What spans the whole project, in project time (seconds into the finished video).
 export interface ProjectEdit {
   overlays: TextOverlay[]
   sounds: SoundCue[]
-  music: MusicTrack | null
+  // Music tracks placed in project time (older files: one track or null, read as a list).
+  music: MusicItem[]
 }
 
 // A rectangle as fractions of the frame's recording area (0 to 1 from the top left).
@@ -127,6 +130,7 @@ export interface ProjectFile {
 export interface Marker {
   id: string
   t: number // project time, seconds
+  label?: string // its name, used for YouTube chapters
 }
 
 export interface ReviewComment {
