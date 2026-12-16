@@ -34,6 +34,8 @@ final class VideoWriter: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
     private var frames = 0
     private var dropped = 0
     private var reportedFailure = false
+    /// With --system-audio: where ScreenCaptureKit's audio buffers go.
+    private var systemAudio: TrackWriter?
 
     init(url: URL, width: Int, height: Int, fps: Int, codec: String) {
         self.url = url
@@ -46,7 +48,7 @@ final class VideoWriter: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
     /// Host-clock seconds of the first written frame, once there is one.
     var firstFrameHostTime: Double? { queue.sync { firstPTS?.seconds } }
 
-    func start(filter: SCContentFilter, showsCursor: Bool) async throws {
+    func start(filter: SCContentFilter, showsCursor: Bool, systemAudio: TrackWriter? = nil) async throws {
         try? FileManager.default.removeItem(at: url)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         // Puts the index at the front of the file so browsers can seek immediately.
@@ -72,10 +74,20 @@ final class VideoWriter: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
         config.colorSpaceName = CGColorSpace.sRGB
         config.showsCursor = showsCursor
         config.queueDepth = 6
-        config.capturesAudio = false
+        // System audio goes to its own file (see TrackWriter), never into this MP4.
+        config.capturesAudio = systemAudio != nil
+        if systemAudio != nil {
+            config.excludesCurrentProcessAudio = true
+            config.sampleRate = 48_000
+            config.channelCount = 2
+        }
 
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+        if let systemAudio {
+            self.systemAudio = systemAudio
+            try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: systemAudio.queue)
+        }
         do {
             try await stream.startCapture()
         } catch {
@@ -141,6 +153,11 @@ final class VideoWriter: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
     // MARK: SCStreamOutput
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        if type == .audio {
+            // Runs on the system-audio queue. ScreenCaptureKit stamps audio on the host clock too.
+            systemAudio?.append(sampleBuffer, host: CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds)
+            return
+        }
         guard type == .screen,
               CMSampleBufferIsValid(sampleBuffer),
               CMSampleBufferGetImageBuffer(sampleBuffer) != nil,

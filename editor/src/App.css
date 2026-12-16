@@ -765,18 +765,6 @@ main {
   transform-origin: top center;
   animation: pop-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.tl-pop::before {
-  content: '';
-  position: absolute;
-  top: -6px;
-  left: var(--caret);
-  width: 10px;
-  height: 10px;
-  background: #fff;
-  border-left: 1px solid #dcdce0;
-  border-top: 1px solid #dcdce0;
-  transform: translateX(-50%) rotate(45deg);
-}
 .pop-head {
   display: flex;
   align-items: center;
@@ -1447,14 +1435,6 @@ aside li .confirm-row button.danger {
   background: #5b5bf0;
 }
 
-/* Pop-ups: no pointer, and room to scroll past them. */
-.tl-pop::before {
-  display: none;
-}
-.preview {
-  padding-bottom: 40vh;
-}
-
 /* Number steppers in place of sliders. */
 .stepper {
   display: inline-flex;
@@ -1883,8 +1863,8 @@ details.fold > summary h3 {
 .comments .panel-head {
   margin-bottom: 6px;
 }
-.comments h3 .count {
-  margin-left: 6px;
+.panel-head h3 .count {
+  margin-left: 4px;
   padding: 1px 7px;
   border-radius: 9px;
   background: #ecebfd;
@@ -4564,9 +4544,6 @@ body.box-dragging * {
   justify-self: start;
   font-size: 13px;
 }
-.export-panel .export-hint {
-  margin: -2px 0 0 38px;
-}
 .export-panel .export-go {
   width: 100%;
 }
@@ -5311,6 +5288,13 @@ span.side-icon.quiet:hover {
   font-size: 12px;
   color: #6a6a74;
 }
+/* A thin line between groups of a menu. */
+.ctx-sep {
+  height: 1px;
+  margin: 4px 6px;
+  border: 0;
+  background: #ececf0;
+}
 
 /* ---- Dragging a clip or layer: a lifted copy follows the pointer anywhere (fixed to the
    window), and the timeline keeps an empty slot where it will land. ---- */
@@ -5812,17 +5796,12 @@ aside > * {
   }
 }
 
-/* The video stays put while you scroll to the timeline and the panels below it: the row it sits
-   in sticks to the top of the editor, and everything else scrolls under it. Its padding (the strip
-   of background above the video once it's pinned) is exactly the gap between the rows, so it never
-   reaches up over the top bar: a bigger one sat over the bottom of Export MP4 and cut it off. */
+/* The video stays put: everything under it scrolls in its own area (.work). The row sits above
+   that area so the top bar's pop-ups (Export, Versions) can open down over the timeline. */
 .preview > .stage-row {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 45;
-  margin: -8px 0;
-  padding: 8px 0;
-  background: #f1f1f2;
+  flex: none;
 }
 /* The top bar's pop-ups (Export, Versions) open down over the pinned video. */
 .preview > .mode-bar {
@@ -5919,4 +5898,420 @@ aside > * {
 .toast-act:focus-visible {
   outline: 2px solid #5b5bf0;
   outline-offset: 1px;
+}
+
+/* ---- Vlog tools ------------------------------------------------------------ */
+/* The end screen in the Text menu: a pink card with its title. */
+.tpl-end {
+  background: #f4c9cf;
+}
+.tpl-end span {
+  left: 9px;
+  top: 5px;
+  width: 22px;
+}
+/* A join with its sound shifted (J- or L-cut): a small dot under its mark. */
+.ptl-joint.shift::after {
+  content: '';
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.ptl-joint.shift {
+  color: #5b5bf0;
+}
+.preset-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.preset-chips {
+  flex-wrap: wrap;
+  margin: 0;
+}
+.preset-actions {
+  margin-left: auto;
+}
+.default-btn {
+  gap: 6px;
+}
+.look-extras,
+.fill-row {
+  margin-top: 10px;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.look-extras .field,
+.look-extras > div:first-child {
+  min-width: 180px;
+}
+.marker-pop .text {
+  width: 100%;
+  margin: 6px 0 8px;
+}
+.pop-hint.warn {
+  color: #b4572d;
+}
+/* ---- Range (I / O), skimming and snapping, playback rate ---- */
+.pop-color-actions {
+  display: flex;
+  gap: 6px;
+}
+.pop-color-actions:empty {
+  display: none;
+}
+/* The I / O range: a band across every row, its length at the top. */
+.tl-range {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  border-left: 1px solid rgba(138, 138, 255, 0.85);
+  border-right: 1px solid rgba(138, 138, 255, 0.85);
+  background: rgba(138, 138, 255, 0.16);
+  pointer-events: none;
+}
+.tl-range-len {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 5px;
+  border-radius: 4px;
+  background: #5b5bf0;
+  color: #fff;
+  font-size: 10.5px;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.timeline.ptl.light .tl-range {
+  background: rgba(91, 91, 240, 0.1);
+  border-color: rgba(91, 91, 240, 0.7);
+}
+/* Skimming and snapping switches: lit when on, dim when off. Only the first takes the row's
+   free space, so all three sit together at the right end. */
+.ptl-theme.ptl-pref + .ptl-theme {
+  margin-left: 0;
+}
+.ptl-pref {
+  color: #6e6e78;
+}
+.ptl-pref.on {
+  color: #c8c8ff;
+}
+.timeline.ptl.light .ptl-pref {
+  color: #a5a5ad;
+}
+.timeline.ptl.light .ptl-pref.on {
+  color: #5b5bf0;
+}
+/* J K L: the playback rate, for a moment, by the time. */
+.ptl-rate {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #5b5bf0;
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.export-panel .chips.four {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+/* ---- The editor fills the window, as in iMovie: the video on top (its share of the height set
+   by the line under it), then the timeline and everything else in their own scroll area, with the
+   timeline's tool row pinned to its top. ---- */
+main:has(> .preview) {
+  overflow: hidden;
+  padding-top: 14px;
+  padding-bottom: 0;
+}
+.preview {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.view-divider {
+  position: relative;
+  z-index: 44;
+  flex: none;
+  height: 10px;
+  margin: -6px 0 -4px;
+  cursor: row-resize;
+  touch-action: none;
+}
+.view-divider::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 40px;
+  height: 3px;
+  margin-left: -20px;
+  border-radius: 2px;
+  background: #d4d4d9;
+  transition: background 0.15s;
+}
+.view-divider:hover::before,
+.view-divider:focus-visible::before {
+  background: #5b5bf0;
+}
+.view-divider:focus-visible {
+  outline: none;
+}
+.work {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 14px;
+}
+.work > * {
+  flex: none;
+}
+.work .ptl-head {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  margin: -10px -18px -4px calc(-1 * var(--gutter) - 18px);
+  padding: 10px 18px 6px;
+  border-radius: 14px 14px 0 0;
+  background: #2c2c31;
+}
+.work .timeline.ptl.light .ptl-head {
+  background: #f0f0f3;
+  box-shadow: inset 1px 1px 0 #e2e2e7, inset -1px 0 0 #e2e2e7;
+}
+/* A segmented control as wide as its options, not the whole field. */
+.tabs.fit {
+  width: fit-content;
+  max-width: 100%;
+}
+/* Inside More, the extra commands sit flush, with the folders under them. */
+.help-more .help-extra {
+  margin: 0 0 10px;
+  padding: 0;
+  border-top: 0;
+}
+/* A small "More" fold inside a panel (the auto zoom timing). */
+details.more > summary {
+  width: fit-content;
+  list-style: none;
+  font-size: 13px;
+  color: #6a6a74;
+  cursor: pointer;
+}
+details.more > summary::-webkit-details-marker {
+  display: none;
+}
+details.more > summary::after {
+  content: '›';
+  display: inline-block;
+  margin-left: 6px;
+  transition: transform 0.15s;
+}
+details.more[open] > summary::after {
+  transform: rotate(90deg);
+}
+details.more > .fields {
+  margin-top: 10px;
+}
+/* ==== Demo extras: device frames, blur and spotlight boxes, export format ==== */
+/* A clip in an iPhone or iPad: the device floats on the background, so the recording area is
+   see-through while it plays (the device draws its own body and shadow). */
+.screen.device-on {
+  background: transparent;
+  box-shadow: none !important;
+}
+.device-bezel {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+.device-shadow {
+  position: absolute;
+  pointer-events: none;
+  box-shadow: 0 1.6cqw 4.5cqw rgba(0, 0, 0, 0.32), 0 0.3cqw 0.9cqw rgba(0, 0, 0, 0.18);
+}
+/* Blur and spotlight boxes sit in the clip's picture, so zooms move them with it. */
+.mask {
+  position: absolute;
+  pointer-events: none;
+}
+.mask-hit {
+  position: absolute;
+  pointer-events: auto;
+  cursor: move;
+}
+.mask.blur {
+  overflow: hidden;
+  border-radius: 0.5cqw;
+  backdrop-filter: blur(1.3cqw);
+  -webkit-backdrop-filter: blur(1.3cqw);
+  background: rgba(150, 150, 160, 0.14);
+}
+/* A spotlight fills the picture; its dimming (an SVG with the box cut out) reaches past it. */
+.spot-dim {
+  position: absolute;
+  left: -200%;
+  top: -200%;
+  width: 500%;
+  height: 500%;
+  fill: rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+.ptl .tl-block.text.tl-mask {
+  background: repeating-linear-gradient(135deg, rgba(130, 130, 245, 0.3) 0 6px, rgba(130, 130, 245, 0.42) 6px 12px);
+  color: #e4e4ff;
+}
+.ptl .tl-block.text.tl-mask.spotlight {
+  background: rgba(240, 180, 60, 0.36);
+  color: #ffe6b8;
+}
+.timeline.ptl.light .tl-block.text.tl-mask {
+  background: repeating-linear-gradient(135deg, #dcdcfb 0 6px, #cfcff8 6px 12px);
+  color: #34349a;
+}
+.timeline.ptl.light .tl-block.text.tl-mask.spotlight {
+  background: #f6e2b8;
+  color: #6e4a00;
+}
+.frame-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.frame-row .tabs {
+  margin-bottom: 12px;
+}
+
+/* ---- Tools: the timeline's whole-clip helpers, in one menu off the toolbar ---- */
+.ptl-head .tl-toolbar .tools-btn {
+  gap: 6px;
+}
+.tools-caret {
+  width: 9px;
+  height: 6px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.7;
+}
+.tools-menu {
+  min-width: 260px;
+}
+.tools-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tools-row > button[role='menuitem'] {
+  flex: 1;
+  min-width: 0;
+}
+.text-menu button:disabled {
+  color: #9a9aa2;
+  cursor: default;
+}
+.text-menu button:disabled:hover {
+  background: none;
+}
+.text-menu button:disabled .muted {
+  opacity: 0.7;
+}
+/* Gentle / Tight beside Remove pauses: small chips, like the rest. */
+.tools-menu .chips.mini {
+  flex: none;
+  gap: 2px;
+  margin: 0 4px 0 0;
+}
+.tools-menu .chips.mini button {
+  width: auto;
+  height: 24px;
+  padding: 0 8px 1px;
+  border-radius: 7px;
+  background: #e8e8ea;
+  font-size: 12px;
+}
+.tools-menu .chips.mini button:hover:not(.on) {
+  background: #dcdce0;
+}
+.tools-menu .chips.mini button.on {
+  background: #dcdcf7;
+  color: #3a3ab8;
+}
+/* The blurred-last-frame end screen in the Text menu. */
+.tpl-end.blurred {
+  background: linear-gradient(135deg, #c9c3cf, #8f8a99);
+}
+.tpl-end.blurred span {
+  background: #fff;
+}
+/* A clip card that opens upward grows from its bottom edge; its buttons wrap, never overflow. */
+.tl-pop.up {
+  transform-origin: bottom center;
+}
+.clip-pop .pop-actions {
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+/* Export's More: frame rate, loudness, motion blur, the .srt and Save frame, folded away. */
+.more-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: #6a6a74;
+  cursor: pointer;
+}
+.more-toggle:hover {
+  color: #1a1a1f;
+}
+.more-toggle .caret {
+  width: 12px;
+  height: 12px;
+  transition: transform 0.15s ease;
+}
+.export-more.open .more-toggle .caret {
+  transform: rotate(90deg);
+}
+.export-more-body {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+}
+.export-more-body > .reset-btn {
+  justify-self: start;
+}
+/* Speed's quick picks and Time-lapse fit the card's width on one line. */
+.speed-chips {
+  gap: 4px;
+}
+.speed-chips button {
+  padding-left: 9px;
+  padding-right: 9px;
+}
+/* A layer card's Remove sits in the stepper grid's last corner, so the card stays short. */
+.pop-trio .trio-remove {
+  align-self: end;
+  justify-self: end;
 }

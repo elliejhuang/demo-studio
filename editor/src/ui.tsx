@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-const decimalsFor = (step: number) => (step >= 1 ? 0 : step >= 0.1 ? 1 : 2)
+const decimalsFor = (step: number) => (step >= 1 ? 0 : step >= 0.1 && Math.abs(step * 10 - Math.round(step * 10)) < 1e-9 ? 1 : 2)
 
 // A number you can step with − / + (or the arrow keys) or type exactly, like 1.1.
 // Typed values aren't snapped to the step; they're only kept between min and max.
@@ -125,6 +125,7 @@ export interface MenuItem {
   keys?: string
   onPick: () => void
   disabled?: boolean
+  sep?: boolean // a thin line above it, starting a new group
 }
 export function ContextMenu(props: { x: number; y: number; items: MenuItem[]; onClose: () => void; label?: string }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -175,7 +176,8 @@ export function ContextMenu(props: { x: number; y: number; items: MenuItem[]; on
   }, [])
   return createPortal(
     <div className="ctx-menu" role="menu" aria-label={props.label} ref={ref} style={at} onContextMenu={(e) => e.preventDefault()}>
-      {props.items.map((it) => (
+      {props.items.map((it, n) => [
+        it.sep && n > 0 && <hr key={`${it.label}-sep`} className="ctx-sep" aria-hidden />,
         <button
           key={it.label}
           type="button"
@@ -188,8 +190,8 @@ export function ContextMenu(props: { x: number; y: number; items: MenuItem[]; on
         >
           <span>{it.label}</span>
           {it.keys && <kbd>{it.keys}</kbd>}
-        </button>
-      ))}
+        </button>,
+      ])}
     </div>,
     document.body,
   )
@@ -231,6 +233,12 @@ export const CheckGlyph = () => (
 export const FolderGlyph = () => (
   <Glyph>
     <path d="M2.25 4.5a1 1 0 0 1 1-1h3l1.5 1.5h5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9.5a1 1 0 0 1-1-1z" />
+  </Glyph>
+)
+export const CopyGlyph = () => (
+  <Glyph>
+    <rect x="5.5" y="5.5" width="7.5" height="8" rx="1.25" />
+    <path d="M10.5 3.5V3a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h.5" />
   </Glyph>
 )
 export const CrossGlyph = () => (

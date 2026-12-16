@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { fmt } from './edit'
-import { Slider } from './ui'
+import { Slider, Toggle } from './ui'
 import { MIN_GLIDE, resolveZoom, type PanPoint, type Zoom, type ZoomSettings } from './zoom'
 
 // What is selected on the timeline: a clip's tile (id: clip id # piece), a zoom, a pan inside
@@ -9,7 +9,7 @@ import { MIN_GLIDE, resolveZoom, type PanPoint, type Zoom, type ZoomSettings } f
 // two tiles (id: the key of the tile after it). Clips and layers can be picked several at a time
 // (Shift- or ⌘-click): `ids` lists them all, `id` is the one pressed last.
 export type Sel = {
-  kind: 'zoom' | 'pan' | 'speed' | 'click' | 'sound' | 'music' | 'text' | 'clip' | 'marker' | 'layer' | 'join'
+  kind: 'zoom' | 'pan' | 'speed' | 'click' | 'key' | 'sound' | 'music' | 'text' | 'clip' | 'marker' | 'layer' | 'join' | 'mask'
   id: string
   clip?: string
   ids?: string[]
@@ -130,8 +130,6 @@ export function ZoomPopover(props: {
       {pan ? (
         <div className="pop-fields">
           <Slider label="Pan time" value={pan.glide ?? Math.max(MIN_GLIDE, r.easeIn)} min={0} max={5} step={0.1} unit="s" onChange={(v) => props.onPan(pan.id, { glide: v })} />
-          <Slider label="Pan to, left to right" value={pan.x} min={0} max={1} step={0.05} unit="" onChange={(v) => props.onPan(pan.id, { x: v })} />
-          <Slider label="Pan to, top to bottom" value={pan.y} min={0} max={1} step={0.05} unit="" onChange={(v) => props.onPan(pan.id, { y: v })} />
           <div className="pop-actions">
             <button onClick={props.onRemovePan}>Remove pan</button>
           </div>
@@ -139,23 +137,22 @@ export function ZoomPopover(props: {
       ) : (
         <div className="pop-fields">
           <Slider label="Zoom level" value={r.level} min={1.2} max={3} step={0.1} unit="×" onChange={(v) => onChange({ level: v })} />
-          <Slider label="Focus left to right" value={zoom.x} min={0} max={1} step={0.05} unit="" onChange={(v) => onChange({ x: v })} />
-          <Slider label="Focus top to bottom" value={zoom.y} min={0} max={1} step={0.05} unit="" onChange={(v) => onChange({ y: v })} />
+          <Toggle on={r.follow} onChange={(on) => onChange({ follow: on })} label="Follow cursor" />
         </div>
       )}
-      <p className="muted small pop-hint">
-        {pan
-          ? 'Drag the video to choose where this pan goes. Drag its mark on the zoom to change when it gets there.'
-          : 'Drag the video to move where the zoom looks. Drag the zoom’s edges to make it longer or shorter, or the line between two colours to change where one part ends.'}
-      </p>
     </div>
   )
 }
 
 const SPEED_CHIPS = [0.25, 0.5, 2, 4, 8]
 
-export function SpeedPopover(props: { rate: number; style: React.CSSProperties; onChange: (rate: number) => void }) {
+export const TIME_LAPSE_RATE = 8
+
+// `mute`: the clip's own sound is off in this section (a time-lapse). Time-lapse sets 8× and
+// mutes it; the Sound switch turns it back on.
+export function SpeedPopover(props: { rate: number; mute?: boolean; style: React.CSSProperties; onChange: (rate: number) => void; onMute?: (mute: boolean) => void }) {
   const ref = useReveal()
+  const lapse = props.rate === TIME_LAPSE_RATE && !!props.mute
   return (
     <div className="tl-pop" style={props.style} ref={ref}>
       <div className="pop-head">
@@ -163,14 +160,26 @@ export function SpeedPopover(props: { rate: number; style: React.CSSProperties; 
         <span className="muted small">{props.rate < 1 ? 'Slower' : props.rate > 1 ? 'Faster' : 'Normal'}</span>
       </div>
       <Slider label="Speed" value={props.rate} min={0.25} max={8} step={0.1} unit="×" onChange={props.onChange} />
-      <div className="chips">
+      <div className="chips speed-chips">
         {SPEED_CHIPS.map((x) => (
           <button key={x} className={props.rate === x ? 'on' : ''} onClick={() => props.onChange(x)}>
             {x}×
           </button>
         ))}
+        {props.onMute && (
+          <button
+            className={lapse ? 'on' : ''}
+            title={`${TIME_LAPSE_RATE}× with its sound muted`}
+            onClick={() => {
+              props.onChange(TIME_LAPSE_RATE)
+              props.onMute!(true)
+            }}
+          >
+            Time-lapse
+          </button>
+        )}
       </div>
-      <p className="muted small pop-hint">Drag the block's edges to choose where it starts and ends.</p>
+      {props.mute && props.onMute && <Toggle on={false} onChange={() => props.onMute!(false)} label="Sound (muted here)" />}
     </div>
   )
 }

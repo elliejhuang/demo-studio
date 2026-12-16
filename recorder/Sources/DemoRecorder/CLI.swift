@@ -80,10 +80,21 @@ enum CLI {
           --codec <h264|hevc>  Default h264. H.264 caps at 4096 px wide, so 5K/6K displays
                                are scaled down; use hevc to keep full resolution.
 
+        SOUND, CAMERA AND SHORTCUTS (each off unless you ask for it)
+          --mic                Record your microphone to mic.wav. macOS asks for Microphone
+                               permission the first time. Run with no options at all and
+                               you're asked "Record your mic too?" instead.
+          --system-audio       Record the computer's sound to system.wav (not the recorder's own)
+          --camera             Record your camera to camera.mp4 (asks for Camera permission)
+          --keys               Log keyboard shortcuts (⌘, ⌃ or ⌥ combos, like ⌘D) so the editor
+                               can show them. Plain typing is never logged.
+
         STOP RECORDING
           Press Enter (or Ctrl-C). Each recording is a folder with:
             recording.mp4   the video
-            events.json     clicks, cursor positions and scrolls, timed to the video
+            events.json     clicks, cursor positions and types, scrolls (and shortcuts with
+                            --keys), timed to the video
+            mic.wav, system.wav, camera.mp4   with --mic, --system-audio, --camera
         """)
     }
 }
@@ -102,11 +113,18 @@ struct RecordOptions {
     var duration: Double?
     var showCursor = false
     var codec = "h264"
+    var mic = false
+    var systemAudio = false
+    var camera = false
+    var keys = false
+    /// `demo-recorder` / `demo-recorder record` with no options: ask about the mic.
+    var noOptions = false
 
     var hasExplicitTarget: Bool { displayID != nil || windowID != nil || app != nil }
 
     static func parse(_ args: [String]) throws -> RecordOptions {
         var options = RecordOptions()
+        options.noOptions = args.isEmpty
         var i = 0
 
         func value() throws -> String {
@@ -133,6 +151,10 @@ struct RecordOptions {
             case "--countdown": options.countdown = try number(flag)
             case "--duration": options.duration = try number(flag)
             case "--show-cursor": options.showCursor = true
+            case "--mic": options.mic = true
+            case "--system-audio": options.systemAudio = true
+            case "--camera": options.camera = true
+            case "--keys": options.keys = true
             case "--codec":
                 let codec = try value().lowercased()
                 guard codec == "h264" || codec == "hevc" else {

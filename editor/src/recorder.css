@@ -1,0 +1,56 @@
+/* A shortcut pressed in a recorder take: key caps in a dark pill at the bottom centre of the
+   recording area. The paint loop shows it, fades it and sets its scale (recorder.ts keyPillAt);
+   --key-size is the Style tab's size. Sized in cqw, so it's the same in the preview and the export. */
+.key-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 6%;
+  z-index: 6;
+  display: flex;
+  gap: 0.3em;
+  padding: 0.38em;
+  font-size: calc(var(--key-size, 1) * 1.9cqw);
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif;
+  border-radius: 0.7em;
+  background: rgba(22, 22, 26, 0.74);
+  -webkit-backdrop-filter: blur(1.2em) saturate(1.4);
+  backdrop-filter: blur(1.2em) saturate(1.4);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.1) inset,
+    0 0.5em 1.6em rgba(0, 0, 0, 0.32);
+  visibility: hidden;
+  pointer-events: none;
+  transform-origin: 50% 100%;
+  white-space: nowrap;
+}
+.key-pill kbd {
+  min-width: 1.9em;
+  padding: 0.32em 0.55em 0.36em;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  color: #fff;
+  border-radius: 0.42em;
+  background: linear-gradient(rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.08));
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.12) inset,
+    0 -0.12em 0 rgba(0, 0, 0, 0.35) inset;
+}
+
+/* A shortcut's mark on its clip's tile: a small dark key cap beside the click dots. */
+.tl-tick.key {
+  border-radius: 2.5px;
+  background: #2a2a33;
+}
+.tl-tick.key.on {
+  box-shadow: 0 0 0 2px #2a2a33;
+}
+
+/* A take's Mic and Computer sound rows in a clip's card: the switch, its volume under it, the
+   same for each row whatever its name's length. */
+.pop-sound.take-sound {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}

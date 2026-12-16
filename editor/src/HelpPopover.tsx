@@ -4,21 +4,29 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 // the ? on the folded rail). Everything it says is checked against README.md, scripts/ and the
 // keyboard code (Preview.tsx, ProjectTimeline.tsx), so keep it in step when those change.
 
-// Run in Terminal, in the Demo Studio folder.
+// Run in Terminal, in the Demo Studio folder. Up front, the two you need; the rest under More.
 const GET_GOING: [string, string][] = [
   ['Set up once', './scripts/setup.sh'],
+  ['Record your screen', './bin/demo-recorder'],
+]
+const EXTRA: [string, string][] = [
   ['Open the editor', 'npm --prefix editor run dev'],
   ['Let Claude apply comments', 'node scripts/watch-reviews.mjs'],
-]
-// The recorder, and applying comments without the watcher.
-const EXTRA: [string, string][] = [
-  ['Record your screen', './bin/demo-recorder'],
   ['If it asks for permission, once', './bin/demo-recorder doctor --fix'],
   ['No watcher? In Claude Code', '/apply-comments'],
 ]
 const SHORTCUTS: [string, string][] = [
   ['Space', 'Play'],
+  ['J K L', 'Back, stop, forward (again: 2× 4×)'],
+  ['K + J/L', 'One frame'],
   ['← →', 'Frame (⇧ 1 s)'],
+  [', .', 'Nudge a frame (⇧ 10)'],
+  ['I O', 'Range in, out'],
+  ['X', 'Range: the clip'],
+  ['⌥X', 'Clear range'],
+  ['⌥[ ⌥]', 'Trim to playhead'],
+  ['⌥F', 'Freeze frame'],
+  ['S N', 'Skimming, snapping'],
   ['⌘B', 'Split'],
   ['⌘Z', 'Undo'],
   ['⌘C ⌘V', 'Copy, paste'],
@@ -28,7 +36,7 @@ const SHORTCUTS: [string, string][] = [
   ['C', 'Comment'],
   ['M', 'Marker'],
   ['P', 'Pan in a zoom'],
-  ['⌫', 'Delete'],
+  ['⌫', 'Delete (or the range)'],
   ['⇧ click', 'Pick several'],
   ['Esc', 'Cancel'],
   ['+ − 0', 'Timeline zoom'],
@@ -143,15 +151,28 @@ export function HelpPopover({ from, onClose }: { from: DOMRect; onClose: () => v
           </li>
         ))}
       </ol>
-      <ul className="help-extra">
-        {EXTRA.map(([what, cmd]) => (
-          <li key={cmd}>
-            <span>{what}</span>
-            <Cmd cmd={cmd} />
-          </li>
-        ))}
-      </ul>
 
+      <details className="help-more">
+        <summary>
+          More
+          <Chevron />
+        </summary>
+        <ul className="help-extra">
+          {EXTRA.map(([what, cmd]) => (
+            <li key={cmd}>
+              <span>{what}</span>
+              <Cmd cmd={cmd} />
+            </li>
+          ))}
+        </ul>
+        <ul className="help-files">
+          {FILES.map(([k, v]) => (
+            <li key={k}>
+              <code>{k}</code> {v}
+            </li>
+          ))}
+        </ul>
+      </details>
       <details className="help-more">
         <summary>
           Shortcuts
@@ -167,19 +188,6 @@ export function HelpPopover({ from, onClose }: { from: DOMRect; onClose: () => v
             </div>
           ))}
         </dl>
-      </details>
-      <details className="help-more">
-        <summary>
-          Files
-          <Chevron />
-        </summary>
-        <ul className="help-files">
-          {FILES.map(([k, v]) => (
-            <li key={k}>
-              <code>{k}</code> {v}
-            </li>
-          ))}
-        </ul>
       </details>
     </section>
   )

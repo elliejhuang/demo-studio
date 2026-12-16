@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import CoreGraphics
 
 /// One logged input event, timed on the host clock (converted to video time when saved).
@@ -25,6 +26,10 @@ struct RawEvent {
 ///   polling the mouse buttons, which works but can miss very quick trackpad taps.
 /// - Window recordings: the window's frame is polled 10×/s so positions stay relative to the
 ///   window even if you move it.
+/// - Cursor type (arrow, pointing hand, I-beam…): NSCursor.currentSystem polled 20×/s, logged
+///   when it changes. Needs no permission.
+/// - Shortcuts (only with --keys): key presses through the same listen-only tap, filtered by
+///   KeyLabel so only ⌘/⌃/⌥ shortcuts are kept. Plain typing is dropped before it's read.
 final class EventLogger: @unchecked Sendable {
     private let queue = DispatchQueue(label: "demo-recorder.events", qos: .userInteractive)
     private let windowID: CGWindowID?
@@ -34,25 +39,46 @@ final class EventLogger: @unchecked Sendable {
     private var tap: CFMachPort?
     private var tapSource: CFRunLoopSource?
     private var cursorTimer: DispatchSourceTimer?
+    private var cursorTypeTimer: DispatchSourceTimer?
+    private var lastCursorImage: Data?
+    private var cursorTypes: [Timeline.Sample<String>] = []
+    private var keyPresses: [Timeline.Sample<String>] = []
+    private let logKeys: Bool
     private var windowTimer: DispatchSourceTimer?
     private var polledButtonsDown: Set<String> = []
     private var clicks = 0
     private var cursorSamples = 0
 
     private(set) var usingEventTap = false
+    /// Whether shortcuts are actually being logged (asked for, and macOS allows the key listener).
+    private(set) var loggingKeys = false
 
-    init(frame: CGRect, windowID: CGWindowID?) {
+    init(frame: CGRect, windowID: CGWindowID?, logKeys: Bool = false) {
         self.frame = frame
         self.windowID = windowID
+        self.logKeys = logKeys
     }
+
+    /// Cursor-type changes and shortcuts, on the host clock. Read after `stop()`.
+    var recordedCursorTypes: [Timeline.Sample<String>] { queue.sync { cursorTypes } }
+    var recordedKeys: [Timeline.Sample<String>] { queue.sync { keyPresses } }
 
     var clickCount: Int { queue.sync { clicks } }
     var cursorSampleCount: Int { queue.sync { cursorSamples } }
     var currentFrame: CGRect { queue.sync { frame } }
 
     func start() {
-        usingEventTap = Permissions.canListenForClicks && installTap()
+        if Permissions.canListenForClicks {
+            if logKeys, installTap(keys: true) {
+                loggingKeys = true
+                usingEventTap = true
+            } else {
+                usingEventTap = installTap(keys: false)
+            }
+        }
         cursorTimer = makeTimer(hz: 120) { [weak self] in self?.pollCursor() }
+        // NSCursor is AppKit, so it's read on the main thread.
+        cursorTypeTimer = makeTimer(hz: 20, on: .main) { [weak self] in self?.pollCursorType() }
         if windowID != nil {
             windowTimer = makeTimer(hz: 10) { [weak self] in self?.pollWindow() }
         }
@@ -61,6 +87,7 @@ final class EventLogger: @unchecked Sendable {
     /// Stops logging and returns everything captured, in time order.
     func stop() -> [RawEvent] {
         cursorTimer?.cancel()
+        cursorTypeTimer?.cancel()
         windowTimer?.cancel()
         if let tap {
             CGEvent.tapEnable(tap: tap, enable: false)
@@ -86,11 +113,12 @@ final class EventLogger: @unchecked Sendable {
 
     // MARK: Event tap (clicks + scroll)
 
-    private func installTap() -> Bool {
-        let types: [CGEventType] = [
+    private func installTap(keys: Bool) -> Bool {
+        var types: [CGEventType] = [
             .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp,
             .otherMouseDown, .otherMouseUp, .scrollWheel,
         ]
+        if keys { types.append(.keyDown) }
         let mask = types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << CGEventMask($1.rawValue)) }
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -115,6 +143,10 @@ final class EventLogger: @unchecked Sendable {
             return
         }
         let host = HostClock.seconds
+        if type == .keyDown {
+            handleKey(event, host: host)
+            return
+        }
         let location = event.location
         let clickState = Int(event.getIntegerValueField(.mouseEventClickState))
 
@@ -152,7 +184,42 @@ final class EventLogger: @unchecked Sendable {
         }
     }
 
-    // MARK: Polling (cursor, fallback buttons, window frame)
+    /// Keeps a key press only if it's a shortcut (see KeyLabel). Runs on the main thread.
+    private func handleKey(_ event: CGEvent, host: Double) {
+        guard loggingKeys, event.getIntegerValueField(.keyboardEventAutorepeat) == 0 else { return }
+        let flags = event.flags
+        var modifiers: KeyLabel.Modifiers = []
+        if flags.contains(.maskControl) { modifiers.insert(.control) }
+        if flags.contains(.maskAlternate) { modifiers.insert(.option) }
+        if flags.contains(.maskShift) { modifiers.insert(.shift) }
+        if flags.contains(.maskCommand) { modifiers.insert(.command) }
+        // Plain typing (no ⌘/⌃/⌥) stops here, before the key itself is looked at. So does
+        // anything typed while a password field has secure input on.
+        guard KeyLabel.mightLog(modifiers), !IsSecureEventInputEnabled() else { return }
+        let keyCode = Int(event.getIntegerValueField(.keyboardEventKeycode))
+        let character = KeyLabel.specialKeys[keyCode] == nil
+            ? NSEvent(cgEvent: event)?.characters(byApplyingModifiers: [])
+            : nil
+        guard let label = KeyLabel.label(modifiers: modifiers, keyCode: keyCode, character: character) else { return }
+        queue.async { self.keyPresses.append(.init(host: host, value: label)) }
+    }
+
+    // MARK: Polling (cursor, cursor type, fallback buttons, window frame)
+
+    /// Main thread. Logs the cursor's type when its image changes.
+    private func pollCursorType() {
+        guard let cursor = NSCursor.currentSystem, let image = CursorTypes.imageData(cursor),
+              image != lastCursorImage
+        else { return }
+        lastCursorImage = image
+        let type = CursorTypes.name(forImage: image)
+        let host = HostClock.seconds
+        queue.async {
+            if self.cursorTypes.last?.value != type {
+                self.cursorTypes.append(.init(host: host, value: type))
+            }
+        }
+    }
 
     private func pollCursor() {
         guard let location = CGEvent(source: nil)?.location else { return }
@@ -203,8 +270,9 @@ final class EventLogger: @unchecked Sendable {
         (Double((point.x - frame.minX) / frame.width), Double((point.y - frame.minY) / frame.height))
     }
 
-    private func makeTimer(hz: Double, _ block: @escaping () -> Void) -> DispatchSourceTimer {
-        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
+    private func makeTimer(hz: Double, on timerQueue: DispatchQueue? = nil,
+                           _ block: @escaping () -> Void) -> DispatchSourceTimer {
+        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: timerQueue ?? queue)
         timer.schedule(deadline: .now(), repeating: 1.0 / hz, leeway: .milliseconds(1))
         timer.setEventHandler(handler: block)
         timer.resume()
@@ -219,4 +287,36 @@ private func eventTapCallback(
         Unmanaged<EventLogger>.fromOpaque(refcon).takeUnretainedValue().handleTap(type: type, event: event)
     }
     return Unmanaged.passUnretained(event)
+}
+
+/// Names the system cursor by comparing its image with AppKit's standard cursors.
+/// Apps (browsers included) mostly use these, so a link shows "pointingHand" and text "iBeam".
+/// A cursor that isn't one of them (an app's own, or a resized cursor from Accessibility →
+/// Pointer size) is "other". Main thread only.
+enum CursorTypes {
+    private static let known: [(name: String, image: Data)] = {
+        let cursors: [(String, NSCursor)] = [
+            ("arrow", .arrow), ("pointingHand", .pointingHand), ("iBeam", .iBeam),
+            ("iBeamVertical", .iBeamCursorForVerticalLayout), ("crosshair", .crosshair),
+            ("openHand", .openHand), ("closedHand", .closedHand),
+            ("resizeLeftRight", .resizeLeftRight), ("resizeUpDown", .resizeUpDown),
+            ("resizeLeft", .resizeLeft), ("resizeRight", .resizeRight),
+            ("resizeUp", .resizeUp), ("resizeDown", .resizeDown),
+            ("notAllowed", .operationNotAllowed), ("dragCopy", .dragCopy), ("dragLink", .dragLink),
+            ("contextualMenu", .contextualMenu), ("disappearingItem", .disappearingItem),
+        ]
+        return cursors.compactMap { name, cursor in imageData(cursor).map { (name, $0) } }
+    }()
+
+    static func imageData(_ cursor: NSCursor) -> Data? {
+        var rect = NSRect(origin: .zero, size: cursor.image.size)
+        guard let cg = cursor.image.cgImage(forProposedRect: &rect, context: nil, hints: nil),
+              let data = cg.dataProvider?.data
+        else { return nil }
+        return data as Data
+    }
+
+    static func name(forImage image: Data) -> String {
+        known.first { $0.image == image }?.name ?? "other"
+    }
 }

@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import AVFoundation
 
 /// macOS privacy permissions. They belong to the app that launched this tool
 /// (Terminal, iTerm, VS Code…), not to demo-recorder itself.
@@ -7,6 +8,9 @@ enum Permissions {
     static var screenRecording: Bool { CGPreflightScreenCaptureAccess() }
     static var accessibility: Bool { AXIsProcessTrusted() }
     static var inputMonitoring: Bool { CGPreflightListenEventAccess() }
+    /// Only needed for --mic / --camera. Checking never prompts.
+    static var microphone: AVAuthorizationStatus { AVCaptureDevice.authorizationStatus(for: .audio) }
+    static var camera: AVAuthorizationStatus { AVCaptureDevice.authorizationStatus(for: .video) }
 
     /// Without one of these, macOS lets a click listener start but silently delivers it nothing
     /// (seen on macOS 27), so the listener is only trusted when one is granted.
@@ -23,6 +27,8 @@ enum Permissions {
         case screenRecording = "Privacy_ScreenCapture"
         case accessibility = "Privacy_Accessibility"
         case inputMonitoring = "Privacy_ListenEvent"
+        case microphone = "Privacy_Microphone"
+        case camera = "Privacy_Camera"
     }
 
     static func open(_ pane: Pane) {

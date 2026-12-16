@@ -38,12 +38,37 @@ enum EventsFile {
             let droppedFrames: Int
         }
 
+        /// A separate audio file (mic.wav or system.wav). Its time 0 is video time `start`.
+        struct AudioTrack: Encodable {
+            let file: String
+            /// "mic" or "system"
+            let source: String
+            let start: Double
+            let duration: Double
+            let sampleRate: Double
+            let channels: Int
+            let device: String?
+            /// Seconds of silence put in where the source sent nothing (0 normally).
+            let silenceFilled: Double
+        }
+        /// camera.mp4. Its time 0 is video time `start`.
+        struct Camera: Encodable {
+            let file: String
+            let start: Double
+            let duration: Double
+            let width: Int
+            let height: Int
+            let device: String
+        }
+
         var version = 1
         let recorder: String
         let createdAt: String
         let video: Video
         let source: Source
         let stats: Stats
+        var audio: [AudioTrack]?
+        var camera: Camera?
         let units: [String: String]
     }
 
@@ -52,9 +77,17 @@ enum EventsFile {
         "x, y": "fraction of the video frame, 0–1 from the top-left; outside 0–1 means the cursor was outside the recorded area",
         "dx, dy": "scroll distance in screen points",
         "frame": "window position and size in macOS screen points",
+        "cursorTypes": "the cursor's type from t on: arrow, pointingHand, iBeam, … or other",
+        "keys": "shortcuts pressed (⌘, ⌃ or ⌥ combos only; plain typing is never logged), with --keys",
+        "audio, camera": "separate files next to the video; file time 0 is video time `start` (seconds)",
     ]
 
-    static func write(to url: URL, header: Header, events: [RawEvent], t0: Double, duration: Double) throws {
+    /// - Parameters:
+    ///   - cursorTypes: always written (an empty list from old-style loggers).
+    ///   - keys: written only when shortcut logging was on, so "no shortcuts pressed" (`[]`)
+    ///     differs from "not logged" (no `keys` field).
+    static func write(to url: URL, header: Header, events: [RawEvent], t0: Double, duration: Double,
+                      cursorTypes: [Timeline.Sample<String>] = [], keys: [Timeline.Sample<String>]? = nil) throws {
         var lines: [String] = []
         // Events from just before the first frame still matter: the last cursor position
         // (and window frame) before recording is where things are at t = 0.
@@ -84,15 +117,36 @@ enum EventsFile {
         guard var json = String(data: try encoder.encode(header), encoding: .utf8) else {
             throw CLIError("Couldn't encode events.json.")
         }
-        // Splice the events array in by hand so each event stays on one readable line.
+        // Splice the arrays in by hand so each entry stays on one readable line.
         if json.hasSuffix("}") { json.removeLast() }
         while json.last?.isWhitespace == true { json.removeLast() }
-        if lines.isEmpty {
-            json += ",\n  \"events\" : []\n}\n"
-        } else {
-            json += ",\n  \"events\" : [\n    " + lines.joined(separator: ",\n    ") + "\n  ]\n}\n"
+
+        func labelled(_ samples: [Timeline.Sample<String>], key: String, carryIn: Bool) -> [String] {
+            Timeline.align(samples, t0: t0, duration: duration, carryIn: carryIn, dropRepeats: carryIn)
+                .map { "{\"t\": \(fixed($0.t, 3)), \"\(key)\": \(quoted($0.value))}" }
         }
+        json += array("cursorTypes", labelled(cursorTypes, key: "type", carryIn: true))
+        if let keys {
+            json += array("keys", labelled(keys, key: "label", carryIn: false))
+        }
+        json += array("events", lines)
+        json += "\n}\n"
         try json.write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    private static func array(_ name: String, _ lines: [String]) -> String {
+        lines.isEmpty
+            ? ",\n  \"\(name)\" : []"
+            : ",\n  \"\(name)\" : [\n    " + lines.joined(separator: ",\n    ") + "\n  ]"
+    }
+
+    /// A JSON string literal.
+    static func quoted(_ s: String) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        let data = (try? encoder.encode([s])) ?? Data("[\"\"]".utf8)
+        let array = String(decoding: data, as: UTF8.self)
+        return String(array.dropFirst().dropLast())
     }
 
     private static func line(_ e: RawEvent, t: Double) -> String {

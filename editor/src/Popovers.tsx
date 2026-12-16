@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { BUILTIN_SOUNDS, soundTitle, type LibraryItem, type MusicTrack, type SoundCue } from './audio'
 import { PlayButton } from './AudioPanel'
+import { CaptionPopover, type CaptionPopProps } from './CaptionsPanel'
 import { fmt } from './edit'
 import { TEXT_COLORS, TEXT_PRESETS, type TextAlign, type TextOverlay } from './overlay'
 import { LAYOUT_LIST, LAYOUT_TITLES, LayoutIcon } from './Layers'
@@ -35,17 +36,18 @@ export function SoundPopover(props: {
         ))}
         {mine.map((m) => {
           const id = `library/${m.file}`
+          // One of yours named like a built-in ("Click") says it's yours, so the two can be told apart.
+          const dup = BUILTIN_SOUNDS.some((b) => b.title.toLowerCase() === m.title.trim().toLowerCase())
           return (
             <button key={id} className={cue.sound === id ? 'on' : ''} onClick={() => (props.onChange({ sound: id }), props.onListen(id, cue.volume))}>
-              {m.title}
+              {dup ? `${m.title} (yours)` : m.title}
             </button>
           )
         })}
       </div>
       <div className="pop-fields">
-        <Slider label="Volume" value={cue.volume} min={0} max={2} step={0.1} unit="" onChange={(volume) => props.onChange({ volume })} />
+        <Slider label="Volume" value={Math.round(cue.volume * 100)} min={0} max={200} step={10} unit="%" onChange={(v) => props.onChange({ volume: Math.round(v) / 100 })} />
       </div>
-      <p className="muted small pop-hint">Drag it along the Sound lane to move it. Find more sounds in the Audio panel below.</p>
     </div>
   )
 }
@@ -67,7 +69,7 @@ export function MusicPopover(props: {
         <PlayButton on={false} onClick={() => props.onListen(music.sound, music.volume)} />
       </div>
       <div className="pop-fields">
-        <Slider label="Volume" value={music.volume} min={0} max={1.5} step={0.05} unit="" onChange={(volume) => props.onChange({ volume })} />
+        <Slider label="Volume" value={Math.round(music.volume * 100)} min={0} max={150} step={5} unit="%" onChange={(v) => props.onChange({ volume: Math.round(v) / 100 })} />
         <Slider label="Fade in" value={music.fadeIn} min={0} max={10} step={0.5} unit="s" onChange={(fadeIn) => props.onChange({ fadeIn })} />
         <Slider label="Fade out" value={music.fadeOut} min={0} max={10} step={0.5} unit="s" onChange={(fadeOut) => props.onChange({ fadeOut })} />
         <Slider
@@ -80,8 +82,7 @@ export function MusicPopover(props: {
           onChange={(offset) => props.onChange({ offset })}
         />
       </div>
-      {item?.credit && <p className="muted small pop-hint">This track needs a credit. It's saved next to your export as a -credits.txt file.</p>}
-      <p className="muted small pop-hint">The music plays under the whole video and loops if it's shorter. Press Delete to remove it.</p>
+      {item?.credit && <p className="muted small pop-hint" title="Saved next to your export as a -credits.txt file">Needs a credit</p>}
     </div>
   )
 }
@@ -93,11 +94,13 @@ const ALIGNS: { id: TextAlign; title: string }[] = [
   { id: 'right', title: 'Right' },
 ]
 
-export function TextPopover(props: { overlay: TextOverlay; style: React.CSSProperties; onChange: (patch: Partial<TextOverlay>) => void }) {
+export function TextPopover(props: { overlay: TextOverlay; style: React.CSSProperties; onChange: (patch: Partial<TextOverlay>) => void; captions?: CaptionPopProps }) {
   const { overlay: o, onChange } = props
   const ref = useReveal()
   // Clearing the box doesn't leave empty text on the video; it keeps the last words until you type new ones.
   const [draft, setDraft] = useState<string | null>(null)
+  // A caption has its own pop-up: the look of every caption, and find (CaptionsPanel.tsx).
+  if (props.captions) return <CaptionPopover {...props.captions} overlay={o} style={props.style} onChange={onChange} />
   return (
     <div className="tl-pop text-pop" style={props.style} ref={ref}>
       <div className="pop-head">
@@ -162,10 +165,6 @@ export function TextPopover(props: { overlay: TextOverlay; style: React.CSSPrope
         <Slider label="Fade in" value={o.fadeIn} min={0} max={3} step={0.1} unit="s" onChange={(fadeIn) => onChange({ fadeIn })} />
         <Slider label="Fade out" value={o.fadeOut} min={0} max={3} step={0.1} unit="s" onChange={(fadeOut) => onChange({ fadeOut })} />
       </div>
-      <p className="muted small pop-hint">
-        {o.template === 'lower-third' ? 'The lines after the first show smaller, for a place or a role. ' : ''}
-        Drag the text on the video to move it, or double-click it to type there. Drag the block's edges to choose when it shows.
-      </p>
     </div>
   )
 }
@@ -241,9 +240,7 @@ export function LayerPopover(props: {
           />
         )}
         {!info?.image && <Slider label="Speed" value={l.rate} min={0.25} max={4} step={0.25} unit="×" onChange={props.onRate} />}
-      </div>
-      <div className="pop-foot">
-        <button className="reset-btn" onClick={props.onRemove} title="Take this overlay out (Delete). Undo brings it back.">
+        <button className="reset-btn trio-remove" onClick={props.onRemove} title="Take this overlay out (Delete). Undo brings it back.">
           Remove
         </button>
       </div>
