@@ -18,6 +18,9 @@ const args = new Set(process.argv.slice(2))
 const ONCE = args.has('--once')
 const DRY = args.has('--dry-run')
 const EVERY_MS = 3000
+// Changes requested is set by the editor's Send to agent button, once the comments are all in,
+// so the watcher acts right away. The short wait only lets a save in progress finish.
+const QUIET_MS = 2000
 
 const stamp = () => new Date().toLocaleTimeString()
 const log = (msg) => console.log(`[${stamp()}] ${msg}`)
@@ -33,13 +36,15 @@ function waiting() {
     .filter((f) => f.endsWith('.json'))
     .map((f) => {
       try {
-        const spec = JSON.parse(fs.readFileSync(path.join(PROJECTS, f), 'utf8'))
-        return { name: f.replace(/\.json$/, ''), spec }
+        const file = path.join(PROJECTS, f)
+        const spec = JSON.parse(fs.readFileSync(file, 'utf8'))
+        return { name: f.replace(/\.json$/, ''), spec, quiet: Date.now() - fs.statSync(file).mtimeMs >= QUIET_MS }
       } catch {
         return null
       }
     })
     .filter((x) => x && x.spec.status === 'changes_requested' && (x.spec.comments ?? []).some((c) => !c.resolved))
+    .filter((x) => ONCE || x.quiet)
     .filter((x) => tried.get(x.name) !== (x.spec.revision ?? 0))
 }
 

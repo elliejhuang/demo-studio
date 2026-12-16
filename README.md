@@ -35,7 +35,7 @@ npm --prefix editor install
 npm --prefix editor run dev
 ```
 
-Pick a recording in the sidebar, edit it, then press **Export MP4**. Exports land in `outputs/`.
+Pick a project in the sidebar (every recording shows up as one, newest at the top), edit it, then press **Export MP4**. Exports land in `outputs/`.
 
 ## What's here
 
@@ -55,38 +55,99 @@ demo-studio/
   docs/edit-spec.md    the format of a saved edit
   bin/demo-recorder    the built recorder (created by the build script)
   recordings/          one folder per recording: recording.mp4 + events.json (not in git)
-  projects/            your saved edits, one JSON file per recording (not in git)
+  projects/            your saved edits, one JSON file per project (not in git)
   outputs/             exported MP4s (not in git)
-  audio/               your music and sound effects library (not in git)
+  audio/               your music and sounds library (not in git)
 ```
 
 Your recordings, edits, exports and audio stay in the folders marked "not in git", which are ignored by version control.
+
+## The editor
+
+- **Beside the video:** when there's a little room either side of the video (about 60px), the project's name and Edit / Style sit in a slim column to its left, and icon buttons for Export, Undo and Versions, the review status dot and a saved tick in a slim column to its right (hover any of them for its name), so the timeline starts right under the video. Without that room they stay in a bar above it. The video stays the same size either way. A 16:9 video in a 1440×900 window fills the width when the project list is open, so fold the list away (the button at its top) to get the columns.
+- **Right-click** the timeline for **Zoom**, **Speed**, **Sound**, **Text** (T), **Split** (⌘B), **Comment** (C) and **Marker** (M) at that moment (the playhead moves there first). Right-click the video for the same at the playhead, with **Comment here** pinned where you clicked. Esc, a click elsewhere or scrolling closes it.
+- **Light or dark timeline:** the sun / moon button at the right of the timeline's top row. It's remembered.
+- **After an export**, **Show in Finder** opens its folder.
+- **How it works** (bottom of the sidebar, or the **?** on the folded rail) opens a short sheet with the commands to run, the steps, the review loop, every shortcut and where files live. Each command has a **Copy** button.
 
 ## Audio
 
 In the **Edit** tab:
 
-- **+ Sound** puts a sound effect at the playhead: click, pop, whoosh or ding, or one of your own. Drag it along the **Sound** lane; click it to change the sound or volume.
-- **Audio panel → Clicks** plays a sound on every click of the recording.
-- **Audio panel → Music** puts one track under the whole video. Click its bar on the Sound lane for volume, fades and where the track starts.
-- **Find music / Find sound effects** searches free Creative Commons audio ([Openverse](https://openverse.org): Freesound, Jamendo and others), limited to CC0 and CC BY. You can also drop your own audio files on the panel.
+- **Sound** puts a sound at the playhead: click, pop, whoosh or ding, or one of your own. Drag it along the **Sound** lane; click it to change the sound or volume.
+- **Audio panel → Clicks** plays a sound on every click, in every clip with logged clicks: one switch, one sound and one volume for the whole video (saved on each of those clips). If the clips were set differently, the parts that differ show as mixed until you set them.
+- **Audio panel → Music** puts one track under the whole video; tracks you've added are in its menu. **Adjust** (or clicking its bar on the Sound lane) sets volume, fades and where the track starts.
+- **Audio panel → Sounds** lists the sounds you've added: listen, **Add at playhead**, or × to remove one.
+- **Find music / Find sounds** turns into a search box in that row (Enter searches, Esc or × closes it), with the results listed under it: free Creative Commons audio from [Openverse](https://openverse.org) (Freesound, Jamendo and others), limited to CC0 and CC BY. **Use** puts a track under the video; **Add** puts a sound in your list. The arrow button beside the box imports files from your Mac, and audio files dropped on the Music or Sounds row go into that row.
 
 Music and sounds you add are kept in `audio/` (not in git) and are mixed into the MP4 on export. Tracks whose license needs a credit get a `-credits.txt` file next to the export.
 
+- **Each clip's and layer's own sound** (not in the Audio panel): double-click it on the timeline (or click it and press the **⋯** on it) to open its settings, which have **Sound on / Muted** and a **Volume** stepper (in %). Nothing is muted for you: a layer's sound plays over the clip's until you turn one of them down. The clips row draws each clip's sound as a waveform.
+- **Clean up voice** (in a clip's settings) takes background hiss, hum and rumble out of that clip's sound in the export. The preview plays it as recorded.
+- **Even out loudness** (in the panel Export MP4 opens, with the size; on by default) brings the whole video to YouTube's loudness (-14 LUFS) in the export, so it isn't quieter or louder than other videos.
+
+## Vlog tools
+
+- **Remove pauses** (Edit toolbar) takes out the silences longer than half a second in the selected clip, or in every clip when none is selected, keeping a tenth of a second on each side so words don't get clipped. Each pause becomes an ordinary cut: it shows as a wide blank gap on the timeline; hover it to see how much was cut and press **Undo cut**, or drag the clips' edges to take out less. ⌘Z undoes the whole thing in one step. A short message says how many it took out and how much time that saved.
+- **Titles:** the **Text** button opens a small menu: plain **Text** (what **T** adds), **Big title**, **Name and place** (a label low on the left, the second line smaller) and **Small note**. Each is ordinary text afterwards, so everything about it can be changed.
+- **Transitions:** each join between two clips has a small marker on the timeline. Hover it (or click it) for **None**, **Dissolve** or **Dip to black**, and its **Length** (0.5 s to start with). In the Style tab, **Colour and fades** has **Fade in from black** and **Fade out to black** for the start and end of the video.
+- **Colour:** a clip's settings have a **Colour** section with Brightness, Contrast, Saturation and Warmth steppers. The Style tab's **Colour and fades** has looks for the whole video: None, Warm, Soft film, Clean, Cool, B&W.
+
+The preview and the MP4 show transitions, fades, colour and titles the same way.
+
 ## Imported videos and images
 
-You can edit any video file, not just recordings from the recorder. Press **+ Import video or image** in the sidebar, or drop files on it (mp4, mov, m4v, webm, mkv or avi). The editor copies the video into `recordings/`, converting it to H.264 first if it needs to (phone HEVC, rotated video, webm).
+You can edit any video file, not just recordings from the recorder. Press **Import media** in the sidebar, or drop files on it (mp4, mov, m4v, webm, mkv or avi). The editor copies the video into `recordings/`, converting it to H.264 first if it needs to (phone HEVC, rotated video, webm).
 
-Imported videos have no cursor or click data, so there are no auto zooms, click ripples or click sounds. Trim, cuts, speed, zooms you add with **+ Zoom**, text, music, sound effects, styling and export all work. If the video has sound, the Audio panel gets a **Video** row to mute it or turn it down, and the export keeps it in step with your cuts and speed changes.
+Imported videos have no cursor or click data, so there are no auto zooms, click ripples or click sounds. Trim, cuts, speed, zooms you add with **Zoom**, text, music, sounds, styling and export all work. If the video has sound, its settings (double-click it on the timeline) mute it or turn it down, and the export keeps it in step with your cuts and speed changes.
 
 Images (png, jpg, heic, webp, tiff or bmp) become a 10-second still clip, up to 3840 px on the long side. Add zooms to pan around a screenshot, trim it shorter, or slow it down with a speed section to hold it longer.
 
+## Projects with several clips
+
+A project can be a sequence of up to 50 clips (recordings, imported videos and images), played one after another.
+
+- **Make one:** pick several files at once with **Import media** (or drop them on the sidebar). They become one project, with a clip per file in file-name order ("Step 2" before "Step 10"). One file still makes a project of its own.
+- **Add to one:** drop files on the clips row of the timeline: they go in where you drop them (a line shows where), or at the end if you drop them on the dashed space with a picture icon after the last clip.
+- **One timeline**, along the finished video, from the top: the ruler with markers, the overlay tracks (once something is on one), the clips as filmstrip tiles, then the Zoom, Speed, Text and Sound lanes. Zooms and speed sections belong to their clip's footage, so they move with it when clips are trimmed or reordered.
+- **Editing clips, like iMovie:** click a tile to select it (purple outline and edge bars); Shift-click (or ⌘-click) more tiles to select several, and again to take one out. Several selected clips delete together (Delete), drag together along the clips row (keeping their order), and share one settings card ("3 clips": what you change applies to them all, and a control they differ on shows as mixed); trimming an edge still trims just that clip. Click empty timeline or press Esc to clear the selection; double-click it, or press the **⋯** on it, for its settings (sound, fit, colour, Remove). Drag a bar to trim: the clip holds still while you drag, the bar moves to the new start or end and the part that will go is greyed out, with the video showing the frame at the new edge; let go and that part is cut and the clips close up (Esc while dragging leaves it as it was; dragging a bar outward brings back footage trimmed earlier). **Split** (⌘B) cuts the clip under the playhead into two clips, Delete (or **Remove** in its settings) takes it out, and dragging a tile moves it: a copy follows the pointer anywhere, the others make room, and an empty slot and a line show where it will land. Let go off the timeline, or press Esc, and it slides back and nothing changes. ⌘Z undoes any of these. A clip with cuts from before shows each kept piece as its own tile.
+- **Clicks:** each click of a recorded take is a small dot on its tile. Click a dot, then Delete (or **Take out this click**) if you didn't mean to tap there: that click gets no ripple, no click sound and no auto zoom. It stays as a hollow ring you can click to bring it back.
+- **Resize a clip on the video:** with a clip selected and the playhead on it, its box shows on the video. Drag it to move it and a corner to resize it (it keeps its shape; Shift changes the shape; the opposite corner stays put). While you drag, a light grid shows and the box snaps lightly to the frame's edges and centre lines and the other pictures' edges (and, when moving, the margins); Option or ⌘ skips snapping. **Full size** in its settings puts it back.
+- **Text, sounds, music and comments** belong to the project, so a label or a sound can run across a join. When you trim, cut, speed up or reorder clips, they stay on the footage they were on.
+- **Mixed shapes:** the frame takes the first clip's shape (the Style tab's shape still sets the outer frame). A clip of another shape gets a blurred copy of itself behind it; its **Fit** buttons switch to black bars or crop.
+- **Export** renders the whole sequence, with each clip's own sound in its place.
+- **Overlays** put another clip, recording or image on top: see below.
+
+The sidebar lists projects; a file brought in as a clip doesn't show up on its own. The button beside **Demo Studio** folds the sidebar to a slim rail (and back), and it stays that way next time. Double-click a project to rename it, or right-click it for **Rename** and **Delete**. Deleting a project (you confirm in the row) moves it to the Trash with the clips no other project uses. Projects saved before multi-clip support open as one-clip projects and look and export exactly as they did; the first save keeps the old file as a version.
+
+## Overlays: picture in picture and side by side
+
+A layer shows another video or image on top of the project for a while: a small picture in a corner, two videos side by side, one above the other, or full frame.
+
+- **Add one:** drop a video or image file on the strip above the clips row (it says where and when it will start), or on the video itself (from the playhead). It goes in as a picture in the bottom-right corner, running for its own length (4 s for an image).
+- **Drag a clip up:** drag a tile up from the clips row onto the overlay track to play it on top of the video at that time (the main row closes up behind it). Drag it higher to make another track above; a higher track is drawn on top. Drag a layer down into the clips row to put it back in the sequence at that spot.
+- **Overlay tracks** sit above the clips row and show each layer as a filmstrip block. Drag it to move it in time or to another track; drag its edges to choose when it comes on and goes (the playhead follows the edge, and the left edge also moves where it starts in its recording). A layer can't run past the end of the video (the end of the clips row); when the last clip is a still picture, pulling a layer's end further holds the picture longer, so the video grows with it. Delete removes the selected one; ⌘Z undoes anything. Shift-click (or ⌘-click) selects several layers: Delete removes them all and dragging one moves them all in time (each keeps its track); settings stay one layer at a time.
+- **Pick on the video:** click the video to select the clip on screen, or a layer to select it, just like clicking it on the timeline; Shift- or ⌘-click adds or takes one out, and dragging one of several selected layers moves them all. Double-click opens its settings. (Space or the play button plays; clicking the video no longer does.)
+- **On the video:** with a layer selected and the playhead on it, drag it to move it and drag a corner to resize it (it keeps its shape; hold Shift to change the shape, Option or ⌘ to skip snapping). A light grid shows while you drag, and it snaps lightly to the frame's edges and centre lines and the other pictures' edges (and, when moving, the margins). For two clips side by side, shrink the main clip into one half and the layer into the other, or use the side-by-side layout chip.
+- **Its settings** (double-click the layer on its track, or select it and press the **⋯** on it): layout chips (each corner, side by side either way, above or below, full frame), Whole or Crop, its sound and volume, corners, shadow, where it starts in its recording, its speed, and Remove.
+- **Side by side and above/below** move the main video into its own half while the layer shows: it glides over in 0.4 s and back at the end, as a rounded card with the frame's shadow. The two halves are sized by the two pictures' shapes, so a phone video next to a wide screen recording both show whole.
+- Zooms apply to the main video only; text always sits on top of layers. A layer's sound plays in its place in the preview and the export.
+
+## Zooms, pans and markers
+
+- **Zoom** adds a zoom at the playhead; recordings with clicks get one at every click. Click a zoom on the Zoom lane to select it (the playhead stays where you clicked) and open its pop-up; double-click to open it on a closer timeline.
+- **Aim a zoom by dragging the video.** With a zoom selected and the playhead inside it, the video shows a hand and a small crosshair: drag the picture to move where the zoom looks, the way you'd slide a photo under a magnifier.
+- **Pans.** With the playhead in a zoom's hold, press **Pan** in its pop-up (or **P**) to add a pan there, then drag the video to choose where it goes. The camera stays at the zoom's level and glides over to the new spot, arriving at the pan's mark, then holds there. Pans show as small diamonds on the zoom; drag one to change when it arrives, click it to pick it (its pop-up sets how long the glide takes), Delete removes it.
+- **Markers.** Press **M** to drop a marker at the playhead, like iMovie. Markers sit on the ruler as small flags; click one to jump there, drag it along the ruler to move it (the playhead follows), Delete removes it, ⌘Z brings it back. They stay on the footage they were on when clips change.
+- **The timeline's scale** doesn't move while you edit: it keeps the scale it opened with, so trimming or removing clips leaves empty room at the end until the next open. + / − / 0 (or a pinch or ⌘-scroll anywhere over the timeline) zoom the timeline, down to a second on screen (an eighth of the video, for one shorter than 8 seconds). Zoomed in, clicking or dragging the playhead past either end of what's on screen stops it at that end.
+- **Saving.** Changes save by themselves after a few quiet seconds, or right away with ⌘S. A small label beside Undo, at the top, reads **Unsaved**, **Saving…** or **Saved**; if a save fails it reads **Not saved · Retry**.
+
 ## Text
 
-In the **Edit** tab, **+ Text** (or **T**) puts a label in the middle of the video at the playhead, ready to type into. Press Enter to keep it.
+In the **Edit** tab, **T** puts a label in the middle of the video at the playhead, ready to type into. Press Enter to keep it. The **Text** button also offers ready-made titles (Big title, Name and place, Small note), see Vlog tools.
 
 - Drag the text on the video to move it. Double-click it to change the words there.
-- Drag its block along the **Text** lane to move it in time, or drag the block's edges to choose when it shows and goes.
+- Drag its block along the **Text** lane to move it in time (across clips too), or drag the block's edges to choose when it shows and goes.
 - Click the block (or the text) for its pop-up: the words, a look (Plain, Dark label, Light label), alignment, bold, size and fades.
 - Delete removes it; ⌘Z undoes any of these.
 
@@ -96,14 +157,14 @@ Text stays put on the frame when the video zooms, and keeps its place when you c
 
 Leave notes on the video and let Claude Code make the changes. It uses your normal Claude Code login, so no API key is needed.
 
-1. In the editor, press **Comment**, click the spot in the video you want changed, and type what should change ("zoom in more on this button", "speed this part up").
-2. Press **Send to the agent**. The video's status becomes **Changes requested**.
+1. In the editor, press **Comment**, click the spot in the video you want changed, and type what should change ("zoom in more on this button", "speed this part up"). Click a pin on the video to read its note and **Mark done**, **Reopen** or **Delete** it there (the same buttons are on each comment in the Comments panel); a done comment shows a tick. Pins sit above everything else on the video.
+2. Leave as many comments as you like, then press **Send to agent** in the Comments panel. That sets the video's status to **Changes requested**. (The status shows as a small label beside Versions; click it to mark the video **Approved** when you're happy.)
 3. Have Claude Code apply them, either way:
-   - leave the watcher running in a terminal: `node scripts/watch-reviews.mjs`. It notices the status change and runs Claude Code headless (about a minute per video), or
+   - leave the watcher running in a terminal: `node scripts/watch-reviews.mjs`. It notices the status change within a few seconds and runs Claude Code headless (about a minute per video), or
    - in a Claude Code session in this folder, run `/apply-comments`.
 4. The open editor loads the new edit by itself. Each comment shows what the agent did, or why it couldn't. The status goes back to **In review**, and the edit from before is saved in the **Versions** menu, so you can undo or restore it.
 
-The agent only changes the edit through `scripts/review.mjs`, which checks the change, refuses to overwrite edits it didn't see, and snapshots the old edit first. It can add music and sound effects too, including finding free ones online, and text: a comment like "add a label here saying Upload your photo" becomes a text overlay at that moment and spot. Things the editor can't do yet (new footage) are left open with a note.
+The agent only changes the edit through `scripts/review.mjs`, which checks the change, refuses to overwrite edits it didn't see, and snapshots the old edit first. It can add music and sounds too, including finding free ones online, and text: a comment like "add a label here saying Upload your photo" becomes a text overlay at that moment and spot. Things the editor can't do yet (new footage) are left open with a note.
 
 ## Contributing
 

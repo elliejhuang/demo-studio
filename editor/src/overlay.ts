@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
-import { inSection, outputTime, type EditState } from './edit'
 
-// A line (or a few lines) of text on the video, from `start` to `end` in recording time.
+// A line (or a few lines) of text on the video, from `start` to `end` in project time
+// (seconds into the finished video, across every clip).
 // x, y say where it sits, as fractions of the recording area (0 to 1 from the top left),
 // so it stays put when the shape or padding changes. Overlays are pinned to the frame:
 // a zoom moves the recording under them but not the text itself.
@@ -18,7 +18,46 @@ export interface TextOverlay {
   align: TextAlign
   fadeIn: number // seconds of finished video
   fadeOut: number
+  // The ready-made title it was made from (left out: plain text). 'lower-third' shows the lines
+  // after the first one smaller, as the place or role under a name.
+  template?: TextTemplate
 }
+
+export type TextTemplate = 'title' | 'lower-third' | 'note'
+export const TEXT_TEMPLATE_IDS: TextTemplate[] = ['title', 'lower-third', 'note']
+
+// The Text button's menu: plain text, then the ready-made titles. Each is an ordinary text
+// overlay with its style filled in, so everything about it can still be changed.
+export const TEXT_TEMPLATES: { id: TextTemplate | 'plain'; title: string; note: string; seconds: number; make: Omit<TextOverlay, 'id' | 'start' | 'end'> }[] = [
+  {
+    id: 'plain',
+    title: 'Text',
+    note: 'A label in the middle',
+    seconds: 2,
+    make: { text: 'Your text', x: 0.5, y: 0.5, size: 3, weight: 'bold', preset: 'dark', align: 'center', fadeIn: 0.3, fadeOut: 0.3 },
+  },
+  {
+    id: 'title',
+    title: 'Big title',
+    note: 'Large and centred, for the opening',
+    seconds: 3,
+    make: { text: 'Your title', x: 0.5, y: 0.5, size: 7, weight: 'bold', preset: 'plain', align: 'center', fadeIn: 0.5, fadeOut: 0.5, template: 'title' },
+  },
+  {
+    id: 'lower-third',
+    title: 'Name and place',
+    note: 'A label low on the left, with a smaller second line',
+    seconds: 4,
+    make: { text: 'Your name\nWhere or who', x: 0.05, y: 0.84, size: 3.2, weight: 'bold', preset: 'dark', align: 'left', fadeIn: 0.4, fadeOut: 0.4, template: 'lower-third' },
+  },
+  {
+    id: 'note',
+    title: 'Small note',
+    note: 'A quiet aside in the top corner',
+    seconds: 3,
+    make: { text: 'A small note', x: 0.95, y: 0.1, size: 2.2, weight: 'regular', preset: 'light', align: 'right', fadeIn: 0.3, fadeOut: 0.3, template: 'note' },
+  },
+]
 
 export type TextPreset = 'plain' | 'dark' | 'light'
 export type TextWeight = 'regular' | 'bold'
@@ -56,17 +95,18 @@ export function normalizeOverlay(o: Partial<TextOverlay> & { id: string; start: 
     align: pick(o.align, ['left', 'center', 'right'] as const, TEXT_DEFAULTS.align),
     fadeIn: Math.max(0, num(o.fadeIn, TEXT_DEFAULTS.fadeIn)),
     fadeOut: Math.max(0, num(o.fadeOut, TEXT_DEFAULTS.fadeOut)),
+    ...(TEXT_TEMPLATE_IDS.includes(o.template as TextTemplate) ? { template: o.template } : {}),
   }
 }
 
-// How visible an overlay is at recording time t: 0 outside it (or in cut footage), and
-// fading in and out over finished-video seconds, so a fade inside a speed-up isn't rushed.
-export function overlayOpacity(edit: EditState, o: TextOverlay, t: number): number {
-  if (t < o.start || t >= o.end || t < edit.trim.start || t >= edit.trim.end || inSection(edit.cuts, t)) return 0
+// How visible an overlay is at project time T: 0 outside it (or past the end of the
+// video), fading in and out at its ends.
+export function overlayOpacity(o: TextOverlay, T: number, total: number): number {
+  const end = Math.min(o.end, total)
+  if (T < o.start || T >= end) return 0
   if (o.fadeIn <= 0 && o.fadeOut <= 0) return 1
-  const now = outputTime(edit, t)
-  const a = o.fadeIn > 0 ? (now - outputTime(edit, Math.max(o.start, edit.trim.start))) / o.fadeIn : 1
-  const b = o.fadeOut > 0 ? (outputTime(edit, Math.min(o.end, edit.trim.end)) - now) / o.fadeOut : 1
+  const a = o.fadeIn > 0 ? (T - Math.max(o.start, 0)) / o.fadeIn : 1
+  const b = o.fadeOut > 0 ? (end - T) / o.fadeOut : 1
   return Math.max(0, Math.min(1, a, b))
 }
 

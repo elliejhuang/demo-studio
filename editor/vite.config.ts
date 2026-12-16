@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -44,7 +45,7 @@ interface Probe {
 }
 
 // events.json for a recording with no cursor or clicks: an imported video or image.
-function writeEvents(dir: string, source: { kind: string; title: string; file: string }, width: number, height: number, fps: number, duration: number, hasAudio: boolean) {
+function writeEvents(dir: string, source: { kind: string; title: string; file: string; clip?: boolean }, width: number, height: number, fps: number, duration: number, hasAudio: boolean) {
   const events = {
     version: 1,
     createdAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
@@ -60,7 +61,7 @@ function writeEvents(dir: string, source: { kind: string; title: string; file: s
 // Saves an uploaded video (or an image, as a still clip) as a new recording: recordings/<name>/recording.mp4 plus an
 // events.json with no cursor or clicks. Anything the browser and the export can't rely on
 // (not H.264, not 4:2:0, rotated phone video) is converted; the sound becomes AAC.
-async function importVideo(req: import('node:http').IncomingMessage, original: string) {
+async function importVideo(req: import('node:http').IncomingMessage, original: string, asClip = false) {
   const ext = path.extname(original).toLowerCase()
   const isImage = IMAGE_EXT.includes(ext)
   if (!VIDEO_EXT.includes(ext) && !isImage) throw new Error(`Use a video (${VIDEO_EXT.join(', ')}) or an image (${IMAGE_EXT.join(', ')}).`)
@@ -101,7 +102,7 @@ async function importVideo(req: import('node:http').IncomingMessage, original: s
       }
       const done = JSON.parse(await run('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', out])) as Probe
       const dv = done.streams.find((st) => st.codec_type === 'video')!
-      writeEvents(dir, { kind: 'image', title: base, file: path.basename(original) }, dv.width!, dv.height!, 30, STILL_SECONDS, false)
+      writeEvents(dir, { kind: 'image', title: base, file: path.basename(original), ...(asClip ? { clip: true } : {}) }, dv.width!, dv.height!, 30, STILL_SECONDS, false)
       return name
     }
     const probe = JSON.parse(await run('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', src]).catch(() => {
@@ -135,11 +136,222 @@ async function importVideo(req: import('node:http').IncomingMessage, original: s
     let height = dv.height!
     const outRot = Math.abs(Number(dv.side_data_list?.find((d) => d.rotation !== undefined)?.rotation ?? 0)) % 180
     if (outRot === 90) [width, height] = [height, width]
-    writeEvents(dir, { kind: 'import', title: base, file: path.basename(original) }, width, height, fd ? Math.round((fn / fd) * 100) / 100 : 30, Number(done.format.duration ?? 0), done.streams.some((st) => st.codec_type === 'audio'))
+    writeEvents(dir, { kind: 'import', title: base, file: path.basename(original), ...(asClip ? { clip: true } : {}) }, width, height, fd ? Math.round((fn / fd) * 100) / 100 : 30, Number(done.format.duration ?? 0), done.streams.some((st) => st.codec_type === 'audio'))
     return name
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true })
   }
+}
+
+// ---- Projects ----------------------------------------------------------------------
+// A project is projects/<name>.json. Version 3 files list their clips (recordings by folder
+// name); version 1 and 2 files, and a recording with no file yet, edit the one recording
+// with the project's name. See docs/edit-spec.md.
+type Spec = { version?: number; clips?: { media?: unknown }[]; layers?: unknown } & Record<string, unknown>
+
+function readSpec(name: string): Spec | null {
+  try {
+    const v = JSON.parse(fs.readFileSync(path.join(PROJECTS, `${name}.json`), 'utf8'))
+    return v && typeof v === 'object' ? v : null
+  } catch {
+    return null
+  }
+}
+const isV3 = (s: Spec | null): s is Spec & { clips: { media: string }[] } => !!s && s.version === 3 && Array.isArray(s.clips)
+const hasRecording = (m: string) => fs.existsSync(path.join(RECORDINGS, m, 'events.json'))
+// A file imported as a clip of a project (source.clip in its events.json) isn't a project of
+// its own, even once no project uses it any more.
+function importedAsClip(m: string) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(RECORDINGS, m, 'events.json'), 'utf8'))?.source?.clip === true
+  } catch {
+    return false
+  }
+}
+// The recordings a project's clips use.
+function mediaOf(name: string, spec = readSpec(name)): string[] {
+  return isV3(spec) ? [...new Set(spec.clips.map((c) => String(c.media)))] : [name]
+}
+// The recordings a project's layers use. A layer can show any recording, including one
+// that is a project of its own, so only files imported for a project count as its own.
+function layerMediaOf(spec: Spec | null): string[] {
+  if (!isV3(spec) || !Array.isArray(spec.layers)) return []
+  return [...new Set((spec.layers as { media?: unknown }[]).filter((l) => l && typeof l.media === 'string').map((l) => String(l.media)))]
+}
+// Everything a project needs: its clips' recordings and its layers'.
+const allMediaOf = (name: string, spec = readSpec(name)) => [...new Set([...mediaOf(name, spec), ...layerMediaOf(spec)])]
+function projectFiles(): string[] {
+  return fs.existsSync(PROJECTS) ? fs.readdirSync(PROJECTS).filter((f) => f.endsWith('.json') && !f.startsWith('.')).map((f) => f.slice(0, -5)) : []
+}
+// When a project was made, for the sidebar's order: when its first recording was recorded or
+// imported (a folder's creation time, which renames and saves leave alone, so the list doesn't
+// reshuffle while you edit). The project file's own time is the fallback; it changes on every
+// save, so it is only used when none of the recordings can be found.
+function createdAt(name: string, media: string[]): number {
+  let t = Infinity
+  for (const m of media) {
+    if (badName(m)) continue
+    try {
+      const st = fs.statSync(path.join(RECORDINGS, m))
+      t = Math.min(t, st.birthtimeMs || st.mtimeMs)
+    } catch {
+      /* a missing recording doesn't count */
+    }
+  }
+  if (Number.isFinite(t)) return t
+  try {
+    const st = fs.statSync(path.join(PROJECTS, `${name}.json`))
+    return st.birthtimeMs || st.mtimeMs
+  } catch {
+    return 0
+  }
+}
+// Projects other than `except` that use recording m.
+function usersOf(m: string, except: string): string[] {
+  return projectFiles().filter((n) => n !== except && allMediaOf(n).includes(m))
+}
+const badName = (to: string) => !to || to.startsWith('.') || /[\\/:]/.test(to) || to.length > 120
+function moveToTrash(src: string, name: string) {
+  const trash = path.join(os.homedir(), '.Trash')
+  let dest = path.join(trash, name)
+  if (fs.existsSync(dest)) dest += `-${Date.now()}`
+  fs.renameSync(src, dest)
+  return dest
+}
+// Keeps a version 1 or 2 file as a version before it is first saved as version 3, so the
+// upgrade never loses anything.
+function snapshotLegacy(name: string, prev: Spec) {
+  const dir = path.join(PROJECTS, `${name}.versions`)
+  const nums = fs.existsSync(dir) ? fs.readdirSync(dir).map((f) => Number(f.match(/^v(\d+)\.json$/)?.[1] ?? 0)) : []
+  const n = Math.max(0, ...nums) + 1
+  fs.mkdirSync(dir, { recursive: true })
+  const snap = { n, label: 'Before the multi-clip upgrade (version 2 file)', createdAt: new Date().toISOString(), spec: prev }
+  fs.writeFileSync(path.join(dir, `v${n}.json`), JSON.stringify(snap, null, 2))
+}
+const readJsonBody = (req: import('node:http').IncomingMessage) =>
+  new Promise<Record<string, unknown>>((resolve) => {
+    const chunks: Buffer[] = []
+    req.on('data', (c: Buffer) => chunks.push(c))
+    req.on('end', () => {
+      try {
+        const v = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+        resolve(v && typeof v === 'object' ? v : {})
+      } catch {
+        resolve({})
+      }
+    })
+  })
+
+// ---- Sound analysis ------------------------------------------------------------------
+// A recording's sound as a waveform (peaks, 100 a second) and its pauses (ffmpeg's
+// silencedetect), for the timeline and "Remove pauses". Worked out once per file and kept
+// in the system's temp folder, keyed by the file's size and time, so nothing is written to recordings/.
+const PEAKS_PER_SECOND = 100
+const ANALYSIS_DIR = path.join(os.tmpdir(), 'demo-studio-analysis')
+const analysis = new Map<string, Promise<unknown>>()
+
+// The recording's video file, if it's a real recording with sound.
+function soundFileOf(name: string): string | null {
+  if (!name || name.includes('/') || name.includes('\\') || name.startsWith('.')) return null
+  const dir = path.join(RECORDINGS, name)
+  try {
+    const ev = JSON.parse(fs.readFileSync(path.join(dir, 'events.json'), 'utf8')) as { video: { file: string; hasAudio?: boolean } }
+    const f = path.join(dir, ev.video.file)
+    if (!ev.video.hasAudio || !dir.startsWith(RECORDINGS + path.sep) || !f.startsWith(dir + path.sep) || !fs.existsSync(f)) return null
+    return f
+  } catch {
+    return null
+  }
+}
+
+function cached<T>(file: string, what: string, make: () => Promise<T>): Promise<T> {
+  const st = fs.statSync(file)
+  const key = `${file}|${st.size}|${st.mtimeMs}|${what}`
+  let p = analysis.get(key) as Promise<T> | undefined
+  if (p) return p
+  const disk = path.join(ANALYSIS_DIR, `${createHash('sha1').update(key).digest('hex')}.json`)
+  p = (async () => {
+    try {
+      return JSON.parse(fs.readFileSync(disk, 'utf8')) as T
+    } catch {
+      const v = await make()
+      try {
+        fs.mkdirSync(ANALYSIS_DIR, { recursive: true })
+        fs.writeFileSync(disk, JSON.stringify(v))
+      } catch {
+        /* the cache is only a speed-up */
+      }
+      return v
+    }
+  })()
+  p.catch(() => analysis.delete(key))
+  analysis.set(key, p)
+  return p
+}
+
+// Peaks of the sound, 0 to 1, PEAKS_PER_SECOND a second (mono, the loudest sample in each).
+function peaksOf(file: string) {
+  return cached(file, 'peaks', () =>
+    new Promise<{ rate: number; peaks: number[] }>((resolve, reject) => {
+      const RATE = 8000
+      const per = RATE / PEAKS_PER_SECOND
+      const p = spawn('ffmpeg', ['-v', 'error', '-i', file, '-vn', '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-'], { stdio: ['ignore', 'pipe', 'pipe'] })
+      const peaks: number[] = []
+      let cur = 0
+      let n = 0
+      let carry: Buffer | null = null
+      p.stdout.on('data', (d: Buffer) => {
+        const b = carry ? Buffer.concat([carry, d]) : d
+        const whole = b.length - (b.length % 2)
+        for (let i = 0; i < whole; i += 2) {
+          const v = Math.abs(b.readInt16LE(i))
+          if (v > cur) cur = v
+          if (++n >= per) {
+            peaks.push(Math.round((cur / 32768) * 1000) / 1000)
+            cur = 0
+            n = 0
+          }
+        }
+        carry = whole < b.length ? b.subarray(whole) : null
+      })
+      p.on('error', reject)
+      p.on('close', (c) => {
+        if (c !== 0) return reject(new Error('Reading the sound failed'))
+        if (n > 0) peaks.push(Math.round((cur / 32768) * 1000) / 1000)
+        resolve({ rate: PEAKS_PER_SECOND, peaks })
+      })
+    }),
+  )
+}
+
+// The pauses in the sound: stretches quieter than `noise` dB for at least `min` seconds.
+function silencesOf(file: string, noise: number, min: number) {
+  return cached(file, `silence ${noise} ${min}`, async () => {
+    const out = await new Promise<string>((resolve, reject) => {
+      const p = spawn('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-vn', '-af', `silencedetect=noise=${noise}dB:d=${min}`, '-f', 'null', '-'], { stdio: ['ignore', 'ignore', 'pipe'] })
+      let err = ''
+      p.stderr.on('data', (d) => (err += d))
+      p.on('error', reject)
+      p.on('close', (c) => (c === 0 ? resolve(err) : reject(new Error('Finding the pauses failed'))))
+    })
+    const list: { start: number; end: number }[] = []
+    let start: number | null = null
+    for (const line of out.split('\n')) {
+      const a = line.match(/silence_start: (-?[0-9.]+)/)
+      if (a) start = Math.max(0, Number(a[1]))
+      const b = line.match(/silence_end: (-?[0-9.]+)/)
+      if (b && start !== null) {
+        list.push({ start, end: Number(b[1]) })
+        start = null
+      }
+    }
+    // A pause running to the end of the file has no silence_end.
+    if (start !== null) {
+      const dur = Number((await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]).catch(() => '')).trim())
+      if (dur > start) list.push({ start, end: dur })
+    }
+    return list
+  })
 }
 
 function recordingsPlugin(): Plugin {
@@ -150,7 +362,7 @@ function recordingsPlugin(): Plugin {
         const url = new URL(req.url ?? '/', 'http://localhost')
         // A video file brought in from outside the recorder. Body is the raw file.
         if (url.pathname === '/api/recordings/import' && req.method === 'POST') {
-          importVideo(req, url.searchParams.get('name') ?? 'video.mp4').then(
+          importVideo(req, url.searchParams.get('name') ?? 'video.mp4', url.searchParams.get('clip') === '1').then(
             (name) => {
               res.setHeader('Content-Type', 'application/json')
               res.end(JSON.stringify({ name }))
@@ -160,6 +372,24 @@ function recordingsPlugin(): Plugin {
               res.setHeader('Content-Type', 'application/json')
               res.end(JSON.stringify({ error: e.message }))
             },
+          )
+          return
+        }
+        // A recording's waveform and pauses (see "Sound analysis" above).
+        const an = url.pathname.match(/^\/api\/recordings\/([^/]+)\/(peaks|silences)$/)
+        if (an && req.method === 'GET') {
+          const reply = (code: number, body: unknown) => {
+            res.statusCode = code
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify(body))
+          }
+          const file = soundFileOf(decodeURIComponent(an[1]))
+          if (!file) return reply(200, an[2] === 'peaks' ? { rate: PEAKS_PER_SECOND, peaks: [] } : [])
+          const noise = Math.min(-10, Math.max(-90, Number(url.searchParams.get('noise')) || -35))
+          const min = Math.min(10, Math.max(0.1, Number(url.searchParams.get('min')) || 0.5))
+          ;(an[2] === 'peaks' ? peaksOf(file) : silencesOf(file, noise, min)).then(
+            (v) => reply(200, v),
+            (e: Error) => reply(500, { error: e.message }),
           )
           return
         }
@@ -173,6 +403,126 @@ function recordingsPlugin(): Plugin {
             : []
           res.setHeader('Content-Type', 'application/json')
           res.end(JSON.stringify(names))
+          return
+        }
+        const sendJson = (code: number, body: unknown) => {
+          res.statusCode = code
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify(body))
+        }
+        // The sidebar: every project file, plus each recording that has no file yet, isn't a
+        // clip in some other project, and wasn't brought in as a clip. Newest first.
+        if (url.pathname === '/api/projects' && req.method === 'GET') {
+          const files = projectFiles()
+          const used = new Set<string>()
+          const list: { name: string; clips: number; created: number }[] = []
+          for (const n of files) {
+            const spec = readSpec(n)
+            if (isV3(spec)) {
+              for (const c of spec.clips) used.add(String(c.media))
+              list.push({ name: n, clips: spec.clips.length, created: createdAt(n, spec.clips.map((c) => String(c.media))) })
+            } else if (hasRecording(n)) list.push({ name: n, clips: 1, created: createdAt(n, [n]) })
+          }
+          const recs = fs.existsSync(RECORDINGS) ? fs.readdirSync(RECORDINGS).filter(hasRecording) : []
+          for (const r of recs) if (!files.includes(r) && !used.has(r) && !importedAsClip(r)) list.push({ name: r, clips: 1, created: createdAt(r, [r]) })
+          return sendJson(200, list.sort((a, b) => b.created - a.created || (a.name < b.name ? 1 : a.name > b.name ? -1 : 0)))
+        }
+        // A new project made of recordings that already exist (several files imported at once).
+        if (url.pathname === '/api/projects' && req.method === 'POST') {
+          void readJsonBody(req).then((body) => {
+            const clips = Array.isArray(body.clips) ? body.clips.map(String) : []
+            if (!clips.length || clips.length > 200) return sendJson(400, { error: 'A project needs between 1 and 200 clips.' })
+            const missing = clips.find((m: string) => badName(m) || !hasRecording(m))
+            if (missing) return sendJson(400, { error: `There's no recording called "${missing}".` })
+            const base = String(body.name ?? '').replace(/[\\/:]+/g, ' ').replace(/^\.+/, '').trim().slice(0, 100) || 'Project'
+            let name = base
+            // Not the name of another project, or of a recording (which shows as a project of its own).
+            for (let i = 2; fs.existsSync(path.join(PROJECTS, `${name}.json`)) || fs.existsSync(path.join(RECORDINGS, name)); i++) name = `${base} ${i}`
+            const spec = {
+              version: 3,
+              status: 'draft',
+              revision: 1,
+              updatedAt: new Date().toISOString(),
+              clips: clips.map((m: string, i: number) => ({ id: `c${i + 1}`, media: m })),
+              edit: { overlays: [], sounds: [], music: null },
+              comments: [],
+            }
+            fs.mkdirSync(PROJECTS, { recursive: true })
+            fs.writeFileSync(path.join(PROJECTS, `${name}.json`), JSON.stringify(spec))
+            sendJson(200, { name })
+          })
+          return
+        }
+        // Delete a project: its file and versions go to the Trash, with every recording it
+        // uses that no other project needs. Nothing is deleted for good.
+        const trashRoute = url.pathname.match(/^\/api\/projects\/([^/]+)\/trash$/)
+        if (trashRoute && req.method === 'POST') {
+          const name = decodeURIComponent(trashRoute[1])
+          const file = path.join(PROJECTS, `${name}.json`)
+          if (badName(name) || !file.startsWith(PROJECTS + path.sep)) return sendJson(400, { error: 'Bad name' })
+          fs.mkdirSync(RECORDINGS, { recursive: true })
+          if (job && job.state === 'running' && job.name === name) return sendJson(409, { error: 'This project is exporting right now.' })
+          const spec = readSpec(name)
+          const own = [...new Set([...mediaOf(name, spec), ...layerMediaOf(spec).filter(importedAsClip)])]
+          const media = own.filter((m) => !badName(m) && fs.existsSync(path.join(RECORDINGS, m)) && !usersOf(m, name).length)
+          const vers = path.join(PROJECTS, `${name}.versions`)
+          if (!fs.existsSync(file) && !media.length) return sendJson(404, { error: 'Project not found' })
+          // A project's own recording (same name) becomes the folder in the Trash, as it always
+          // has; otherwise a new folder holds the edit and any clips that go with it.
+          let dest: string
+          if (media.includes(name)) dest = moveToTrash(path.join(RECORDINGS, name), name)
+          else {
+            const tmp = fs.mkdtempSync(path.join(RECORDINGS, '.trash-'))
+            dest = moveToTrash(tmp, name)
+          }
+          if (fs.existsSync(file)) fs.renameSync(file, path.join(dest, 'edit.json'))
+          if (fs.existsSync(vers)) fs.renameSync(vers, path.join(dest, 'edit.versions'))
+          for (const m of media) {
+            if (m === name) continue
+            fs.mkdirSync(path.join(dest, 'clips'), { recursive: true })
+            fs.renameSync(path.join(RECORDINGS, m), path.join(dest, 'clips', m))
+          }
+          res.statusCode = 204
+          res.end()
+          return
+        }
+        // Rename a project. A version 3 project's file and versions move; its clips keep
+        // their recordings. A version 1 or 2 project (or a recording with no file yet) is its
+        // recording, so the recording folder moves with it, as it always has.
+        const renameRoute = url.pathname.match(/^\/api\/projects\/([^/]+)$/)
+        if (renameRoute && req.method === 'PATCH') {
+          void readJsonBody(req).then((body) => {
+            const from = decodeURIComponent(renameRoute[1])
+            const to = String(body.to ?? '').trim()
+            if (badName(from)) return sendJson(404, { error: 'Project not found' })
+            if (badName(to)) return sendJson(400, { error: "Names can't be empty, start with a dot, or contain / \\ or :" })
+            if (to === from) {
+              res.statusCode = 204
+              return res.end()
+            }
+            if (job && job.state === 'running' && job.name === from) return sendJson(409, { error: 'This project is exporting right now' })
+            const spec = readSpec(from)
+            const fromFile = path.join(PROJECTS, `${from}.json`)
+            const toFile = path.join(PROJECTS, `${to}.json`)
+            if (fs.existsSync(toFile) || fs.existsSync(path.join(RECORDINGS, to))) return sendJson(409, { error: `"${to}" already exists` })
+            const moveVersions = () => {
+              const v = path.join(PROJECTS, `${from}.versions`)
+              if (fs.existsSync(v)) fs.renameSync(v, path.join(PROJECTS, `${to}.versions`))
+            }
+            if (isV3(spec)) {
+              fs.renameSync(fromFile, toFile)
+              moveVersions()
+            } else {
+              if (!fs.existsSync(path.join(RECORDINGS, from))) return sendJson(404, { error: 'Project not found' })
+              const users = usersOf(from, from)
+              if (users.length) return sendJson(409, { error: `"${from}" is also a clip in "${users[0]}", so it can't be renamed.` })
+              fs.renameSync(path.join(RECORDINGS, from), path.join(RECORDINGS, to))
+              if (fs.existsSync(fromFile)) fs.renameSync(fromFile, toFile)
+              moveVersions()
+            }
+            res.statusCode = 204
+            res.end()
+          })
           return
         }
         // Named snapshots of a project's edit spec: projects/<name>.versions/v<N>.json
@@ -263,11 +613,12 @@ function recordingsPlugin(): Plugin {
             return
           }
           if (req.method === 'PUT') {
-            // An edit only exists for a recording. Without this, a late save from an editor
+            // A project file only exists for a project that's there: one already saved, or a
+            // recording being saved for the first time. Without this, a late save from an editor
             // tab (after a delete or a rename) would leave a stray file under the old name.
-            if (!fs.existsSync(path.join(RECORDINGS, projName, 'events.json'))) {
+            if (!fs.existsSync(file) && !hasRecording(projName)) {
               res.statusCode = 404
-              res.end(JSON.stringify({ error: 'Recording not found' }))
+              res.end(JSON.stringify({ error: 'Project not found' }))
               return
             }
             const chunks: Buffer[] = []
@@ -325,6 +676,7 @@ function recordingsPlugin(): Plugin {
                 res.end(JSON.stringify({ revision: prevRev, updatedAt: prev.updatedAt ?? null }))
                 return
               }
+              if (prev && prev.version !== 3 && spec.version === 3) snapshotLegacy(projName, prev)
               spec.revision = prevRev + 1
               spec.updatedAt = new Date().toISOString()
               fs.mkdirSync(PROJECTS, { recursive: true })
@@ -340,70 +692,6 @@ function recordingsPlugin(): Plugin {
             res.end()
             return
           }
-        }
-        const del = url.pathname.match(/^\/api\/recordings\/([^/]+)$/)
-        if (del && req.method === 'DELETE') {
-          const dir = path.join(RECORDINGS, decodeURIComponent(del[1]))
-          if (!dir.startsWith(RECORDINGS + path.sep) || !fs.existsSync(dir)) {
-            res.statusCode = 404
-            res.end('Not found')
-            return
-          }
-          // The edit and its versions go to the Trash inside the recording's folder, so
-          // putting the folder back keeps them (move them back into projects/ to use them).
-          const name = path.basename(dir)
-          const proj = path.join(PROJECTS, `${name}.json`)
-          const vers = path.join(PROJECTS, `${name}.versions`)
-          if (fs.existsSync(proj)) fs.renameSync(proj, path.join(dir, 'edit.json'))
-          if (fs.existsSync(vers)) fs.renameSync(vers, path.join(dir, 'edit.versions'))
-          const trash = path.join(os.homedir(), '.Trash')
-          let dest = path.join(trash, name)
-          if (fs.existsSync(dest)) dest += `-${Date.now()}`
-          fs.renameSync(dir, dest)
-          res.statusCode = 204
-          res.end()
-          return
-        }
-        const ren = url.pathname.match(/^\/api\/recordings\/([^/]+)$/)
-        if (ren && req.method === 'PATCH') {
-          const chunks: Buffer[] = []
-          req.on('data', (c: Buffer) => chunks.push(c))
-          req.on('end', () => {
-            const fail = (code: number, msg: string) => {
-              res.statusCode = code
-              res.setHeader('Content-Type', 'application/json')
-              res.end(JSON.stringify({ error: msg }))
-            }
-            let to = ''
-            try {
-              to = String((JSON.parse(Buffer.concat(chunks).toString('utf8')) as { to?: unknown }).to ?? '').trim()
-            } catch {
-              return fail(400, 'Bad request')
-            }
-            const from = decodeURIComponent(ren[1])
-            const src = path.join(RECORDINGS, from)
-            const dest = path.join(RECORDINGS, to)
-            if (!src.startsWith(RECORDINGS + path.sep) || !fs.existsSync(src)) return fail(404, 'Recording not found')
-            if (!to || to.startsWith('.') || /[\\/:]/.test(to) || to.length > 120) {
-              return fail(400, "Names can't be empty, start with a dot, or contain / \\ or :")
-            }
-            if (!dest.startsWith(RECORDINGS + path.sep)) return fail(400, 'Bad name')
-            if (to === from) {
-              res.statusCode = 204
-              res.end()
-              return
-            }
-            if (fs.existsSync(dest)) return fail(409, `"${to}" already exists`)
-            if (job && job.state === 'running' && job.name === from) return fail(409, 'This recording is exporting right now')
-            fs.renameSync(src, dest)
-            const oldProj = path.join(PROJECTS, `${from}.json`)
-            if (fs.existsSync(oldProj)) fs.renameSync(oldProj, path.join(PROJECTS, `${to}.json`))
-            const oldVers = path.join(PROJECTS, `${from}.versions`)
-            if (fs.existsSync(oldVers)) fs.renameSync(oldVers, path.join(PROJECTS, `${to}.versions`))
-            res.statusCode = 204
-            res.end()
-          })
-          return
         }
         const m = url.pathname.match(/^\/recordings\/([^/]+)\/([^/]+)$/)
         if (!m) return next()
@@ -703,8 +991,13 @@ function uniqueOutput(name: string) {
 interface AudioPlan {
   total: number
   tracks: { sound: string; at: number; volume: number; offset?: number; loop?: boolean; fadeIn?: number; fadeOut?: number }[]
-  source?: { volume: number; runs: { a: number; b: number; rate: number }[] }
+  // Each clip's own sound: the kept stretches of its recording, starting `at` seconds in,
+  // with fades at transitions and, for "Clean up voice", noise reduction.
+  sources?: (MixSource & { media: string })[]
+  fades?: { in?: number; out?: number } // fades of the whole mix (from and to black)
+  loudness?: boolean // normalise to -14 LUFS
 }
+type MixSource = { at: number; volume: number; runs: { a: number; b: number; rate: number }[]; fadeIn?: number; fadeOut?: number; clean?: boolean }
 
 // ffmpeg's atempo takes 0.5 to 100 per step, so slower speeds are chained.
 function tempo(rate: number) {
@@ -719,18 +1012,29 @@ function tempo(rate: number) {
 }
 
 // Mixes the plan's music and sounds under the rendered video, without re-encoding the video.
-function mixAudio(video: string, out: string, plan: AudioPlan, total: number, sourceFile?: string) {
+// `sources` are the clips' own sounds, with the file each one comes from.
+function mixAudio(video: string, out: string, plan: AudioPlan, total: number, sources: (MixSource & { file: string })[]) {
   const inputs: string[] = ['-i', video]
   const chains: string[] = []
   const labels: string[] = []
-  // The recording's own sound: the kept stretches, each at its speed, joined end to end.
-  const runs = plan.source?.runs.filter((r) => r.b > r.a) ?? []
-  if (sourceFile && plan.source && runs.length) {
-    inputs.push('-i', sourceFile)
-    const n = 1
-    const parts = runs.map((r, i) => `[s${i}]${['atrim=start=' + r.a.toFixed(3) + ':end=' + r.b.toFixed(3), 'asetpts=PTS-STARTPTS', ...tempo(r.rate)].join(',')}[r${i}]`)
-    const split = runs.length > 1 ? `[${n}:a]asplit=${runs.length}${runs.map((_, i) => `[s${i}]`).join('')}` : `[${n}:a]anull[s0]`
-    chains.push(split, ...parts, `${runs.map((_, i) => `[r${i}]`).join('')}concat=n=${runs.length}:v=0:a=1,aresample=48000,aformat=channel_layouts=stereo,volume=${plan.source.volume.toFixed(3)}[a${n}]`)
+  // A clip's own sound: its kept stretches, each at its speed, joined end to end, then
+  // delayed to where the clip starts.
+  for (const src of sources) {
+    const runs = src.runs.filter((r) => r.b > r.a)
+    if (!runs.length) continue
+    const n = inputs.filter((x) => x === '-i').length
+    inputs.push('-i', src.file)
+    const parts = runs.map((r, i) => `[s${n}_${i}]${['atrim=start=' + r.a.toFixed(3) + ':end=' + r.b.toFixed(3), 'asetpts=PTS-STARTPTS', ...tempo(r.rate)].join(',')}[r${n}_${i}]`)
+    const split = runs.length > 1 ? `[${n}:a]asplit=${runs.length}${runs.map((_, i) => `[s${n}_${i}]`).join('')}` : `[${n}:a]anull[s${n}_0]`
+    const tail: string[] = []
+    // Clean up voice: rumble below 80 Hz off, then FFT noise reduction (tracking the noise floor).
+    if (src.clean) tail.push('highpass=f=80', 'afftdn=nr=18:nf=-50')
+    tail.push(`volume=${src.volume.toFixed(3)}`)
+    const len = runs.reduce((n, r) => n + (r.b - r.a) / r.rate, 0)
+    if (src.fadeIn) tail.push(`afade=t=in:st=0:d=${src.fadeIn.toFixed(3)}`)
+    if (src.fadeOut) tail.push(`afade=t=out:st=${Math.max(0, len - src.fadeOut).toFixed(3)}:d=${src.fadeOut.toFixed(3)}`)
+    if (src.at > 0) tail.push(`adelay=${Math.round(src.at * 1000)}:all=1`)
+    chains.push(split, ...parts, `${runs.map((_, i) => `[r${n}_${i}]`).join('')}concat=n=${runs.length}:v=0:a=1,aresample=48000,aformat=channel_layouts=stereo,${tail.join(',')}[a${n}]`)
     labels.push(`[a${n}]`)
   }
   plan.tracks.forEach((t) => {
@@ -753,15 +1057,72 @@ function mixAudio(video: string, out: string, plan: AudioPlan, total: number, so
     fs.copyFileSync(video, out)
     return Promise.resolve()
   }
-  const mixf = `${labels.join('')}amix=inputs=${labels.length}:normalize=0:dropout_transition=0,alimiter=limit=0.95,atrim=end=${total.toFixed(3)}[mix]`
-  const args = ['-y', '-loglevel', 'error', ...inputs, '-filter_complex', [...chains, mixf].join(';'),
-    '-map', '0:v', '-map', '[mix]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', total.toFixed(3), '-movflags', '+faststart', out]
+  // Fades from and to black take the whole mix with them.
+  const master: string[] = []
+  const fin = plan.fades?.in ?? 0
+  const fout = plan.fades?.out ?? 0
+  if (fin > 0) master.push(`afade=t=in:st=0:d=${fin.toFixed(3)}`)
+  if (fout > 0) master.push(`afade=t=out:st=${Math.max(0, total - fout).toFixed(3)}:d=${fout.toFixed(3)}`)
+  const mixf = `${labels.join('')}amix=inputs=${labels.length}:normalize=0:dropout_transition=0,alimiter=limit=0.95,apad=whole_dur=${total.toFixed(3)},atrim=end=${total.toFixed(3)}${master.length ? ',' + master.join(',') : ''}[mix]`
+  const graph = [...chains, mixf].join(';')
+  if (!plan.loudness) {
+    const args = ['-y', '-loglevel', 'error', ...inputs, '-filter_complex', graph,
+      '-map', '0:v', '-map', '[mix]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', total.toFixed(3), '-movflags', '+faststart', out]
+    return ffmpegRun(args, 'Adding the audio failed')
+  }
+  // Loudness to YouTube's level (-14 LUFS). The mix goes to a WAV and is measured, turned up
+  // or down by the difference with a limiter keeping peaks under -1 dB, then measured again and
+  // nudged by what the limiter took off, as it goes into the MP4. (loudnorm alone falls back to
+  // its dynamic mode, about 1.5 dB short, whenever the gain would push peaks past -1 dB.)
+  return (async () => {
+    const wav = `${out}.mix.wav`
+    const wav2 = `${out}.level.wav`
+    const LIMIT = 'alimiter=limit=0.891:level=false:attack=5:release=50'
+    try {
+      await ffmpegRun(['-y', '-loglevel', 'error', ...inputs, '-filter_complex', graph, '-map', '[mix]', '-c:a', 'pcm_s16le', '-t', total.toFixed(3), wav], 'Adding the audio failed')
+      const i1 = await loudnessOf(wav)
+      let af = 'anull'
+      // A (nearly) silent mix is left as it is: there's nothing to turn up.
+      if (i1 !== null && i1 > -70) {
+        const g1 = Math.min(30, -14 - i1)
+        await ffmpegRun(['-y', '-loglevel', 'error', '-i', wav, '-af', `volume=${g1.toFixed(2)}dB,${LIMIT}`, '-c:a', 'pcm_f32le', wav2], 'Evening out the loudness failed')
+        const i2 = await loudnessOf(wav2)
+        const g2 = i2 === null ? 0 : Math.max(-3, Math.min(3, -14 - i2))
+        af = `volume=${(g1 + g2).toFixed(2)}dB,${LIMIT},aresample=48000`
+      }
+      await ffmpegRun(['-y', '-loglevel', 'error', '-i', video, '-i', wav, '-map', '0:v', '-map', '1:a', '-af', af,
+        '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', total.toFixed(3), '-movflags', '+faststart', out], 'Evening out the loudness failed')
+    } finally {
+      fs.rmSync(wav, { force: true })
+      fs.rmSync(wav2, { force: true })
+    }
+  })()
+}
+
+// Integrated loudness of a sound file in LUFS (EBU R128, ffmpeg's ebur128 meter, the one the
+// export is checked with), or null if it can't be measured. loudnorm's own first-pass figure
+// reads about a dB low on short clips, so it isn't used for this.
+function loudnessOf(file: string) {
+  return new Promise<number | null>((resolve) => {
+    const p = spawn('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-af', 'ebur128=framelog=quiet', '-f', 'null', '-'], { stdio: ['ignore', 'ignore', 'pipe'] })
+    let err = ''
+    p.stderr.on('data', (d) => (err += d))
+    p.on('close', () => {
+      const m = err.slice(err.lastIndexOf('Summary:')).match(/I:\s*(-?[\d.]+|-inf)\s*LUFS/)
+      const v = m ? Number(m[1]) : NaN
+      resolve(Number.isFinite(v) ? v : null)
+    })
+    p.on('error', () => resolve(null))
+  })
+}
+
+function ffmpegRun(args: string[], what: string) {
   return new Promise<void>((resolve, reject) => {
     const p = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] })
     let err = ''
     p.stderr.on('data', (d) => (err += d))
     p.on('error', reject)
-    p.on('close', (c) => (c === 0 ? resolve() : reject(new Error(`Adding the audio failed: ${err.trim().split('\n').pop()}`))))
+    p.on('close', (c) => (c === 0 ? resolve() : reject(new Error(`${what}: ${err.trim().split('\n').pop()}`))))
   })
 }
 
@@ -808,7 +1169,7 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
 
     for (let i = 0; i < info.times.length; i++) {
       if (j.cancelled) throw new Error('cancelled')
-      await page.evaluate(`window.__studio.renderAt(${info.times[i]})`)
+      await page.evaluate(`window.__studio.renderFrame(${i})`)
       const jpg = await page.screenshot({ type: 'jpeg', quality: 95 })
       if (!ffmpeg.stdin!.write(jpg)) await new Promise((r) => ffmpeg!.stdin!.once('drain', r))
       j.done = i + 1
@@ -816,15 +1177,22 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     ffmpeg.stdin!.end()
     const code = await closed
     if (code !== 0) throw new Error(`ffmpeg failed: ${ffErr.trim().split('\n').pop()}`)
-    let sourceFile: string | undefined
-    if (info.audio.source) {
-      const ev = JSON.parse(fs.readFileSync(path.join(RECORDINGS, j.name, 'events.json'), 'utf8')) as { video: { file: string } }
-      const f = path.join(RECORDINGS, j.name, ev.video.file)
-      if (f.startsWith(RECORDINGS + path.sep) && fs.existsSync(f)) sourceFile = f
+    // Each clip's own sound comes from its recording's video file.
+    const sources: Parameters<typeof mixAudio>[4] = []
+    for (const s of info.audio.sources ?? []) {
+      try {
+        const dir = path.join(RECORDINGS, s.media)
+        const ev = JSON.parse(fs.readFileSync(path.join(dir, 'events.json'), 'utf8')) as { video: { file: string } }
+        const f = path.join(dir, ev.video.file)
+        if (dir.startsWith(RECORDINGS + path.sep) && f.startsWith(dir + path.sep) && fs.existsSync(f))
+          sources.push({ file: f, at: s.at, volume: s.volume, runs: s.runs, fadeIn: s.fadeIn, fadeOut: s.fadeOut, clean: s.clean })
+      } catch {
+        /* a clip whose recording can't be read plays silent */
+      }
     }
-    if (info.audio.tracks.length || sourceFile) {
+    if (info.audio.tracks.length || sources.length) {
       j.phase = 'audio'
-      await mixAudio(tmp, out, info.audio, info.times.length / fps, sourceFile)
+      await mixAudio(tmp, out, info.audio, info.times.length / fps, sources)
       fs.rmSync(tmp, { force: true })
       const credits = creditsFor(info.audio)
       if (credits.length) {
@@ -870,9 +1238,8 @@ function exportPlugin(): Plugin {
             const name = url.searchParams.get('name') ?? ''
             const width = Math.min(3840, Math.max(640, Math.round(Number(url.searchParams.get('width')) || 1920)))
             const fps = [24, 30, 60].includes(Number(url.searchParams.get('fps'))) ? Number(url.searchParams.get('fps')) : 30
-            const dir = path.join(RECORDINGS, name)
-            if (!name || !dir.startsWith(RECORDINGS + path.sep) || !fs.existsSync(path.join(dir, 'events.json'))) {
-              return json(404, { error: 'Recording not found.' })
+            if (!name || badName(name) || (!fs.existsSync(path.join(PROJECTS, `${name}.json`)) && !hasRecording(name))) {
+              return json(404, { error: 'Project not found.' })
             }
             job = { name, state: 'running', done: 0, total: 0, cancelled: false }
             void runExport(job, `http://${req.headers.host}`, width, fps)

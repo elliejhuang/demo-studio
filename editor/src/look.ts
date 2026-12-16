@@ -1,4 +1,10 @@
 import type { CSSProperties } from 'react'
+import { frameGeometry } from './sequence.js'
+import type { ColorLook } from './vlog'
+
+// The recording area inside the output frame: `x`, `w` are fractions of the frame's width,
+// `y`, `h` of its height; `aspect` is the frame's width / height.
+export type FrameArea = { aspect: number; x: number; y: number; w: number; h: number }
 
 export type BackgroundKind = 'gradient' | 'solid' | 'image'
 
@@ -26,6 +32,8 @@ export interface LookSettings {
   padding: number
   radius: number
   shadow: number
+  // A colour look over the whole video (left out: none).
+  grade?: ColorLook
 }
 
 export const DEFAULT_LOOK: LookSettings = {
@@ -77,25 +85,17 @@ export function backgroundCss(l: LookSettings): CSSProperties {
 // Padding is a % of the frame width. In Auto the frame grows around the recording so
 // the recording is never stretched; with a fixed ratio the recording is fitted inside
 // the padded area and centred.
-export function frameLayout(l: LookSettings, videoW: number, videoH: number): { aspect: number; screen: CSSProperties } {
-  const p = l.padding / 100
-  const a = videoW / videoH
+// `screenW` is the recording area's width as a fraction of the frame's.
+export function frameLayout(l: LookSettings, videoW: number, videoH: number): { aspect: number; screen: CSSProperties; screenW: number; area: FrameArea } {
   const fixed = RATIOS.find((r) => r.id === l.ratio)?.value ?? null
-  const aspect = fixed ?? 1 / ((1 - 2 * p) / a + 2 * p)
-  const frameH = 1 / aspect // frame height, in units of frame width
-  const availW = 1 - 2 * p
-  const availH = Math.max(frameH - 2 * p, 0.05)
-  let w = availW
-  let h = w / a
-  if (h > availH) {
-    h = availH
-    w = h * a
-  }
+  const { aspect, frameH, w, h, left, top } = frameGeometry(fixed, l.padding, videoW / videoH)
   return {
     aspect,
+    screenW: w,
+    area: { aspect, x: left, y: top / frameH, w, h: h / frameH },
     screen: {
-      left: `${((1 - w) / 2) * 100}cqw`,
-      top: `${((frameH - h) / 2) * 100}cqw`,
+      left: `${left * 100}cqw`,
+      top: `${top * 100}cqw`,
       width: `${w * 100}cqw`,
       height: `${h * 100}cqw`,
       borderRadius: `${l.radius}cqw`,

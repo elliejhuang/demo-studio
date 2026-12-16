@@ -12,11 +12,13 @@
 //                                                add result n of that search to the sound library
 //
 // The spec format is in docs/edit-spec.md. Works with or without the editor running:
-// an open editor notices the new revision and loads it.
+// an open editor notices the new revision and loads it. Older (version 1 and 2) projects are
+// read as version 3, the way the editor opens them; `apply` writes version 3.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { CLIP_FITS, LAYER_FITS, LAYOUTS, assignTracks, clipRect, followFootage, frameBounds, isHiddenClick, layout, layoutBoxes, locate, migrateProject, normalizeLayer, openClip } from '../editor/src/sequence.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PROJECTS = path.join(ROOT, 'projects')
@@ -33,7 +35,14 @@ const TEXT = {
   weights: ['regular', 'bold'],
   aligns: ['left', 'center', 'right'],
   defaults: { size: 3, weight: 'bold', preset: 'dark', align: 'center', fadeIn: 0.3, fadeOut: 0.3 },
+  // The ready-made titles (the Text button's menu). A template only marks how it was made;
+  // 'lower-third' also shows the lines after the first one smaller (a place or role under a name).
+  templates: { title: 'big centred title', 'lower-third': 'name and place label, low on the left', note: 'small note in the top corner' },
 }
+// Vlog tools (editor/src/vlog.ts): transitions on the join before a clip, colour, looks, fades.
+const TRANSITIONS = ['dissolve', 'dip']
+const COLOR_KEYS = ['brightness', 'contrast', 'saturation', 'warmth']
+const LOOKS = ['none', 'warm', 'film', 'clean', 'cool', 'bw']
 
 // Every sound an edit can use: the four built-in ones and everything in the sound library.
 function availableSounds() {
@@ -64,22 +73,64 @@ const writeAtomic = (f, data) => {
   fs.renameSync(`${f}.tmp`, f)
 }
 
-function load(name) {
-  const f = specPath(name)
-  if (!fs.existsSync(f)) die(`No saved edit for "${name}". Open it in the editor once so it gets saved.`)
-  const spec = readJson(f)
-  if (spec.version !== 1 && spec.version !== 2) die(`Unknown spec version ${spec.version} in ${f}`)
-  spec.version = 2
-  if (!STATUSES.includes(spec.status)) spec.status = 'draft'
-  if (!Array.isArray(spec.comments)) spec.comments = []
-  if (typeof spec.revision !== 'number') spec.revision = 0
-  return spec
-}
-
 function recording(name) {
   const f = path.join(RECORDINGS, checkName(name), 'events.json')
   if (!fs.existsSync(f)) die(`No recording called "${name}" in recordings/.`)
   return readJson(f)
+}
+// A recording's events.json, or null when there's no such recording (layers can name any).
+function maybeRecording(name) {
+  if (typeof name !== 'string' || !name || name.includes('/') || name.includes('\\') || name.startsWith('.')) return null
+  const f = path.join(RECORDINGS, name, 'events.json')
+  try {
+    return fs.existsSync(f) ? readJson(f) : null
+  } catch {
+    return null
+  }
+}
+// Every recording in recordings/, briefly: what a layer can show.
+function allRecordings() {
+  if (!fs.existsSync(RECORDINGS)) return []
+  return fs
+    .readdirSync(RECORDINGS)
+    .filter((n) => !n.startsWith('.'))
+    .map((n) => [n, maybeRecording(n)])
+    .filter(([, r]) => r)
+    .map(([n, r]) => ({ media: n, ...brief(r) }))
+}
+const brief = (rec) => ({
+  title: rec.source?.title,
+  duration: rec.video.duration,
+  width: rec.video.width,
+  height: rec.video.height,
+  shape: rec.video.width > rec.video.height * 1.05 ? 'landscape' : rec.video.height > rec.video.width * 1.05 ? 'portrait' : 'square',
+  imported: rec.recorder === 'import',
+  image: rec.source?.kind === 'image',
+  hasSound: !!rec.video.hasAudio,
+})
+
+// The saved file as it is on disk (raw), and the project read as version 3 with every
+// clip's edit filled in the way the editor opens it. `media` has each recording's events.json.
+function load(name) {
+  const f = specPath(name)
+  if (!fs.existsSync(f)) die(`No saved edit for "${name}". Open it in the editor once so it gets saved.`)
+  const raw = readJson(f)
+  if (![1, 2, 3].includes(raw.version)) die(`Unknown spec version ${raw.version} in ${f}`)
+  const legacy = raw.version !== 3
+  const media = {}
+  const names = legacy ? [name] : (Array.isArray(raw.clips) ? raw.clips : []).map((c) => String(c?.media))
+  for (const m of names) media[m] = recording(m)
+  // Layers can show any recording; one that's missing is reported by show and apply.
+  if (!legacy && Array.isArray(raw.layers)) for (const l of raw.layers) if (typeof l?.media === 'string' && !media[l.media]) media[l.media] = maybeRecording(l.media) ?? undefined
+  for (const k of Object.keys(media)) if (!media[k]) delete media[k]
+  const spec = migrateProject(raw, name, legacy ? media[name].video.duration : undefined) ?? die(`${f} isn't a project file.`)
+  if (!spec.clips.length) die(`"${name}" has no clips.`)
+  spec.clips = spec.clips.map((c) => {
+    const { useTest, edit } = openClip(c, media[c.media])
+    return { ...c, edit, useTest, fit: CLIP_FITS.includes(c.fit) ? c.fit : 'blur' }
+  })
+  if (typeof spec.revision !== 'number') spec.revision = 0
+  return { raw, spec, media }
 }
 
 function snapshot(name, spec, label) {
@@ -96,99 +147,26 @@ function snapshot(name, spec, label) {
   return n
 }
 
-// Whether any of an overlay's time is in footage that's kept (inside the trim, not cut).
-function shows(edit, o) {
-  const a = Math.max(o.start, edit.trim?.start ?? 0)
-  const b = Math.min(o.end, edit.trim?.end ?? Infinity)
-  if (!(b > a)) return false
-  const cuts = [...(edit.cuts ?? [])].sort((x, y) => x.start - y.start)
-  let t = a
-  for (const c of cuts) {
-    if (c.end <= t || c.start >= b) continue
-    if (c.start > t + 1e-3) return true
-    t = Math.max(t, c.end)
-  }
-  return t < b - 1e-3
+// The whole output frame in the recording area's fractions (boxes can go anywhere in it),
+// rounded down to 4 places so a box right at the edge passes. The area takes the first clip's
+// shape; the look's shape and padding set the frame around it.
+function frameOf(spec, media) {
+  const first = media[spec.clips?.[0]?.media]?.video
+  if (!first) return { x0: 0, y0: 0, x1: 1, y1: 1 }
+  const b = frameBounds(spec.look, first.width / first.height)
+  const r4 = (v) => Math.round(v * 1e4) / 1e4
+  return { x0: r4(b.x0), y0: r4(b.y0), x1: r4(b.x1), y1: r4(b.y1) }
 }
 
-// Everything that can be wrong with an edited spec, as plain sentences.
-function problems(spec, current, duration) {
+// Everything that can be wrong with an edited spec, as plain sentences. `current` is the
+// saved project (version 3, as load() reads it); `media` has the recordings it uses.
+function problems(spec, current, media) {
   const out = []
   const num = (v) => typeof v === 'number' && Number.isFinite(v)
   const inRange = (v, lo, hi) => num(v) && v >= lo - 1e-6 && v <= hi + 1e-6
-  if (spec.version !== 2) out.push('version must be 2')
+  if (spec.version !== 3) out.push('version must be 3')
   if (!STATUSES.includes(spec.status)) out.push(`status must be one of ${STATUSES.join(', ')}`)
-  const e = spec.edit
-  if (!e || typeof e !== 'object') return [...out, 'edit is missing']
-  if (!e.trim || !inRange(e.trim.start, 0, duration) || !inRange(e.trim.end, 0, duration) || e.trim.end - e.trim.start < 0.1)
-    out.push(`edit.trim must be {start, end} inside 0 to ${duration} with end after start`)
-  if (!Array.isArray(e.splits) || e.splits.some((t) => !inRange(t, 0, duration))) out.push('edit.splits must be times inside the recording')
-  for (const key of ['cuts', 'speeds']) {
-    if (!Array.isArray(e[key])) {
-      out.push(`edit.${key} must be a list`)
-      continue
-    }
-    e[key].forEach((s, i) => {
-      if (typeof s.id !== 'string' || !inRange(s.start, 0, duration) || !inRange(s.end, 0, duration) || s.end <= s.start)
-        out.push(`edit.${key}[${i}] needs an id and start < end inside the recording`)
-      if (key === 'speeds' && !inRange(s.rate, 0.1, 16)) out.push(`edit.speeds[${i}].rate must be between 0.1 and 16`)
-    })
-  }
-  if (!Array.isArray(e.zooms)) out.push('edit.zooms must be a list')
-  else
-    e.zooms.forEach((z, i) => {
-      if (typeof z.id !== 'string' || !inRange(z.t, 0, duration) || !inRange(z.x, 0, 1) || !inRange(z.y, 0, 1))
-        out.push(`edit.zooms[${i}] needs an id, t inside the recording, and x, y between 0 and 1`)
-      if (z.level !== undefined && !inRange(z.level, 1, 5)) out.push(`edit.zooms[${i}].level must be between 1 and 5`)
-      for (const k of ['easeIn', 'hold', 'easeOut']) if (z[k] !== undefined && !inRange(z[k], 0, 30)) out.push(`edit.zooms[${i}].${k} must be 0 or more seconds`)
-    })
-  const sounds = new Set(availableSounds().map((s) => s.id))
-  const soundOk = (id) => typeof id === 'string' && sounds.has(id)
-  if (e.sounds !== undefined) {
-    if (!Array.isArray(e.sounds)) out.push('edit.sounds must be a list')
-    else
-      e.sounds.forEach((c, i) => {
-        if (typeof c.id !== 'string' || !inRange(c.t, 0, duration)) out.push(`edit.sounds[${i}] needs an id and t inside the recording`)
-        if (!soundOk(c.sound)) out.push(`edit.sounds[${i}].sound must be one of the sounds listed by show`)
-        if (!inRange(c.volume, 0, 2)) out.push(`edit.sounds[${i}].volume must be between 0 and 2`)
-      })
-  }
-  if (e.music !== undefined && e.music !== null) {
-    const m = e.music
-    if (!soundOk(m.sound)) out.push('edit.music.sound must be one of the sounds listed by show')
-    if (!inRange(m.volume, 0, 2)) out.push('edit.music.volume must be between 0 and 2')
-    for (const k of ['fadeIn', 'fadeOut', 'offset']) if (!inRange(m[k], 0, 3600)) out.push(`edit.music.${k} must be 0 or more seconds`)
-  }
-  if (e.clickSound !== undefined) {
-    const c = e.clickSound
-    if (typeof c?.on !== 'boolean' || !soundOk(c.sound) || !inRange(c.volume, 0, 2))
-      out.push('edit.clickSound must be {on: true/false, sound: one listed by show, volume 0 to 2}')
-  }
-  if (e.videoSound !== undefined) {
-    const v = e.videoSound
-    if (typeof v?.on !== 'boolean' || !inRange(v.volume, 0, 1)) out.push('edit.videoSound must be {on: true/false, volume 0 to 1}')
-  }
-  if (e.overlays !== undefined) {
-    if (!Array.isArray(e.overlays)) out.push('edit.overlays must be a list')
-    else {
-      const seen = new Set()
-      e.overlays.forEach((o, i) => {
-        const at = `edit.overlays[${i}]`
-        if (!o || typeof o !== 'object') return out.push(`${at} must be an object`)
-        if (typeof o.id !== 'string' || !o.id || seen.has(o.id)) out.push(`${at} needs its own id`)
-        seen.add(o.id)
-        if (!inRange(o.start, 0, duration) || !inRange(o.end, 0, duration) || !(o.end > o.start))
-          out.push(`${at} needs start < end inside the recording (0 to ${duration})`)
-        if (typeof o.text !== 'string' || !o.text.trim()) out.push(`${at}.text must have some words in it`)
-        if (!inRange(o.x, 0, 1) || !inRange(o.y, 0, 1)) out.push(`${at} needs x and y between 0 and 1`)
-        if (o.preset !== undefined && !(o.preset in TEXT.presets)) out.push(`${at}.preset must be one of ${Object.keys(TEXT.presets).join(', ')}`)
-        if (o.weight !== undefined && !TEXT.weights.includes(o.weight)) out.push(`${at}.weight must be one of ${TEXT.weights.join(', ')}`)
-        if (o.align !== undefined && !TEXT.aligns.includes(o.align)) out.push(`${at}.align must be one of ${TEXT.aligns.join(', ')}`)
-        if (o.size !== undefined && !inRange(o.size, 0.5, 20)) out.push(`${at}.size must be between 0.5 and 20 (percent of the video's width)`)
-        for (const k of ['fadeIn', 'fadeOut']) if (o[k] !== undefined && !inRange(o[k], 0, 5)) out.push(`${at}.${k} must be 0 to 5 seconds`)
-      })
-    }
-  }
+  // Comments are only answered: never removed, added, reworded or moved.
   if (!Array.isArray(spec.comments)) out.push('comments must be a list')
   else {
     const ids = new Set(spec.comments.map((c) => c.id))
@@ -200,7 +178,219 @@ function problems(spec, current, duration) {
         out.push(`comments[${i}] changed its text or position; only resolved, reply and resolvedAt may change`)
     })
   }
+  const sounds = new Set(availableSounds().map((s) => s.id))
+  const soundOk = (id) => typeof id === 'string' && sounds.has(id)
+  // A box may go anywhere in the output frame, padding included: in the recording area's
+  // fractions that runs from F.x0 to F.x1 (below 0 and past 1 when the frame has padding).
+  const F = frameOf(spec, media)
+  const boxOk = (b) =>
+    b && typeof b === 'object' && inRange(b.x, F.x0, F.x1) && inRange(b.y, F.y0, F.y1) && inRange(b.w, 0.02, F.x1 - F.x0) && inRange(b.h, 0.02, F.y1 - F.y0) && b.x + b.w <= F.x1 + 1e-3 && b.y + b.h <= F.y1 + 1e-3
+  const inFrame = `inside the frame (x from ${F.x0} to ${F.x1}, y from ${F.y0} to ${F.y1}, x + w and y + h at most ${F.x1} and ${F.y1}; 0 to 1 is the recording area)`
+
+  // Clips: recordings already in the project, in any order, each with its own edit in its
+  // own recording time.
+  if (!Array.isArray(spec.clips) || !spec.clips.length) return [...out, 'clips must be a list with at least one clip']
+  const ids = new Set()
+  spec.clips.forEach((c, i) => {
+    const at = `clips[${i}]`
+    if (!c || typeof c !== 'object') return out.push(`${at} must be an object`)
+    if (typeof c.id !== 'string' || !c.id || ids.has(c.id)) out.push(`${at} needs its own id`)
+    ids.add(c.id)
+    if (typeof c.media !== 'string' || !media[c.media] || !current.clips.some((x) => x.media === c.media))
+      return out.push(`${at}.media must be one of the recordings already in the project's clips (${[...new Set(current.clips.map((x) => x.media))].join(', ')}); new footage can't be added as a clip (show it as a layer instead)`)
+    if (c.fit !== undefined && !CLIP_FITS.includes(c.fit)) out.push(`${at}.fit must be one of ${CLIP_FITS.join(', ')}`)
+    if (c.useTest !== undefined && typeof c.useTest !== 'boolean') out.push(`${at}.useTest must be true or false`)
+    if (c.cover !== undefined && (typeof c.cover !== 'object' || c.cover === null)) out.push(`${at}.cover must be an object`)
+    // The clip's own box on the frame while it plays (left out = the whole recording area).
+    // (A box left as it was passes, so a change of the frame's shape can't block other edits.)
+    const keptBox = JSON.stringify(current.clips.find((x) => x.id === c.id)?.box) === JSON.stringify(c.box)
+    if (c.box !== undefined && !keptBox && !boxOk(c.box)) out.push(`${at}.box must be {x, y, w, h} ${inFrame}, or left out`)
+    const duration = media[c.media].video.duration
+    const e = c.edit
+    if (!e || typeof e !== 'object') return out.push(`${at}.edit is missing`)
+    if (!e.trim || !inRange(e.trim.start, 0, duration) || !inRange(e.trim.end, 0, duration) || e.trim.end - e.trim.start < 0.1)
+      out.push(`${at}.edit.trim must be {start, end} inside 0 to ${duration} with end after start`)
+    if (!Array.isArray(e.splits) || e.splits.some((t) => !inRange(t, 0, duration))) out.push(`${at}.edit.splits must be times inside the recording`)
+    // Clicks taken out (no ripple, no click sound, no auto zoom): recording times of clicks.
+    if (e.hiddenClicks !== undefined && (!Array.isArray(e.hiddenClicks) || e.hiddenClicks.some((t) => !inRange(t, 0, duration))))
+      out.push(`${at}.edit.hiddenClicks must be a list of click times inside the recording`)
+    for (const key of ['cuts', 'speeds']) {
+      if (!Array.isArray(e[key])) {
+        out.push(`${at}.edit.${key} must be a list`)
+        continue
+      }
+      e[key].forEach((s, k) => {
+        if (typeof s.id !== 'string' || !inRange(s.start, 0, duration) || !inRange(s.end, 0, duration) || s.end <= s.start)
+          out.push(`${at}.edit.${key}[${k}] needs an id and start < end inside the recording`)
+        if (key === 'speeds' && !inRange(s.rate, 0.1, 16)) out.push(`${at}.edit.speeds[${k}].rate must be between 0.1 and 16`)
+      })
+    }
+    if (!Array.isArray(e.zooms)) out.push(`${at}.edit.zooms must be a list`)
+    else
+      e.zooms.forEach((z, k) => {
+        if (typeof z.id !== 'string' || !inRange(z.t, 0, duration) || !inRange(z.x, 0, 1) || !inRange(z.y, 0, 1))
+          out.push(`${at}.edit.zooms[${k}] needs an id, t inside the recording, and x, y between 0 and 1`)
+        if (z.level !== undefined && !inRange(z.level, 1, 5)) out.push(`${at}.edit.zooms[${k}].level must be between 1 and 5`)
+        for (const f of ['easeIn', 'hold', 'easeOut']) if (z[f] !== undefined && !inRange(z[f], 0, 30)) out.push(`${at}.edit.zooms[${k}].${f} must be 0 or more seconds`)
+        // Pans: points the camera glides to during the zoom's hold, at the same zoom level.
+        if (z.pans !== undefined) {
+          if (!Array.isArray(z.pans)) return out.push(`${at}.edit.zooms[${k}].pans must be a list`)
+          const hold = z.hold ?? spec.zoom?.hold ?? 1
+          const seen = new Set()
+          z.pans.forEach((q, j) => {
+            const pat = `${at}.edit.zooms[${k}].pans[${j}]`
+            if (!q || typeof q !== 'object') return out.push(`${pat} must be an object`)
+            if (typeof q.id !== 'string' || !q.id || seen.has(q.id)) out.push(`${pat} needs its own id`)
+            seen.add(q.id)
+            if (!inRange(q.t, z.t, z.t + hold)) out.push(`${pat}.t must be inside the zoom's hold (${z.t} to ${Math.round((z.t + hold) * 1000) / 1000})`)
+            if (!inRange(q.x, 0, 1) || !inRange(q.y, 0, 1)) out.push(`${pat} needs x and y between 0 and 1`)
+            if (q.glide !== undefined && !inRange(q.glide, 0, 10)) out.push(`${pat}.glide must be 0 to 10 seconds`)
+          })
+        }
+      })
+    if (e.clickSound !== undefined) {
+      const k = e.clickSound
+      if (typeof k?.on !== 'boolean' || !soundOk(k.sound) || !inRange(k.volume, 0, 2))
+        out.push(`${at}.edit.clickSound must be {on: true/false, sound: one listed by show, volume 0 to 2}`)
+    }
+    if (e.videoSound !== undefined) {
+      const v = e.videoSound
+      if (typeof v?.on !== 'boolean' || !inRange(v.volume, 0, 1)) out.push(`${at}.edit.videoSound must be {on: true/false, volume 0 to 1}`)
+    }
+    // Noise reduction on the clip's sound in the export.
+    if (c.cleanVoice !== undefined && typeof c.cleanVoice !== 'boolean') out.push(`${at}.cleanVoice must be true or false`)
+    // Its colour: whole numbers -100 to 100, 0 (or left out) changes nothing.
+    if (c.color !== undefined) {
+      if (!c.color || typeof c.color !== 'object') out.push(`${at}.color must be an object`)
+      else
+        for (const [k, v] of Object.entries(c.color))
+          if (!COLOR_KEYS.includes(k) || !inRange(v, -100, 100)) out.push(`${at}.color may only have ${COLOR_KEYS.join(', ')}, each -100 to 100`)
+    }
+    // How the join before this clip looks; the first clip has no join before it.
+    if (c.transition !== undefined) {
+      const t = c.transition
+      if (i === 0) out.push(`${at}.transition: the first clip has no join before it (use fades for the start of the video)`)
+      else if (!t || !TRANSITIONS.includes(t.kind) || !inRange(t.duration, 0.1, 3))
+        out.push(`${at}.transition must be {kind: ${TRANSITIONS.join(' or ')}, duration 0.1 to 3 seconds}, or left out for a straight cut`)
+    }
+  })
+  if (spec.fades !== undefined) {
+    const f = spec.fades
+    if (!f || typeof f !== 'object' || (f.in !== undefined && !inRange(f.in, 0, 5)) || (f.out !== undefined && !inRange(f.out, 0, 5)))
+      out.push('fades must be {in, out}, each 0 to 5 seconds (0 or left out: no fade)')
+  }
+  if (spec.loudness !== undefined && typeof spec.loudness !== 'boolean') out.push('loudness must be true or false (left out: true)')
+  if (spec.look?.grade !== undefined && !LOOKS.includes(spec.look.grade)) out.push(`look.grade must be one of ${LOOKS.join(', ')}`)
+  if (out.length) return out
+  const total = layout(spec.clips).total
+  if (!(total > 0)) return [...out, 'the clips leave nothing to play']
+
+  // The project's own edit, in project time (0 to the length of the finished video).
+  const e = spec.edit
+  if (!e || typeof e !== 'object') return [...out, 'edit is missing']
+  if (!Array.isArray(e.sounds)) out.push('edit.sounds must be a list')
+  else
+    e.sounds.forEach((c, i) => {
+      if (typeof c.id !== 'string' || !inRange(c.t, 0, total)) out.push(`edit.sounds[${i}] needs an id and t inside the video (0 to ${total.toFixed(2)})`)
+      if (!soundOk(c.sound)) out.push(`edit.sounds[${i}].sound must be one of the sounds listed by show`)
+      if (!inRange(c.volume, 0, 2)) out.push(`edit.sounds[${i}].volume must be between 0 and 2`)
+    })
+  if (e.music !== undefined && e.music !== null) {
+    const m = e.music
+    if (!soundOk(m.sound)) out.push('edit.music.sound must be one of the sounds listed by show')
+    if (!inRange(m.volume, 0, 2)) out.push('edit.music.volume must be between 0 and 2')
+    for (const k of ['fadeIn', 'fadeOut', 'offset']) if (!inRange(m[k], 0, 3600)) out.push(`edit.music.${k} must be 0 or more seconds`)
+  }
+  if (!Array.isArray(e.overlays)) out.push('edit.overlays must be a list')
+  else {
+    const seen = new Set()
+    e.overlays.forEach((o, i) => {
+      const at = `edit.overlays[${i}]`
+      if (!o || typeof o !== 'object') return out.push(`${at} must be an object`)
+      if (typeof o.id !== 'string' || !o.id || seen.has(o.id)) out.push(`${at} needs its own id`)
+      seen.add(o.id)
+      if (!inRange(o.start, 0, total) || !inRange(o.end, 0, total) || !(o.end > o.start))
+        out.push(`${at} needs start < end inside the video (0 to ${total.toFixed(2)})`)
+      if (typeof o.text !== 'string' || !o.text.trim()) out.push(`${at}.text must have some words in it`)
+      if (!inRange(o.x, 0, 1) || !inRange(o.y, 0, 1)) out.push(`${at} needs x and y between 0 and 1`)
+      if (o.preset !== undefined && !(o.preset in TEXT.presets)) out.push(`${at}.preset must be one of ${Object.keys(TEXT.presets).join(', ')}`)
+      if (o.weight !== undefined && !TEXT.weights.includes(o.weight)) out.push(`${at}.weight must be one of ${TEXT.weights.join(', ')}`)
+      if (o.align !== undefined && !TEXT.aligns.includes(o.align)) out.push(`${at}.align must be one of ${TEXT.aligns.join(', ')}`)
+      if (o.size !== undefined && !inRange(o.size, 0.5, 20)) out.push(`${at}.size must be between 0.5 and 20 (percent of the video's width)`)
+      for (const k of ['fadeIn', 'fadeOut']) if (o[k] !== undefined && !inRange(o[k], 0, 5)) out.push(`${at}.${k} must be 0 to 5 seconds`)
+      if (o.template !== undefined && !(o.template in TEXT.templates)) out.push(`${at}.template must be one of ${Object.keys(TEXT.templates).join(', ')}, or left out`)
+    })
+  }
+  // Markers are the editor's own bookmarks (dropped with M): they follow their footage by
+  // themselves, but the agent doesn't add, remove or move them.
+  if (spec.markers !== undefined && !Array.isArray(spec.markers)) out.push('markers must be a list')
+  else if (JSON.stringify(spec.markers ?? []) !== JSON.stringify(current.markers ?? [])) out.push("markers are the editor's bookmarks; leave them as they are")
+  // Layers: recordings shown on top of the main sequence, in project time and a box on the frame.
+  if (spec.layers !== undefined) {
+    if (!Array.isArray(spec.layers)) out.push('layers must be a list')
+    else {
+      const seen = new Set()
+      spec.layers.forEach((l, i) => {
+        const at = `layers[${i}]`
+        if (!l || typeof l !== 'object') return out.push(`${at} must be an object`)
+        if (typeof l.id !== 'string' || !l.id || seen.has(l.id)) out.push(`${at} needs its own id`)
+        seen.add(l.id)
+        const rec = media[l.media] ?? maybeRecording(l.media)
+        if (!rec) return out.push(`${at}.media must be a recording in recordings/ (show lists them under recordings)`)
+        if (!inRange(l.start, 0, total) || !num(l.end) || !(l.end > l.start + 0.05)) out.push(`${at} needs start inside the video (0 to ${total.toFixed(2)}) and end after it`)
+        if (l.end > total + 1e-3) out.push(`${at}.end must be at most the video's length (${total.toFixed(2)}); layers don't make the video longer`)
+        if (l.offset !== undefined && !inRange(l.offset, 0, rec.video.duration)) out.push(`${at}.offset must be inside its recording (0 to ${rec.video.duration})`)
+        if (l.rate !== undefined && !inRange(l.rate, 0.1, 16)) out.push(`${at}.rate must be between 0.1 and 16`)
+        if (l.layout !== undefined && !LAYOUTS.includes(l.layout)) out.push(`${at}.layout must be one of ${LAYOUTS.join(', ')}`)
+        if (l.box === undefined && l.layout === undefined) out.push(`${at} needs a box, or a layout to make one`)
+        const was = (current.layers ?? []).find((x) => x.id === l.id)
+        const kept = (k) => !!was && JSON.stringify(was[k]) === JSON.stringify(l[k])
+        if (l.box !== undefined && !kept('box') && !boxOk(l.box)) out.push(`${at}.box must be {x, y, w, h} ${inFrame}`)
+        if (l.mainBox !== undefined && l.mainBox !== null && !kept('mainBox') && !boxOk(l.mainBox)) out.push(`${at}.mainBox must be {x, y, w, h} ${inFrame}, or left out`)
+        if (l.fit !== undefined && !LAYER_FITS.includes(l.fit)) out.push(`${at}.fit must be one of ${LAYER_FITS.join(', ')}`)
+        if (l.track !== undefined && !(Number.isInteger(l.track) && l.track >= 0 && l.track <= 50)) out.push(`${at}.track must be a whole number from 0 (just above the main video) to 50`)
+        if (l.radius !== undefined && !inRange(l.radius, 0, 20)) out.push(`${at}.radius must be 0 to 20 (percent of the frame's width)`)
+        if (l.shadow !== undefined && !inRange(l.shadow, 0, 1)) out.push(`${at}.shadow must be 0 to 1`)
+        if (l.opacity !== undefined && !inRange(l.opacity, 0, 1)) out.push(`${at}.opacity must be 0 to 1`)
+        if (l.sound !== undefined && (typeof l.sound !== 'object' || typeof l.sound.on !== 'boolean' || !inRange(l.sound.volume, 0, 1)))
+          out.push(`${at}.sound must be {on: true/false, volume 0 to 1}`)
+      })
+    }
+  }
   return out
+}
+
+// A draft's layers as they'll be saved: a layer given a layout but no box gets that layout's
+// boxes (and fit, corners and shadow where it didn't say), and every field is filled in.
+function fillLayers(spec, media) {
+  if (!Array.isArray(spec.layers)) return
+  const first = media[spec.clips[0].media].video
+  const area = first.width / first.height
+  spec.layers = spec.layers.map((l) => {
+    if (l.box !== undefined || !LAYOUTS.includes(l.layout)) return normalizeLayer(l, spec.clips) ?? l
+    const rec = media[l.media] ?? maybeRecording(l.media)
+    const b = layoutBoxes(l.layout, area, rec.video.width / rec.video.height)
+    const made = { fit: b.fit, radius: b.radius, shadow: b.shadow, ...l, box: b.box }
+    if (b.mainBox && l.mainBox === undefined) made.mainBox = b.mainBox
+    if (!b.mainBox) delete made.mainBox
+    return normalizeLayer(made, spec.clips) ?? l
+  })
+}
+
+// Where a comment is: which clip, the recording time there, and its spot on that clip's
+// picture (null when the spot is outside it, on the blurred fill or the bars).
+function onClip(spec, media, lay, c) {
+  const { index, r } = locate(lay, spec.clips, c.t)
+  const clip = spec.clips[index]
+  if (!clip) return {}
+  const first = media[spec.clips[0].media].video
+  const v = media[clip.media].video
+  const rect = clipRect(first.width / first.height, v.width / v.height, clip.fit)
+  const round = (n) => Math.round(n * 1000) / 1000
+  const x = (c.x - rect.x) / rect.w
+  const y = (c.y - rect.y) / rect.h
+  const inside = typeof c.x === 'number' && typeof c.y === 'number' && x >= 0 && x <= 1 && y >= 0 && y <= 1
+  return { clip: index + 1, clipId: clip.id, recordingTime: round(r), spotOnClip: inside ? { x: round(x), y: round(y) } : null }
 }
 
 const [cmd, name, arg] = process.argv.slice(2)
@@ -211,22 +401,54 @@ if (cmd === 'list') {
   for (const f of files.sort()) {
     const spec = readJson(path.join(PROJECTS, f))
     const open = (spec.comments ?? []).filter((c) => !c.resolved).length
-    console.log(`${f.replace(/\.json$/, '')}\t${spec.status ?? 'draft'}\trevision ${spec.revision ?? 0}\t${open} open comment${open === 1 ? '' : 's'}`)
+    const clips = spec.version === 3 && Array.isArray(spec.clips) ? spec.clips.length : 1
+    console.log(`${f.replace(/\.json$/, '')}\t${spec.status ?? 'draft'}\trevision ${spec.revision ?? 0}\t${clips} clip${clips === 1 ? '' : 's'}\t${open} open comment${open === 1 ? '' : 's'}`)
   }
 } else if (cmd === 'show') {
-  const spec = load(name)
-  const rec = recording(name)
-  const clicks = rec.events.filter((e) => e.type === 'down').map((e) => ({ t: e.t, x: e.x, y: e.y }))
+  const { spec, media } = load(name)
+  const lay = layout(spec.clips)
   const shown = structuredClone(spec)
   if (typeof shown.look?.image === 'string' && shown.look.image.length > 200) shown.look.image = `<background image, ${Math.round(shown.look.image.length / 1024)} KB>`
+  const round = (n) => Math.round(n * 1000) / 1000
   console.log(
     JSON.stringify(
       {
         name,
-        recording: { duration: rec.video.duration, width: rec.video.width, height: rec.video.height, fps: rec.video.fps, app: rec.source?.app, title: rec.source?.title, imported: rec.source?.kind === 'import', hasSound: !!rec.video.hasAudio },
-        clicks,
+        length: round(lay.total),
+        // Where boxes (a clip's box, a layer's box and mainBox) can go: the whole output frame,
+        // in the recording area's fractions. 0 to 1 is the recording area; past it is the
+        // frame's padding.
+        frame: frameOf(spec, media),
+        clips: spec.clips.map((c, i) => {
+          const rec = media[c.media]
+          return {
+            clip: i + 1,
+            id: c.id,
+            media: c.media,
+            plays: { from: round(lay.slots[i].start), to: round(lay.slots[i].end) },
+            ...(c.box ? { box: c.box } : {}),
+            sound: c.edit.videoSound ?? { on: true, volume: 1 },
+            ...(c.cleanVoice ? { cleanVoice: true } : {}),
+            ...(c.color ? { color: c.color } : {}),
+            ...(i > 0 ? { joinBefore: c.transition ?? 'straight cut' } : {}),
+            recording: {
+              duration: rec.video.duration,
+              width: rec.video.width,
+              height: rec.video.height,
+              fps: rec.video.fps,
+              app: rec.source?.app,
+              title: rec.source?.title,
+              imported: rec.recorder === 'import',
+              image: rec.source?.kind === 'image',
+              hasSound: !!rec.video.hasAudio,
+            },
+            clicks: rec.events
+              .filter((e) => e.type === 'down')
+              .map((e) => ({ t: e.t, x: e.x, y: e.y, ...(isHiddenClick(c.edit, e.t) ? { hidden: true } : {}) })),
+          }
+        }),
         sounds: availableSounds(),
-        textOverlays: (spec.edit?.overlays ?? []).map((o) => ({
+        textOverlays: spec.edit.overlays.map((o) => ({
           id: o.id,
           start: o.start,
           end: o.end,
@@ -234,10 +456,35 @@ if (cmd === 'list') {
           x: o.x,
           y: o.y,
           preset: o.preset ?? TEXT.defaults.preset,
-          ...(shows(spec.edit, o) ? {} : { note: 'never shows: it is all in trimmed or cut footage' }),
+          ...(o.template ? { template: o.template } : {}),
+          ...(o.start >= lay.total ? { note: 'never shows: it starts after the video ends' } : {}),
         })),
         textStyles: TEXT,
-        openComments: spec.comments.filter((c) => !c.resolved),
+        finish: {
+          fades: spec.fades ?? {},
+          loudness: spec.loudness !== false ? 'evened out to -14 LUFS on export' : 'as mixed',
+          look: spec.look?.grade ?? 'none',
+          looks: LOOKS,
+          transitions: TRANSITIONS,
+          colorKeys: COLOR_KEYS,
+        },
+        layers: assignTracks(spec.layers ?? []).map((l, i) => ({
+          layer: i + 1,
+          id: l.id,
+          media: l.media,
+          track: l.track ?? 0,
+          shows: { from: l.start, to: Math.min(l.end, round(lay.total)) },
+          recordingFrom: l.offset,
+          rate: l.rate,
+          layout: l.layout ?? null,
+          box: l.box,
+          ...(l.mainBox ? { mainBox: l.mainBox } : {}),
+          sound: l.sound,
+          recording: media[l.media] ? brief(media[l.media]) : 'missing from recordings/',
+        })),
+        layouts: LAYOUTS,
+        recordings: allRecordings(),
+        openComments: spec.comments.filter((c) => !c.resolved).map((c) => ({ ...c, ...onClip(spec, media, lay, c) })),
         spec: shown,
       },
       null,
@@ -312,29 +559,39 @@ if (cmd === 'list') {
     console.log(`Added. Use it as "library/${file}"${pick.credit ? ' (needs a credit; it is saved next to the export automatically)' : ''}.`)
   }
 } else if (cmd === 'draft') {
-  const spec = load(name)
+  const { spec } = load(name)
   const copy = structuredClone(spec)
   if (typeof copy.look?.image === 'string' && copy.look.image.length > 200) copy.look.image = IMAGE_KEPT
   writeAtomic(draftPath(name), copy)
   console.log(path.relative(ROOT, draftPath(name)))
 } else if (cmd === 'apply') {
-  const current = load(name)
-  const rec = recording(name)
+  const { raw, spec: current, media } = load(name)
   const f = draftPath(name)
   if (!fs.existsSync(f)) die(`No draft at ${path.relative(ROOT, f)}. Run: node scripts/review.mjs draft "${name}"`)
   const next = readJson(f)
   if (next.revision !== current.revision)
     die(`The edit changed since the draft was made (draft is revision ${next.revision}, the saved edit is ${current.revision}). Make a new draft and apply the comments again.`)
   if (next.look?.image === IMAGE_KEPT) next.look.image = current.look.image
-  const list = problems(next, current, rec.video.duration)
+  const list = problems(next, current, media)
   if (list.length) die(`Not applied. Fix these in ${path.relative(ROOT, f)}:\n- ${list.join('\n- ')}`)
+  fillLayers(next, media)
+  // When clips are trimmed, cut, sped up, reordered or removed, the text, sounds and comments
+  // the draft didn't touch stay on the footage they were on. Ones it changed are taken as written.
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  const before = { overlay: current.edit.overlays, sound: current.edit.sounds, layer: current.layers ?? [] }
+  const moved = followFootage(current, next, { keep: (kind, item) => !same(item, before[kind].find((x) => x.id === item.id)) })
+  next.edit = moved.edit
+  next.comments = moved.comments
+  if (moved.markers) next.markers = moved.markers
+  if (moved.layers) next.layers = moved.layers
   const now = new Date().toISOString()
   for (const c of next.comments) {
-    const before = current.comments.find((x) => x.id === c.id)
-    if (c.resolved && !before?.resolved && !c.resolvedAt) c.resolvedAt = now
+    const was = current.comments.find((x) => x.id === c.id)
+    if (c.resolved && !was?.resolved && !c.resolvedAt) c.resolvedAt = now
   }
   if (arg !== '--keep-status') next.status = 'in_review'
-  const n = snapshot(name, current, `Before agent changes (revision ${current.revision})`)
+  // The file exactly as it was (an older version 1 or 2 file stays restorable as it was).
+  const n = snapshot(name, raw, `Before agent changes (revision ${current.revision})`)
   next.revision = current.revision + 1
   next.updatedAt = now
   writeAtomic(specPath(name), next)
@@ -346,11 +603,13 @@ if (cmd === 'list') {
   )
 } else if (cmd === 'status') {
   if (!STATUSES.includes(arg)) die(`Status must be one of ${STATUSES.join(', ')}`)
-  const spec = load(name)
-  spec.status = arg
-  spec.revision += 1
-  spec.updatedAt = new Date().toISOString()
-  writeAtomic(specPath(name), spec)
+  // Only the status changes, so the file keeps its version (an older file isn't upgraded).
+  const { raw, spec } = load(name)
+  raw.status = arg
+  raw.revision = spec.revision + 1
+  raw.updatedAt = new Date().toISOString()
+  writeAtomic(specPath(name), raw)
+  spec.revision = raw.revision
   console.log(`"${name}" is now ${arg} (revision ${spec.revision}).`)
 } else {
   console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 12).join('\n').replace(/^\/\/ ?/gm, ''))

@@ -51,24 +51,6 @@ aside li .pick {
   padding: 8px 10px;
   word-break: break-all;
 }
-aside li .del {
-  width: 28px;
-  height: 28px;
-  margin-right: 4px;
-  border-radius: 6px;
-  font-size: 18px;
-  line-height: 1;
-  color: #888;
-  opacity: 0;
-}
-aside li:hover .del,
-aside li .del:focus-visible {
-  opacity: 1;
-}
-aside li .del:hover {
-  background: #f3d6d6;
-  color: #b00020;
-}
 main {
   padding: 20px 28px;
   overflow: auto;
@@ -195,12 +177,17 @@ main {
   background: #e8e8ea;
 }
 .tabs button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
   border: 0;
   border-radius: 7px;
-  padding: 5px 12px;
+  padding: 0 12px;
   background: transparent;
   font: inherit;
   font-size: 13px;
+  line-height: 1;
   cursor: pointer;
 }
 .tabs button.on {
@@ -224,20 +211,6 @@ main {
   border: 2px solid #fff;
   border-radius: 50%;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15);
-  cursor: pointer;
-}
-.color {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-}
-.color input {
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: 0;
-  background: none;
   cursor: pointer;
 }
 .angle {
@@ -479,22 +452,24 @@ main {
 }
 .tl-playhead {
   position: absolute;
-  top: 0;
+  top: 3px;
   bottom: 0;
+  z-index: 4;
   width: 2px;
   margin-left: -1px;
-  background: #e5484d;
+  background: #5b5bf0;
   pointer-events: none;
 }
+/* A small purple circle at the top end, no outline. */
 .tl-playhead::before {
   content: '';
   position: absolute;
-  top: 2px;
+  top: -3px;
   left: -4px;
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: #e5484d;
+  background: #5b5bf0;
 }
 
 .chrome {
@@ -564,13 +539,6 @@ main {
   background: var(--bar);
   color: var(--ink);
   font-size: calc(1.2 * var(--u));
-}
-.chrome .fav {
-  flex: none;
-  width: calc(1.3 * var(--u));
-  height: calc(1.3 * var(--u));
-  border-radius: 50%;
-  background: #5b5bf0;
 }
 .chrome .tab-title {
   flex: 1;
@@ -663,12 +631,12 @@ main {
   top: var(--strip-top);
   bottom: 0;
   width: 0;
-  border-left: 1.5px dashed rgba(229, 72, 77, 0.55);
+  border-left: 1.5px dashed rgba(91, 91, 240, 0.5);
   pointer-events: none;
 }
 .tl-snap.hit {
   border-left-style: solid;
-  border-left-color: #e5484d;
+  border-left-color: #5b5bf0;
 }
 
 .chrome .tab {
@@ -889,11 +857,6 @@ kbd {
   background: rgba(70, 170, 200, 0.5);
 }
 
-.tl-ghostrow {
-  position: relative;
-  height: 22px;
-  margin-top: 4px;
-}
 
 .export-bar {
   margin-left: auto;
@@ -1002,9 +965,8 @@ aside li .name-input {
   height: 16px;
   margin-top: -5px;
   border-radius: 50%;
-  border: 2px solid #fff;
-  background: #e5484d;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  border: 0;
+  background: #5b5bf0;
 }
 
 /* One compact row: play, Edit/Style, the edit tools, then export. */
@@ -1052,7 +1014,7 @@ aside li .name-input {
   margin-left: 0;
 }
 
-/* + Zoom, + Speed and Cut share the segmented look of the Edit / Style toggle. */
+/* Zoom, Speed and Cut share the segmented look of the Edit / Style toggle. */
 .controls .tl-toolbar {
   display: inline-flex;
   align-items: center;
@@ -1073,36 +1035,6 @@ aside li .name-input {
 .controls .tl-toolbar button:hover {
   background: #fff;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
-}
-
-.tl-zoomctl {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: 8;
-  display: flex;
-  gap: 2px;
-  height: 20px;
-}
-.tl-zoomctl button {
-  min-width: 22px;
-  padding: 0 7px;
-  border: 0;
-  border-radius: 6px;
-  background: #e8e8ea;
-  color: #444;
-  font: inherit;
-  font-size: 12px;
-  line-height: 20px;
-  cursor: pointer;
-}
-.tl-zoomctl button:hover:not(:disabled) {
-  background: #fff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
-}
-.tl-zoomctl button:disabled {
-  opacity: 0.4;
-  cursor: default;
 }
 
 .pop-parts {
@@ -1190,6 +1122,7 @@ aside li .name-input {
 .controls .btn,
 .top-actions .btn,
 .top-actions select,
+.panel .btn,
 .versions .btn,
 .versions .status-pick {
   box-sizing: border-box;
@@ -1212,6 +1145,7 @@ aside li .name-input {
 .controls .btn:hover:not(:disabled),
 .top-actions .btn:hover:not(:disabled),
 .top-actions select:hover,
+.panel .btn:hover:not(:disabled),
 .versions .btn:hover:not(:disabled),
 .versions .status-pick:hover {
   background: #dcdce0;
@@ -1223,7 +1157,8 @@ aside li .name-input {
   font-weight: 600;
 }
 .controls .btn.primary:hover:not(:disabled),
-.top-actions .btn.primary:hover:not(:disabled) {
+.top-actions .btn.primary:hover:not(:disabled),
+.panel .btn.primary:hover:not(:disabled) {
   background: #4a4adf;
 }
 .btn:disabled {
@@ -1300,16 +1235,18 @@ aside li .name-input {
   padding-bottom: 0;
 }
 
-/* Recording title, top left above the screen */
+/* The project's name is the page title: larger and heavier than anything else up here. */
 .title-btn,
 .title-input {
   box-sizing: border-box;
-  height: 32px;
-  max-width: 360px;
+  height: 34px;
+  max-width: 420px;
   font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  color: #222;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1;
+  color: #1a1a1f;
   border-radius: 9px;
 }
 .title-btn {
@@ -1326,11 +1263,12 @@ aside li .name-input {
   background: #e8e8ea;
 }
 .title-input {
-  padding: 0 10px;
+  padding: 0 9px;
   border: 1px solid #5b5bf0;
   background: #fff;
   outline: none;
-  width: 320px;
+  width: 360px;
+  margin-left: -10px;
 }
 
 /* Inline "move to Trash?" in the sidebar, no system dialog */
@@ -1365,7 +1303,7 @@ aside li .confirm-row button.danger {
   bottom: 0;
   width: 1px;
   margin-left: -0.5px;
-  background: rgba(229, 72, 77, 0.45);
+  background: rgba(91, 91, 240, 0.35);
   pointer-events: none;
   z-index: 3;
 }
@@ -1517,8 +1455,12 @@ aside li .confirm-row button.danger {
   width: fit-content;
 }
 .stepper button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 28px;
   height: 26px;
+  padding: 0;
   border: 0;
   border-radius: 7px;
   background: transparent;
@@ -1546,6 +1488,10 @@ aside li .confirm-row button.danger {
   background: #fff;
 }
 .stepper input {
+  /* The label is 26px tall; the input's default 1px padding made it 28 and pushed the number down. */
+  box-sizing: border-box;
+  height: 26px;
+  padding: 0;
   width: 3.4em;
   border: 0;
   outline: none;
@@ -1598,6 +1544,13 @@ aside li .confirm-row button.danger {
 }
 .toggle.on .knob::after {
   transform: translateX(12px);
+}
+/* Several things, some on and some off: the knob in the middle. */
+.toggle.mixed .knob {
+  background: #a9a9f2;
+}
+.toggle.mixed .knob::after {
+  transform: translateX(6px);
 }
 .row-actions .toggle {
   height: auto;
@@ -1677,26 +1630,29 @@ details.fold > summary .small {
 }
 .pins.placing {
   pointer-events: auto;
-  cursor: crosshair;
+  /* The comment pin itself, its tail tip on the spot: where you click is where it lands. */
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='27' viewBox='0 0 26 27'%3E%3Cpath transform='translate(0 1)' fill='%23000' fill-opacity='.22' d='M1 13A12 12 0 0 1 13 1A12 12 0 0 1 25 13A12 12 0 0 1 13 25H3A2 2 0 0 1 1 23Z'/%3E%3Cpath fill='%235b5bf0' d='M1 13A12 12 0 0 1 13 1A12 12 0 0 1 25 13A12 12 0 0 1 13 25H3A2 2 0 0 1 1 23Z'/%3E%3C/svg%3E") 1 25, crosshair;
   background: rgba(91, 91, 240, 0.06);
 }
 .pin {
   position: absolute;
   z-index: 1;
-  width: 26px;
-  height: 26px;
-  margin: -26px 0 0 -2px;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  /* Its tail tip (bottom left) sits on the spot, like the cursor that placed it. */
+  margin: -24px 0 0 0;
   padding: 0;
-  border: 2px solid #fff;
-  border-radius: 13px 13px 13px 2px;
+  border: 0;
+  border-radius: 12px 12px 12px 2px;
   background: #5b5bf0;
   color: #fff;
   font: inherit;
   font-size: 12px;
   font-weight: 700;
-  line-height: 22px;
+  line-height: 24px;
   text-align: center;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
   pointer-events: auto;
   cursor: pointer;
 }
@@ -1707,7 +1663,7 @@ details.fold > summary .small {
   z-index: 2;
 }
 .pin.draft {
-  background: #1a1a1f;
+  background: #5b5bf0;
   cursor: default;
 }
 .pin-note,
@@ -1875,8 +1831,8 @@ details.fold > summary .small {
   cursor: grab;
 }
 .controls .tl-toolbar button.on {
-  background: #1a1a1f;
-  color: #fff;
+  background: #dcdcf7;
+  color: #2a2aa8;
 }
 
 /* ---- Play / pause: a plain icon, no circle ---- */
@@ -2061,29 +2017,50 @@ details.fold > summary .small {
   margin-bottom: 10px;
 }
 
-/* Audio panel */
+/* Audio panel: one row per kind of sound (Clicks, Video, Music, Sounds), every control 28px
+   tall, the label in a fixed column so the controls line up. A search opens in its row; what
+   it finds, and your sounds, are listed under the row, lined up with the controls. */
+.panel.audio .audio-sec + .audio-sec {
+  border-top: 1px solid #efeff2;
+}
+.panel.audio .audio-sec {
+  border-radius: 9px;
+  transition: background 0.12s;
+}
+.panel.audio .audio-sec.drop-on {
+  background: rgba(91, 91, 240, 0.07);
+  box-shadow: inset 0 0 0 1.5px rgba(91, 91, 240, 0.45);
+}
 .panel.audio .audio-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 10px;
-  min-height: 36px;
-  padding: 4px 0;
-  border-top: 1px solid #efeff2;
-}
-.panel.audio .audio-row:first-of-type {
-  border-top: 0;
+  gap: 6px 8px;
+  min-height: 28px;
+  padding: 6px 0;
 }
 .audio-label {
+  flex: none;
   width: 56px;
   font-size: 12px;
   color: #6a6a74;
 }
+.panel.audio .audio-clip {
+  margin-right: 2px;
+}
+.panel.audio .reset-btn {
+  height: 28px;
+}
+.panel.audio .reset-btn.audio-icon {
+  width: 28px;
+  padding: 0;
+  color: #4a4a55;
+}
 .panel.audio select.select {
   appearance: none;
-  height: 30px;
+  height: 28px;
   min-width: 140px;
-  max-width: 260px;
+  max-width: 240px;
   padding: 0 30px 0 12px;
   border: 0;
   border-radius: 9px;
@@ -2100,6 +2077,7 @@ details.fold > summary .small {
   background-color: #dcdce0;
 }
 .panel.audio .chips {
+  gap: 4px;
   margin: 0;
 }
 .play-mini {
@@ -2118,47 +2096,81 @@ details.fold > summary .small {
 .play-mini:hover {
   background: #dcdce0;
 }
-.finder {
-  margin-top: 8px;
-  padding-top: 12px;
-  border-top: 1px solid #efeff2;
-}
-.finder-head {
+/* "Find music" / "Find sounds" open into this box, in the same place, taking the rest of the row. */
+.audio-search {
   display: flex;
+  flex: 1;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.finder-head .tabs {
-  margin: 0;
-}
-.finder-search {
-  display: flex;
-  flex: 1;
-  min-width: 240px;
   gap: 6px;
-}
-.finder-search .text {
-  flex: 1;
-  height: 30px;
+  min-width: 200px;
+  height: 28px;
   box-sizing: border-box;
-  padding: 0 10px;
-  border: 0;
+  margin: 0;
+  padding: 0 4px 0 10px;
   border-radius: 9px;
-  background: #f1f1f3;
+  background: #ececef;
+  transition: background 0.12s, box-shadow 0.12s;
+}
+.audio-search:hover {
+  background: #e6e6e9;
+}
+.audio-search:focus-within {
+  background: #fff;
+  box-shadow: 0 0 0 2px #5b5bf0;
+}
+.audio-search input::placeholder {
+  color: #8a8a94;
+}
+.audio-search-glyph {
+  flex: none;
+  color: #8a8a94;
+}
+.audio-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #1a1a1f;
   font: inherit;
   font-size: 13px;
 }
-.finder-search .text:focus {
-  outline: 2px solid #5b5bf0;
-  outline-offset: -2px;
-  background: #fff;
+.audio-search .small {
+  flex: none;
+  margin: 0;
 }
-.finder h4 {
-  margin: 14px 0 4px;
-  font-size: 12px;
-  font-weight: 600;
+.audio-search-close {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
   color: #6a6a74;
+  cursor: pointer;
+}
+.audio-search-close:hover {
+  background: #e8e8ea;
+  color: #1a1a1f;
+}
+/* Under a row, lined up with its controls (past the label column). */
+.audio-sec > .audio-list,
+.audio-sec > .audio-note,
+.audio-sec > .audio-error {
+  margin-left: 64px;
+}
+.audio-sec > .audio-note {
+  margin-top: 0;
+  margin-bottom: 8px;
+}
+.audio-sec > .audio-list {
+  margin-top: 0;
+  margin-bottom: 6px;
 }
 .audio-list {
   list-style: none;
@@ -2168,8 +2180,9 @@ details.fold > summary .small {
 .audio-list li {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 0;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 0;
   border-top: 1px solid #f1f1f3;
 }
 .audio-list li:first-child {
@@ -2200,11 +2213,8 @@ details.fold > summary .small {
   color: #146a48;
 }
 .audio-error {
-  margin: 8px 0 0;
+  margin: 0 0 8px;
   color: #c0292d;
-}
-.finder > .muted.small:last-child {
-  margin: 12px 0 0;
 }
 
 /* ---- Inline confirmations (no system dialogs) ---- */
@@ -2393,90 +2403,3269 @@ details.fold > summary .small {
   padding: 0 6px;
 }
 
-/* "What can I ask for?" under Comments */
-.comments .ideas {
-  margin-top: 10px;
-}
-.comments .ideas summary {
-  display: inline-flex;
-  align-items: center;
-  height: 28px;
-  padding: 0 12px;
-  border-radius: 9px;
-  background: #e8e8ea;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  list-style: none;
-}
-.comments .ideas summary::-webkit-details-marker {
-  display: none;
-}
-.comments .ideas summary:hover {
-  background: #dedee2;
-}
-.ideas-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 14px 20px;
-  margin: 12px 0 4px;
-}
-.ideas-grid h4 {
-  margin: 0 0 4px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #6b6b73;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-.ideas-grid ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.ideas-grid li {
-  padding: 3px 0;
-  font-size: 13px;
-  line-height: 1.35;
-}
-.ideas-grid li::before {
-  content: '“';
-  color: #9a9aa3;
-}
-.ideas-grid li::after {
-  content: '”';
-  color: #9a9aa3;
-}
 
-/* Importing a video file */
+/* Importing media: the sidebar's call to action, in the primary purple */
 .import-btn {
   display: block;
   width: 100%;
-  height: 32px;
-  margin: 0 0 10px;
+  height: 34px;
+  margin: 0 0 20px;
   padding: 0 12px;
   border: 0;
   border-radius: 9px;
-  background: #dcdce0;
-  color: inherit;
+  background: #5b5bf0;
+  color: #fff;
   font: inherit;
   font-size: 13px;
-  font-weight: 500;
-  text-align: left;
+  font-weight: 600;
+  line-height: 1;
+  text-align: center;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   cursor: pointer;
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 120ms ease;
 }
 .import-btn:hover:not(:disabled) {
-  background: #d2d2d7;
+  background: #4a4adf;
+}
+.import-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.import-btn:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 2px;
 }
 .import-btn:disabled {
   cursor: progress;
-  color: #6b6b73;
+  background: #8d8df5;
 }
 aside.dropping {
   outline: 2px dashed #5b5bf0;
   outline-offset: -8px;
   background: #e4e4f4;
+}
+
+/* ---- Multi-clip projects ---- */
+/* Each clip's picture sits in its own box inside the frame (the frame takes the first
+   clip's shape). Behind a clip of another shape: a blurred, enlarged copy of itself. */
+.content {
+  position: absolute;
+  inset: 0;
+}
+.zoom canvas.fill {
+  inset: -6%;
+  width: 112%;
+  height: 112%;
+  filter: blur(4cqw) brightness(0.85);
+}
+/* The project timeline: one compact block, the clips row, then Text and Sound. */
+.ptl .tl {
+  --strip-top: 22px;
+  --strip-h: 44px;
+}
+.ptl .tl-lane {
+  height: 34px;
+  margin-top: 6px;
+}
+.ptl .tl-block {
+  top: 8px;
+}
+.ptl-clips {
+  position: relative;
+  height: 44px;
+  border-radius: 10px;
+  background: #f1f1f3;
+  cursor: pointer;
+}
+.ptl-clip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #d4d4da;
+  cursor: grab;
+  touch-action: none;
+}
+.ptl-clip.shuffling {
+  transition: left 0.15s ease;
+}
+.ptl-clip.moving {
+  transition: none;
+  z-index: 4;
+  cursor: grabbing;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+}
+.ptl-clip.on {
+  overflow: visible;
+  box-shadow: 0 0 0 2px #5b5bf0;
+  z-index: 3;
+}
+.ptl-thumb {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-size: auto 100%;
+  background-repeat: repeat-x;
+  pointer-events: none;
+}
+.ptl-name {
+  position: absolute;
+  left: 6px;
+  bottom: 4px;
+  max-width: calc(100% - 12px);
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.9);
+  font-size: 10px;
+  line-height: 14px;
+  color: #3a3a42;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.ptl-clip.on .ptl-name {
+  left: 20px;
+  max-width: calc(100% - 40px);
+}
+.ptl-clip .edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  cursor: ew-resize;
+}
+.ptl-clip .edge.bar {
+  width: 14px;
+  background: #5b5bf0;
+  display: grid;
+  place-items: center;
+}
+.ptl-clip .edge.bar.l {
+  left: 0;
+  border-radius: 8px 0 0 8px;
+}
+.ptl-clip .edge.bar.r {
+  right: 0;
+  border-radius: 0 8px 8px 0;
+}
+.ptl-clip .edge.bar::before {
+  content: '';
+  width: 3px;
+  height: 12px;
+  border-left: 1.5px solid rgba(255, 255, 255, 0.9);
+  border-right: 1.5px solid rgba(255, 255, 255, 0.9);
+}
+.ptl-insert {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: #5b5bf0;
+  pointer-events: none;
+}
+.ptl-join {
+  position: absolute;
+  top: 8px;
+  bottom: 0;
+  border-left: 1px dashed #c4c4ca;
+  pointer-events: none;
+}
+.ptl.dropping .tl {
+  border-radius: 12px;
+  outline: 2px dashed #5b5bf0;
+  outline-offset: 4px;
+}
+/* The clip being edited, above its own timeline. */
+.clip-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: #5a5a62;
+}
+.clip-head strong {
+  color: #1a1a1f;
+  font-weight: 600;
+}
+.clip-head .clip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 260px;
+}
+.clip-head .clip-remove {
+  margin-left: auto;
+}
+.clip-count {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: #e8e8ea;
+  font-size: 10px;
+  line-height: 16px;
+  color: #6a6a72;
+  white-space: nowrap;
+}
+
+/* ---- Markers (M), pans and aiming a zoom by dragging the video ---- */
+/* A marker: a small flag on the ruler. Click to go there; selected, it turns purple. */
+.tl-marker {
+  position: absolute;
+  bottom: 0;
+  /* Above the playhead's grip: hovering the ruler brings the playhead under the pointer,
+     and a press there should still pick up the marker. */
+  z-index: 7;
+  width: 14px;
+  height: 18px;
+  margin-left: -1px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.tl-marker::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 2px;
+  bottom: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: #e0a010;
+}
+.tl-marker::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 8px;
+  height: 7px;
+  border-radius: 0 2px 2px 0;
+  background: #e0a010;
+}
+.tl-marker:hover::before,
+.tl-marker:hover::after {
+  background: #c48a00;
+}
+.tl-marker.on::before,
+.tl-marker.on::after {
+  background: #5b5bf0;
+}
+/* A pan inside a zoom: a small diamond on the block. Drag it to change when the pan arrives. */
+.tl-pan {
+  position: absolute;
+  top: 50%;
+  z-index: 3;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  cursor: ew-resize;
+}
+.tl-pan::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  transform: rotate(45deg);
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 0 1.5px #5b5bf0;
+}
+.tl-pan.on::before {
+  background: #5b5bf0;
+  box-shadow: 0 0 0 1.5px #fff, 0 0 0 3px #5b5bf0;
+}
+.pop-pans button.add {
+  margin-left: 4px;
+}
+.pop-pans kbd {
+  margin-left: 6px;
+}
+/* Dragging the video aims the selected zoom (or pan): a grab hand, and a small crosshair on
+   the point it looks at, kept the same size whatever the zoom. */
+.aim {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  cursor: grab;
+  touch-action: none;
+}
+.aim.dragging {
+  cursor: grabbing;
+}
+.aim-cross {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  transform: translate(-50%, -50%) scale(calc(1 / var(--cam-scale, 1)));
+  pointer-events: none;
+  opacity: 0.85;
+}
+.aim-cross::before,
+.aim-cross::after {
+  content: '';
+  position: absolute;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(91, 91, 240, 0.9);
+  border-radius: 1px;
+}
+.aim-cross::before {
+  left: 10px;
+  top: 0;
+  width: 2px;
+  height: 22px;
+}
+.aim-cross::after {
+  top: 10px;
+  left: 0;
+  width: 22px;
+  height: 2px;
+}
+/* The Comments panel's Comment button matches the toolbar's: grey, with its shortcut. */
+.row-actions button.kbd-btn kbd {
+  margin-left: 6px;
+}
+
+/* ---- Layers: recordings shown on top of the video ---- */
+/* The main sequence's box. It fills the recording area, or moves into a layer's half
+   (side by side, top and bottom); the paint loop sets where. Its own container, so the
+   browser header and the blurred fill scale with it. */
+.main-box {
+  position: absolute;
+  inset: 0;
+  container-type: inline-size;
+}
+/* A layer: its picture in a box, with its own corners and shadow (set inline). */
+.layer-card {
+  position: absolute;
+  overflow: hidden;
+  visibility: hidden; /* the paint loop shows each one at its moment */
+  touch-action: none;
+  cursor: grab;
+}
+.layer-card:active {
+  cursor: grabbing;
+}
+.stage .layer-card video {
+  object-fit: cover;
+  pointer-events: none;
+}
+/* Comment pins float above the layers, in a copy of the main box and its camera. */
+.pins-box {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+.pins-zoom {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+}
+/* The lines a dragged box snapped to. */
+.layer-guide {
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+  background: #5b5bf0;
+}
+.layer-guide.v {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  margin-left: -0.5px;
+}
+.layer-guide.h {
+  left: 0;
+  right: 0;
+  height: 1px;
+  margin-top: -0.5px;
+}
+.stage.dropping {
+  outline: 2px dashed #5b5bf0;
+  outline-offset: 4px;
+}
+
+/* Layers lane: each layer a filmstrip block, purple when selected. */
+.tl-block.layer {
+  overflow: hidden;
+  background: #d4d4da;
+}
+.tl-block.layer.on {
+  z-index: 3;
+  overflow: visible;
+  box-shadow: 0 0 0 2px #5b5bf0;
+}
+.tl-block.layer .ptl-thumb {
+  border-radius: 8px;
+}
+.tl-block.layer.on .ptl-name {
+  left: 20px;
+  max-width: calc(100% - 40px);
+}
+
+/* Layer pop-up */
+.layer-pop .layer-pop-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: 8px;
+}
+.layer-pop .pop-head .small {
+  flex: none;
+  margin: 0;
+}
+.chips.layout-chips {
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.chips.layout-chips button {
+  padding: 0 5px;
+  color: #8a8a94;
+}
+.chips.layout-chips button.on {
+  color: #5b5bf0;
+}
+.layout-icon {
+  display: block;
+}
+.layer-pop .chips {
+  align-items: center;
+}
+.layer-pop .chips .small {
+  margin: 0;
+}
+.chips .chip-label {
+  margin-right: 2px;
+}
+.layer-pop .pop-trio {
+  row-gap: 8px;
+}
+.chips .layer-sound {
+  display: inline-flex;
+  align-items: center;
+}
+.layer-pop .pop-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.layer-pop .pop-foot .pop-hint {
+  flex: 1;
+}
+
+/* Overlay picker: what to show on top. */
+.floating-card .overlay-pick {
+  width: 320px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(20, 20, 40, 0.18), 0 2px 6px rgba(20, 20, 40, 0.08);
+}
+.overlay-pick h4 {
+  margin: 8px 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #9a9aa2;
+}
+.pick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.pick-grid.scroll {
+  max-height: 172px;
+  overflow-y: auto;
+}
+.pick-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px;
+  border: 0;
+  border-radius: 9px;
+  background: #e8e8ea;
+  font: inherit;
+  font-size: 11px;
+  color: #3a3a42;
+  cursor: pointer;
+}
+.pick-item:hover {
+  background: #dcdcf7;
+}
+.pick-item .ptl-thumb {
+  position: relative;
+  display: block;
+  height: 48px;
+  border-radius: 6px;
+  background-color: #cfcfd6;
+  background-size: cover;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+.pick-item > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.pick-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+/* With Overlay in it, the toolbar still fits on one row with Versions, Undo and Save. */
+.controls {
+  gap: 8px;
+}
+.controls .tl-toolbar button {
+  padding: 5px 8px;
+}
+.controls .tl-toolbar kbd {
+  margin-left: 3px;
+}
+.controls-right {
+  gap: 6px;
+}
+.controls-right .versions {
+  gap: 6px;
+}
+
+/* ---- One timeline: overlay tracks above the clips row ---- */
+.ov-tracks {
+  position: relative;
+  margin-bottom: 4px;
+}
+.ov-tracks.empty {
+  border: 1px dashed #d4d4da;
+  border-radius: 8px;
+  box-sizing: border-box;
+}
+.ov-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  color: #a0a0a8;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.ov-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-radius: 8px;
+  background: #f4f4f6;
+}
+.ov-row + .ov-row {
+  box-shadow: 0 -1px 0 #fff;
+}
+.ov-tracks .tl-block.layer {
+  min-width: 6px;
+}
+.tl-block.layer.moving {
+  z-index: 4;
+  cursor: grabbing;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+}
+.tl-block.layer.leaving {
+  opacity: 0.35;
+}
+.tl-block.layer.ghost {
+  background: rgba(91, 91, 240, 0.18);
+  box-shadow: inset 0 0 0 2px #5b5bf0;
+  pointer-events: none;
+}
+.ptl-clip.lifting {
+  opacity: 0.35;
+  box-shadow: none;
+}
+
+/* A tile's filmstrip: a few frames side by side, each cropped to its slot. */
+.ptl-strip {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ptl-strip .ptl-thumb {
+  position: relative;
+  inset: auto;
+  flex: 1 1 0;
+  min-width: 0;
+  border-radius: 0;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+/* A click in a recorder take: a small tick on its tile. */
+.tl-tick {
+  position: absolute;
+  top: 4px;
+  width: 9px;
+  height: 9px;
+  margin-left: -4.5px;
+  border-radius: 50%;
+  background: #5b5bf0;
+  border: 1.5px solid #fff;
+  box-sizing: border-box;
+  z-index: 1;
+  cursor: pointer;
+}
+.tl-tick::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+}
+/* Taken out: a hollow ring, readable on light and dark footage. */
+.tl-tick.hidden {
+  background: rgba(255, 255, 255, 0.9);
+  border: 2px solid #8a8a94;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9);
+}
+.tl-tick.on {
+  box-shadow: 0 0 0 2px #5b5bf0;
+  width: 11px;
+  height: 11px;
+  margin-left: -5.5px;
+  top: 3px;
+}
+
+/* The box being moved or resized on the video: a light grid, the margins, and the centre lines. */
+.box-grid {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+.grid-line {
+  position: absolute;
+  background: rgba(255, 255, 255, 0.35);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+}
+.grid-line.v {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  margin-left: -0.5px;
+}
+.grid-line.h {
+  left: 0;
+  right: 0;
+  height: 1px;
+  margin-top: -0.5px;
+}
+.grid-line.mid {
+  background: rgba(255, 255, 255, 0.6);
+}
+.grid-margin {
+  position: absolute;
+  border: 1px dashed rgba(91, 91, 240, 0.7);
+}
+
+/* Clip and click pop-ups */
+.clip-pop .pop-head,
+.click-pop .pop-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.clip-pop .chips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+.btn.save-btn:disabled {
+  background: #e8e8ea;
+  color: #8a8a92;
+}
+
+/* The stage sits in a wrapper with a layer over it for the selected box's outline, its corner
+   handles and the grid while it's dragged. That layer isn't clipped by the stage, so handles stay
+   whole even with the box in a corner of the frame. */
+.stage-wrap {
+  position: relative;
+  align-self: center;
+}
+/* Its own stacking context, so nothing on the video (z-indexed inside) can rise over the layer. */
+.stage-wrap > .stage {
+  isolation: isolate;
+}
+.edit-plane {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.edit-plane .box-grid {
+  border-radius: 12px;
+  overflow: hidden;
+}
+.edit-area {
+  position: absolute;
+}
+/* Where the selected box is pressed to move it (on the video, under the text). */
+.box-mover {
+  position: absolute;
+  z-index: 6;
+  cursor: move;
+  touch-action: none;
+}
+.box-outline {
+  position: absolute;
+  outline: 2px solid #5b5bf0;
+  outline-offset: -1px;
+}
+/* 13px squares centred on the corners, each with a larger invisible target around it. */
+.box-handle {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  margin: -6.5px 0 0 -6.5px;
+  border: 2px solid #5b5bf0;
+  border-radius: 3px;
+  background: #fff;
+  box-sizing: border-box;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  pointer-events: auto;
+  touch-action: none;
+}
+.box-handle::before {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+.box-handle.tl {
+  left: 0;
+  top: 0;
+  cursor: nwse-resize;
+}
+.box-handle.tr {
+  left: 100%;
+  top: 0;
+  cursor: nesw-resize;
+}
+.box-handle.bl {
+  left: 0;
+  top: 100%;
+  cursor: nesw-resize;
+}
+.box-handle.br {
+  left: 100%;
+  top: 100%;
+  cursor: nwse-resize;
+}
+/* The recording area's outline on the grid, when the frame has padding around it. */
+.grid-area {
+  position: absolute;
+  border: 1px dashed rgba(255, 255, 255, 0.55);
+  box-sizing: border-box;
+}
+/* While a box is dragged: no text selection anywhere, and the drag's cursor everywhere. */
+body.box-dragging {
+  -webkit-user-select: none;
+  user-select: none;
+}
+body.box-dragging * {
+  cursor: var(--drag-cursor) !important;
+}
+/* A box out past the recording area, in the frame's padding: the area stops clipping what's on
+   it, and the main video, the comment pins and the text clip themselves to it instead.
+   (Without one, the area clips everything, as it always has.) */
+.screen.spill {
+  overflow: visible;
+}
+.screen.spill > .main-box,
+.screen.spill > .pins-box,
+.screen.spill > .main-box:not([data-split]) ~ .ov-layer {
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+/* ==== Polish batch: colour swatches, stepper glyphs, profile picture, comment examples,
+   sidebar context menu ==== */
+
+/* Stepper − / + are drawn, so they sit dead centre in the button. */
+.stepper .step-glyph {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+/* A colour you pick: flat grey button with a rounded square of the colour. The native
+   colour input lies invisibly on top of it. */
+.color-swatch {
+  position: relative;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 12px 0 4px;
+  border-radius: 9px;
+  background: #e8e8ea;
+  color: #1a1a1f;
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.color-swatch:hover {
+  background: #dcdce0;
+}
+.color-swatch:active {
+  transform: scale(0.97);
+}
+.color-swatch:has(input:focus-visible) {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 2px;
+}
+.color-swatch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.color-swatch .chip {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+.color-swatch .hex {
+  color: #6a6a74;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+/* Profile picture in the fake browser header */
+.chrome .avatar.initial {
+  display: grid;
+  place-items: center;
+  font-size: calc(1.15 * var(--u));
+  font-weight: 600;
+  line-height: 1;
+}
+.avatar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin-top: 14px;
+  font-size: 13px;
+}
+.avatar-row[data-disabled='true'] {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.avatar-row .avatar-title {
+  flex-basis: 100%;
+}
+.avatar-row .tabs {
+  margin-bottom: 0;
+}
+.avatar-letter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.avatar-letter .text {
+  box-sizing: border-box;
+  width: 36px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid #cfcfd4;
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  text-transform: uppercase;
+}
+.avatar-letter .text:focus {
+  outline: none;
+  border-color: #5b5bf0;
+}
+.reset-btn.avatar-pick,
+.reset-btn.image-pick:has(.image-thumb) {
+  gap: 8px;
+  padding-left: 4px;
+}
+.image-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: center / cover no-repeat;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+.avatar-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: center / cover no-repeat;
+}
+
+/* "Example comments" under Comments: a labelled disclosure. The row says what it is and
+   what clicking does; the examples are chips that start a comment with their words. */
+.comments .ideas {
+  margin-top: 12px;
+  border-top: 1px solid #ececef;
+}
+.ideas-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #1a1a1f;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  text-align: left;
+  cursor: pointer;
+}
+.ideas-toggle .caret {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: #8a8a94;
+  transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.ideas.open .ideas-toggle .caret {
+  transform: rotate(90deg);
+}
+.ideas-toggle .ideas-hint {
+  margin-left: auto;
+  color: #8a8a94;
+  font-weight: 400;
+  font-size: 12px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .ideas-toggle:hover .caret,
+  .ideas-toggle:hover .ideas-hint {
+    color: #1a1a1f;
+  }
+}
+.ideas-toggle:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+/* Height opens with the grid 0fr -> 1fr trick; the content fades in a touch behind it. */
+.ideas-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 220ms cubic-bezier(0.23, 1, 0.32, 1), opacity 140ms ease-out;
+}
+.ideas.open .ideas-reveal {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows 240ms cubic-bezier(0.23, 1, 0.32, 1), opacity 200ms ease-out 40ms;
+}
+.ideas-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+.idea-group {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  align-items: start;
+  gap: 8px;
+  padding: 4px 0;
+}
+.idea-group h4 {
+  margin: 0;
+  padding-top: 7px;
+  color: #8a8a94;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+.idea-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.idea-chip {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: #f1f1f3;
+  color: #2a2a31;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.idea-chip:hover {
+  background: #e4e4f8;
+  color: #3a3ab8;
+}
+.idea-chip:active {
+  transform: scale(0.97);
+}
+.idea-chip:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 1px;
+}
+.ideas-inner > p {
+  margin: 8px 0 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ideas-reveal,
+  .ideas.open .ideas-reveal {
+    transition: opacity 150ms ease;
+  }
+}
+/* "Now click the spot…" while a comment waits to be placed */
+.comment-placing {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 0;
+  padding: 6px 6px 6px 12px;
+  border-radius: 9px;
+  background: #ededfb;
+  color: #3a3ab8;
+  font-size: 13px;
+}
+.comment-placing > span {
+  flex: 1;
+  min-width: 0;
+}
+.comment-placing q {
+  font-weight: 600;
+}
+.comment-placing .reset-btn {
+  background: #fff;
+}
+
+/* Right-click menu on a project in the sidebar: a white card at the pointer. */
+.ctx-menu {
+  position: fixed;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  min-width: 150px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(20, 20, 40, 0.16), 0 1px 3px rgba(20, 20, 40, 0.1);
+  transform-origin: top left;
+  animation: ctx-in 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@keyframes ctx-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+.ctx-menu button {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #1a1a1f;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  text-align: left;
+  cursor: pointer;
+}
+.ctx-menu button:hover,
+.ctx-menu button:focus-visible {
+  outline: none;
+  background: #f0f0f2;
+}
+.ctx-menu button.danger {
+  color: #c0292d;
+}
+.ctx-menu button.danger:hover,
+.ctx-menu button.danger:focus-visible {
+  background: #fbeaea;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ctx-menu {
+    animation-name: fade-in;
+  }
+}
+
+/* Optical centring of 13px labels in pills. Chrome puts the baseline on a whole pixel, which
+   left cap height 0.4px low and lowercase (x-height) about 1.5px low in our even-height
+   pills: the "text sits too low" look. One pixel of bottom padding splits the difference, so
+   capitals sit a touch above centre and lowercase a touch below. */
+.tabs button,
+.chips button,
+.pop-actions button,
+.pop-parts button,
+.reset-btn,
+.export-bar a.btn,
+.idea-chip,
+.import-btn,
+.ctx-menu button {
+  padding-bottom: 1px;
+}
+.controls .tabs button {
+  padding-bottom: 1px;
+}
+.stepper input {
+  padding-bottom: 1px;
+  line-height: 25px;
+}
+.field .text {
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 8px 1px;
+  line-height: 1;
+}
+.stepper input {
+  padding-right: 3px;
+}
+/* The Angle stepper has its label above it, so the row lines up along the bottom. */
+.bg-row {
+  align-items: flex-end;
+}
+.bg-row .swatches,
+.bg-row .color-swatch {
+  margin-bottom: 1px;
+}
+
+/* ======================= Vlog tools ======================= */
+
+/* The picture side of a dissolve, the black of a dip or fade, and the warmth filters. */
+.zoom.ghost {
+  pointer-events: none;
+}
+.fade-black {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+.color-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Sound drawn along the bottom of a clip on the timeline. */
+.ptl-wave {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 18px;
+  border-radius: 0 0 8px 8px;
+  background: linear-gradient(to top, rgba(20, 20, 30, 0.42), rgba(20, 20, 30, 0.12));
+  pointer-events: none;
+}
+.ptl-clip .ptl-wave ~ .ptl-name,
+.ptl-clip:has(.ptl-wave) .ptl-name {
+  bottom: auto;
+  top: 4px;
+}
+.tl-block .ptl-wave {
+  height: 12px;
+  border-radius: 0 0 6px 6px;
+}
+
+/* A join between two clips (a transition) or a cut inside one. */
+.ptl-joint {
+  position: absolute;
+  top: 50%;
+  z-index: 5;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: #fff;
+  color: #55555f;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.ptl-joint svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ptl-joint.dissolve,
+.ptl-joint.dip {
+  color: #5b5bf0;
+}
+.ptl-joint:hover {
+  background: #f0f0f2;
+}
+.ptl-joint.on {
+  background: #5b5bf0;
+  color: #fff;
+}
+.ptl-joint:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 1px;
+}
+
+/* Room after the last clip, which says files can be dropped there. */
+.ptl-drop-slot {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  box-sizing: border-box;
+  display: block;
+  padding: 0 8px;
+  line-height: 35px;
+  text-align: center;
+  text-overflow: ellipsis;
+  border: 1.5px dashed #c6c6ce;
+  border-radius: 8px;
+  color: #8a8a94;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ptl-drop-slot.on {
+  border-color: #5b5bf0;
+  color: #5b5bf0;
+  background: rgba(91, 91, 240, 0.06);
+}
+.ov-drop {
+  position: absolute;
+  z-index: 6;
+  padding: 2px 8px;
+  margin-left: 4px;
+  border-radius: 6px;
+  background: #5b5bf0;
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ov-drop::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: -3px;
+  width: 2px;
+  height: 22px;
+  border-radius: 1px;
+  background: #5b5bf0;
+}
+
+/* A short message after an action, e.g. Remove pauses. */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  z-index: 200;
+  transform: translateX(-50%);
+  padding: 9px 16px 10px;
+  border-radius: 10px;
+  background: #fff;
+  color: #1a1a1f;
+  font-size: 13px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
+  animation: toast-in 0.18s ease-out;
+  pointer-events: none;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}
+
+/* The Text button's menu of ready-made titles. */
+.tl-toolbar .text-btn.on {
+  background: #dcdce0;
+}
+.text-menu {
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
+}
+.text-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: #1a1a1f;
+  text-align: left;
+  cursor: pointer;
+}
+.text-menu button:hover,
+.text-menu button:focus-visible {
+  outline: none;
+  background: #f0f0f2;
+}
+.text-menu kbd {
+  margin-left: auto;
+}
+.tpl-text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.tpl-text .small {
+  margin: 0;
+}
+.tpl-text strong {
+  font-weight: 550;
+}
+/* A tiny frame showing where each title sits. */
+.tpl-icon {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 24px;
+  border-radius: 4px;
+  background: #e8e8ea;
+}
+.tpl-icon span {
+  position: absolute;
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: #55555f;
+}
+.tpl-plain span {
+  left: 13px;
+  top: 10px;
+  width: 14px;
+}
+.tpl-title span {
+  left: 7px;
+  top: 9px;
+  width: 26px;
+  height: 5px;
+}
+.tpl-lower-third span:first-child {
+  left: 4px;
+  bottom: 7px;
+  width: 16px;
+}
+.tpl-lower-third span:nth-child(2) {
+  left: 4px;
+  bottom: 3px;
+  width: 11px;
+  height: 2px;
+  opacity: 0.6;
+}
+.tpl-note span {
+  right: 4px;
+  top: 4px;
+  width: 10px;
+  height: 2px;
+}
+/* The smaller second line of a name and place label. */
+.ov .ov-sub {
+  display: block;
+  font-size: 0.68em;
+  font-weight: 450;
+  opacity: 0.82;
+}
+
+/* The quiet save label in place of a Save button. */
+.controls .save-label,
+.save-label {
+  display: inline-flex;
+  width: auto;
+  align-items: center;
+  height: var(--ctl-h);
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: #8a8a94;
+  white-space: nowrap;
+}
+.save-label.dirty,
+.save-label.saving {
+  color: #6a6a74;
+}
+.save-label.bad {
+  color: #c0292d;
+  cursor: pointer;
+}
+.save-label.bad:hover {
+  text-decoration: underline;
+}
+
+
+/* The review status: a quiet label, with a small menu to mark Approved. */
+.status-quiet {
+  position: relative;
+  display: inline-flex;
+}
+.versions .status-btn {
+  display: inline-flex;
+  width: auto;
+  align-items: center;
+  gap: 6px;
+  height: var(--ctl-h);
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--ctl-r);
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: #6a6a74;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.versions .status-btn:hover,
+.versions .status-btn[aria-expanded='true'] {
+  background: #f0f0f2;
+}
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #b4b4bc;
+}
+.status-btn.in_review .status-dot {
+  background: #e0a100;
+}
+.status-btn.changes_requested .status-dot {
+  background: #d92d3a;
+}
+.status-btn.approved {
+  color: #17703a;
+}
+.status-btn.approved .status-dot {
+  background: #22a052;
+}
+.status-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 120;
+  display: grid;
+  gap: 8px;
+  width: 220px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
+}
+.status-pop .btn {
+  width: 100%;
+}
+.status-pop p {
+  margin: 0;
+}
+.status-pop .link-btn {
+  justify-self: start;
+  width: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: #6a6a74;
+  cursor: pointer;
+}
+.status-pop .link-btn:hover {
+  color: #1a1a1f;
+  text-decoration: underline;
+}
+
+/* Style tab: looks and fades. */
+.look-chips {
+  flex-wrap: wrap;
+}
+.look-chips button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.look-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #f0b27a, #6f9fd8);
+}
+.look-warm {
+  background: linear-gradient(135deg, #f7b267, #c9774a);
+}
+.look-film {
+  background: linear-gradient(135deg, #d9c7a7, #8f9a8c);
+}
+.look-clean {
+  background: linear-gradient(135deg, #ffd166, #3a86ff);
+}
+.look-cool {
+  background: linear-gradient(135deg, #a7c7e7, #4a6fa5);
+}
+.look-bw {
+  background: linear-gradient(135deg, #e4e4e4, #3a3a3a);
+}
+.fade-row {
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 10px 0 6px;
+}
+
+/* Clip pop-up: sound and colour. */
+.pop-sound {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 10px 0 0;
+}
+.pop-sound .check {
+  font-size: 12px;
+}
+[data-disabled='true'] {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.pop-sound-none {
+  margin: 10px 0 0;
+}
+.pop-color {
+  margin: 8px 0 0;
+}
+.color-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: #1a1a1f;
+  cursor: pointer;
+}
+.color-toggle .caret {
+  width: 12px;
+  height: 12px;
+  transition: transform 0.15s ease;
+}
+.color-toggle.open .caret {
+  transform: rotate(90deg);
+}
+.pop-quad {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 10px;
+  margin: 8px 0 6px;
+}
+.join-pop .pop-fields {
+  margin-top: 10px;
+}
+
+/* Send to agent: comments wait until you hand them over in one go. */
+.comments .agent-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #5b5bf0;
+}
+.comments .agent-busy .status-dot {
+  background: #5b5bf0;
+  animation: agent-pulse 1.2s ease-in-out infinite;
+}
+@keyframes agent-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .comments .agent-busy .status-dot {
+    animation: none;
+  }
+}
+
+/* ---- The timeline: a dark track area so the clips stand out, with room to breathe ---- */
+/* Row heights come from ProjectTimeline (inline), so drags and pop-ups always line up. Lane
+   names sit in a gutter on the left, so they never sit on top of a block. */
+.timeline.ptl {
+  --gutter: 72px;
+  margin-top: 4px;
+  padding: 12px 18px 18px calc(var(--gutter) + 18px);
+  border-radius: 14px;
+  background: #2c2c31;
+  color: #ececf0;
+}
+/* Zoomed in, a row cuts off what runs past its ends instead of spilling into the gutter.
+   (overflow-x: clip, not hidden or clip-path: those would trap the pop-ups' stacking.) */
+.ptl .tl-ruler,
+.ptl .ov-tracks,
+.ptl .ptl-clips,
+.ptl .tl-lane {
+  overflow-x: clip;
+  overflow-clip-margin: 3px;
+}
+.ptl .tl-gutter {
+  position: absolute;
+  top: 0;
+  left: calc(-1 * var(--gutter) - 6px);
+  width: var(--gutter);
+  pointer-events: none;
+}
+.ptl .tl-lanename {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #b7b7c1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ptl .tl-label {
+  top: 6px;
+  height: 16px;
+  padding-left: 5px;
+  border-left-color: #55555d;
+  font-size: 12px;
+  line-height: 16px;
+  color: #a9a9b3;
+  font-variant-numeric: tabular-nums;
+}
+.ptl .tl-comment {
+  background: #9a9aff;
+}
+.ptl .tl-playhead,
+.ptl .tl-playhead::before {
+  background: #8a8aff;
+}
+.ptl .tl-hover {
+  background: rgba(255, 255, 255, 0.4);
+}
+
+/* Lanes: a faint track each, the blocks inset inside it. */
+.ptl .tl-lane {
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.045);
+}
+.ptl .tl-lane .tl-block {
+  top: 4px;
+  bottom: 4px;
+  font-size: 12.5px;
+}
+.ptl .ptl-join {
+  top: 0;
+  border-left-color: #4a4a52;
+}
+/* Solid, so a dotted zoom-back underneath doesn't show through it. */
+.ptl .tl-block.zoom {
+  background: #50507e;
+  color: #e6e6ff;
+}
+.ptl .tl-block.speed {
+  background: rgba(240, 160, 40, 0.34);
+  color: #ffdca6;
+}
+.ptl .tl-block.speed.slow {
+  background: rgba(70, 170, 220, 0.34);
+  color: #c4ecff;
+}
+.ptl .tl-block.speed.on {
+  background: rgba(240, 160, 40, 0.46);
+  color: #fff1dc;
+}
+.ptl .tl-block.speed.slow.on {
+  background: rgba(70, 170, 220, 0.46);
+}
+.ptl .tl-block.text {
+  background: rgba(170, 185, 210, 0.24);
+  color: #e6ecf6;
+}
+.ptl .tl-block.text.on {
+  background: rgba(170, 185, 210, 0.34);
+}
+.ptl .part.in {
+  color: #d6e7ff;
+}
+.ptl .part.hold {
+  color: #e6e6ff;
+}
+.ptl .part.out {
+  color: #f6dcff;
+}
+.ptl .tl-div::before {
+  background: rgba(255, 255, 255, 0.55);
+}
+.ptl .tl-block.zoom.focused {
+  background: transparent;
+}
+/* Sound: effects as tags along the top, music as a bar under them. */
+.ptl .tl-lane.sound .tl-block.cue {
+  top: 5px;
+  bottom: auto;
+  height: 22px;
+  max-width: 140px;
+  border-left-color: #3cc68e;
+  background: rgba(60, 200, 140, 0.24);
+  color: #c8f3df;
+  font-size: 12px;
+}
+.ptl .tl-lane.sound .tl-block.cue.on {
+  background: rgba(60, 200, 140, 0.38);
+}
+.ptl .tl-lane.sound .tl-block.music {
+  top: 31px;
+  bottom: 4px;
+  font-size: 11px;
+  background: rgba(60, 200, 140, 0.22);
+  color: #c8f3df;
+}
+.ptl .tl-lane.sound .tl-block.music.on {
+  background: rgba(60, 200, 140, 0.34);
+}
+.ptl .tl-clicksound {
+  top: 31px;
+  height: 15px;
+  background: rgba(60, 200, 140, 0.6);
+}
+.ptl .tl-lane.sound .tl-block.music ~ .tl-clicksound {
+  background: #3cc68e;
+}
+/* Back out of an opened zoom: in the gutter, where the lane's name was. */
+.ptl .tl-back {
+  left: -4px;
+  height: 26px;
+  margin-top: -13px;
+  pointer-events: auto;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: #3e3e45;
+  color: #ececf0;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.ptl .tl-back:hover {
+  background: #4c4c54;
+}
+
+/* Overlay tracks above the clips row. Empty, it says what it's for, with room to read it. */
+.ptl .ov-tracks.empty {
+  border: 1.5px dashed #4f4f58;
+  border-radius: 10px;
+}
+.ptl .ov-hint {
+  font-size: 13px;
+  color: #b3b3bd;
+}
+.ptl .ov-row {
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.045);
+}
+.ptl .ov-row + .ov-row {
+  box-shadow: none;
+}
+
+/* The clips row. */
+.ptl .ptl-clips {
+  border-radius: 10px;
+  background: transparent;
+}
+.ptl .ptl-clip,
+.ptl .tl-block.layer {
+  border-radius: 8px;
+  background: #4a4a52;
+}
+.ptl .ptl-name {
+  left: 7px;
+  padding: 2px 7px;
+  font-size: 12px;
+  line-height: 15px;
+  border-radius: 6px;
+  color: #1a1a1f;
+}
+.ptl .ptl-clip:has(.ptl-wave) .ptl-name,
+.ptl .tl-block.layer:has(.ptl-wave) .ptl-name {
+  top: 6px;
+}
+.ptl .ptl-wave {
+  height: 22px;
+}
+.ptl .ptl-drop-slot {
+  top: 4px;
+  bottom: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.2;
+  border-color: #4f4f58;
+  border-radius: 10px;
+  color: #a9a9b3;
+  font-size: 12px;
+  white-space: normal;
+  text-align: center;
+}
+.ptl .ptl-drop-slot.on {
+  border-color: #8a8aff;
+  color: #c8c8ff;
+  background: rgba(132, 132, 255, 0.1);
+}
+.ptl .ptl-joint {
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border-radius: 7px;
+}
+.ptl .ptl-joint svg {
+  width: 11px;
+  height: 11px;
+}
+
+/* A cut inside a clip: the wider gap between its pieces. Hovering it opens its card. */
+.ptl-cut {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 5;
+  width: 18px;
+  margin-left: -9px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.ptl-cut::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 3px;
+  height: 22px;
+  margin: -11px 0 0 -1.5px;
+  border-radius: 2px;
+  background: #6c6c76;
+  transition: background 0.15s, height 0.15s, margin 0.15s;
+}
+.ptl-cut:hover::before,
+.ptl-cut.on::before {
+  height: 34px;
+  margin-top: -17px;
+  background: #fff;
+}
+.ptl-cut:focus-visible {
+  outline: 2px solid #8a8aff;
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+/* Its card: white, no border, no pointer. */
+.cut-card {
+  position: absolute;
+  z-index: 30;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 12px;
+  background: #fff;
+  color: #1a1a1f;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.12);
+  font-size: 13px;
+  animation: pop-in 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* A bridge over the gap above it, so the pointer can travel from the cut into the card. */
+.cut-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -12px;
+  height: 12px;
+}
+.cut-card-len {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cut-card button {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: #e8e8ea;
+  color: #1a1a1f;
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cut-card button:hover {
+  background: #dcdce0;
+}
+.cut-card button:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cut-card {
+    animation: none;
+  }
+}
+
+/* An auto zoom you removed: the zoom's own shape, dotted. Click to add it back. */
+.ptl .tl-ghost {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  z-index: 0;
+  box-sizing: border-box;
+  width: auto;
+  height: auto;
+  min-width: 16px;
+  margin: 0;
+  padding: 0;
+  border: 1.5px dashed rgba(160, 160, 255, 0.55);
+  border-radius: 8px;
+  background: transparent;
+  color: #d4d4ff;
+  font: inherit;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.ptl .tl-ghost-label {
+  opacity: 0;
+  white-space: nowrap;
+  font-weight: 600;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+.ptl .tl-ghost:hover,
+.ptl .tl-ghost:focus-visible {
+  border-color: rgba(170, 170, 255, 0.9);
+  background: rgba(132, 132, 255, 0.14);
+  outline: none;
+}
+.ptl .tl-ghost:hover .tl-ghost-label,
+.ptl .tl-ghost:focus-visible .tl-ghost-label {
+  opacity: 1;
+}
+.ptl .tl-lane .tl-block.zoom {
+  z-index: 1;
+}
+
+/* Pop-ups over the dark timeline keep dark text on white. */
+.ptl .tl-pop {
+  color: #1a1a1f;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+
+/* ---- The toolbar under the video: a little taller, with more room between things ---- */
+:root {
+  --ctl-h: 36px;
+}
+.controls {
+  gap: 12px;
+  margin-top: 6px;
+}
+.controls .tabs,
+.controls .tl-toolbar {
+  padding: 3px;
+}
+.controls .tabs button,
+.controls .tl-toolbar button {
+  height: 30px;
+  padding: 0 13px;
+  font-size: 13.5px;
+}
+.controls .tl-toolbar kbd {
+  margin-left: 5px;
+}
+.controls .icon-btn {
+  width: 36px;
+  height: 36px;
+}
+
+/* ---- Comments: quiet numbers, and Send to agent is a normal button ---- */
+.comment-list .comment-n {
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: none;
+  color: #9a9aa3;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: inherit;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.comment-list li.done .comment-n {
+  background: none;
+}
+
+/* ---- Export: Export MP4 opens a small panel with the size, loudness and Export ---- */
+.export-anchor {
+  position: relative;
+  display: inline-flex;
+}
+.export-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  box-sizing: border-box;
+  width: 300px;
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(20, 20, 40, 0.18), 0 2px 6px rgba(20, 20, 40, 0.08);
+  transform-origin: top right;
+  animation: pop-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.export-field {
+  display: grid;
+  gap: 8px;
+}
+.export-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.export-label .muted {
+  font-weight: 400;
+}
+.export-panel .chips {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.export-panel .chips button {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  height: auto;
+  padding: 7px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: #e8e8ea;
+  font-size: 13px;
+  line-height: 1.2;
+}
+.export-panel .chips button:hover {
+  background: #dcdce0;
+}
+.export-panel .chips button.on {
+  background: #dcdcf7;
+  color: #2a2aa8;
+}
+.export-panel .chip-sub {
+  font-size: 11.5px;
+  color: #6a6a74;
+  font-variant-numeric: tabular-nums;
+}
+.export-panel .chips button.on .chip-sub {
+  color: #4a4ac0;
+}
+.export-panel .toggle {
+  justify-self: start;
+  font-size: 13px;
+}
+.export-panel .export-hint {
+  margin: -2px 0 0 38px;
+}
+.export-panel .export-go {
+  width: 100%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .export-panel {
+    animation: none;
+  }
+}
+
+/* ---- The project list folds away to a slim rail ---- */
+.app.side-closed {
+  grid-template-columns: 52px 1fr;
+}
+aside[hidden] {
+  display: none;
+}
+.side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 20px;
+}
+.side-head h1 {
+  margin: 0;
+}
+.side-toggle {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #55555f;
+  cursor: pointer;
+}
+.side-toggle:hover {
+  background: #dcdce0;
+  color: #1a1a1f;
+}
+.side-toggle:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 1px;
+}
+.side-toggle svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.side-rail {
+  display: flex;
+  justify-content: center;
+  padding-top: 16px;
+  border-right: 1px solid #d9d9dd;
+  background: #e8e8ea;
+}
+
+/* ---- Top bar: the project's name, Edit / Style, then review status, Versions, Undo, Saved and
+   Export, so the timeline can sit right under the video ---- */
+.mode-bar {
+  gap: 12px;
+  min-height: 36px;
+}
+.mode-bar .title-btn,
+.mode-bar .title-input {
+  min-width: 0;
+  flex-shrink: 1;
+}
+.mode-bar .mode-tabs {
+  flex-shrink: 0;
+}
+.mode-bar .top-actions {
+  gap: 10px;
+  min-width: 0;
+}
+.mode-bar .controls-right {
+  margin-left: 0;
+  flex-wrap: nowrap;
+}
+/* Up here the version list opens downward. */
+.mode-bar .versions-pop {
+  top: calc(100% + 8px);
+  bottom: auto;
+}
+
+/* ---- The timeline box's own top row: play, the time, and the tools ---- */
+.timeline.ptl {
+  margin-top: 0;
+  padding-top: 10px;
+}
+.ptl-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  min-width: 0;
+  margin: 0 0 10px calc(-1 * var(--gutter));
+}
+.ptl-head .icon-btn {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #ececf0;
+  color: #1a1a1f;
+  cursor: pointer;
+}
+.ptl-head .icon-btn:hover {
+  background: #fff;
+}
+.ptl-head .icon-btn:focus-visible {
+  outline: 2px solid #8a8aff;
+  outline-offset: 2px;
+}
+.ptl-head .icon-btn svg {
+  width: 15px;
+  height: 15px;
+}
+.ptl-clock {
+  flex-shrink: 0;
+  min-width: 92px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: #ececf0;
+  white-space: nowrap;
+}
+.ptl-clock span {
+  color: #8a8a94;
+}
+.ptl-head .tl-toolbar {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 2px;
+  min-width: 0;
+  padding: 3px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.ptl-head .tl-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #ececf0;
+  font: inherit;
+  font-size: 13.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ptl-head .tl-toolbar button:hover:not(:disabled) {
+  background: #4c4c54;
+}
+.ptl-head .tl-toolbar button:disabled {
+  color: #8a8a94;
+  cursor: default;
+}
+/* A tool that's switched on (Comment) or open (Text's menu). */
+.ptl-head .tl-toolbar button.on,
+.ptl-head .tl-toolbar button.on:hover:not(:disabled) {
+  background: rgba(138, 138, 255, 0.24);
+  color: #dcdcff;
+}
+.ptl-head .tl-toolbar button:focus-visible {
+  outline: 2px solid #8a8aff;
+  outline-offset: -2px;
+}
+.ptl-head .tl-toolbar kbd {
+  margin-left: 5px;
+  color: #8a8a94;
+}
+.ptl-busy {
+  font-size: 12px;
+  color: #a9a9b3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Style: play and the scrubber share a row under the video. */
+.controls.style-play {
+  flex-wrap: nowrap;
+  margin-top: 0;
+}
+.controls.style-play .icon-btn {
+  flex-shrink: 0;
+  margin-top: 0;
+}
+
+/* ---- Trimming a clip's edge: the clip holds still, the part that will go is greyed out ---- */
+.ptl-trimmed {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  background: rgba(22, 22, 26, 0.72);
+  pointer-events: none;
+}
+.ptl-trimmed.l {
+  border-radius: 8px 0 0 8px;
+}
+.ptl-trimmed.r {
+  border-radius: 0 8px 8px 0;
+}
+/* Letting go closes the gap with a quick slide rather than a jump. */
+.ptl-clips.settling .ptl-clip {
+  transition: left 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ptl-clips.settling .ptl-clip {
+    transition: none;
+  }
+}
+
+/* ---- The ⋯ on a selected clip or layer: opens its settings (so does a double-click) ---- */
+.ptl-more {
+  position: absolute;
+  top: 5px;
+  right: 19px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(22, 22, 26, 0.72);
+  color: #fff;
+  cursor: pointer;
+}
+.ptl-more:hover {
+  background: rgba(22, 22, 26, 0.9);
+}
+.ptl-more.open {
+  background: #fff;
+  color: #1a1a1f;
+}
+.ptl-more:focus-visible {
+  outline: 2px solid #8a8aff;
+  outline-offset: 1px;
+}
+.ptl-more svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+.ptl-clip.on .ptl-name {
+  max-width: calc(100% - 68px);
+}
+
+/* ---- Add a removed auto zoom back: a small dotted square at its click, "+" on hover ---- */
+.ptl .tl-ghost {
+  top: 50%;
+  bottom: auto;
+  z-index: 2;
+  width: 24px;
+  height: 22px;
+  min-width: 0;
+  margin-top: -11px;
+  border-radius: 7px;
+}
+.ptl .tl-ghost-label {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+/* A selected clip's edge bars sit above the transition and cut marks on its joins, so the whole
+   bar can be grabbed; the other half of each mark stays clickable. */
+.ptl .ptl-clip.on {
+  z-index: 6;
+}
+.ptl .ptl-clip.moving {
+  z-index: 7;
+}
+
+/* ---- The top bar beside the video: when there's room either side of the video, the name and
+   Edit / Style sit in a slim column on its left, and Export, Undo, the review status, Versions and
+   Saved as icon buttons in a slim column on its right, both lined up with its top. The timeline
+   then starts right under the video. Without even that room they stay in the bar above. ---- */
+.preview {
+  max-width: 1440px;
+}
+.stage-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 12px;
+}
+.stage-row > .stage-wrap {
+  flex: none;
+}
+.side-col {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 48px;
+}
+.side-col.left {
+  align-items: flex-start;
+}
+.side-col.right {
+  align-items: flex-end;
+}
+/* The name: small, wrapping on words, up to three lines (the full name is in its tooltip). */
+.side-col .title-btn {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  max-width: calc(100% + 6px);
+  height: auto;
+  margin-left: -6px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.3;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+/* Renaming needs room to type, so the box reaches over the video while it's open. */
+.side-col .title-input {
+  position: relative;
+  z-index: 30;
+  width: 260px;
+  max-width: none;
+  height: 32px;
+  margin-left: -6px;
+  font-size: 15px;
+  font-weight: 600;
+}
+/* Edit / Style stacked, the same width as the icon buttons on the other side. */
+.mode-tabs.vertical {
+  flex-direction: column;
+  align-items: stretch;
+  margin: 0;
+}
+.mode-tabs.vertical button {
+  justify-content: center;
+  height: 26px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+.side-col .top-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  margin: 0;
+}
+.side-col .top-actions .export-bar {
+  order: -1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  margin: 0;
+}
+.side-col .controls-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-wrap: nowrap;
+  margin: 0;
+  gap: 6px;
+}
+.side-col .controls-right .versions {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  gap: 6px;
+}
+.side-col .controls-right .undo-btn {
+  order: -1;
+}
+.side-col .export-bar .progress {
+  width: 32px;
+}
+.side-col .export-bar .small {
+  margin: 0;
+  text-align: right;
+}
+/* Pop-ups from the right column open downward, lined up with its right edge, over the video. */
+.side-col .versions-pop,
+.side-col .status-pop,
+.side-col .export-panel {
+  top: calc(100% + 8px);
+  bottom: auto;
+  right: 0;
+}
+/* Versions sits above the status dot in its group, so its list hangs from the button itself. */
+.side-col .versions-pop {
+  top: 40px;
+}
+
+/* Square icon buttons: flat grey, purple only for Export. Status and Saved are quiet marks. */
+.side-icon,
+.versions .status-btn.side-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: #e8e8ea;
+  color: #3a3a44;
+  font: inherit;
+  cursor: pointer;
+}
+.side-icon:hover:not(:disabled) {
+  background: #dedee2;
+}
+.side-icon:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.side-icon:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 1px;
+}
+.side-icon.primary {
+  background: #5b5bf0;
+  color: #fff;
+}
+.side-icon.primary:hover {
+  background: #4b4be0;
+}
+.side-icon.quiet,
+.versions .status-btn.side-icon {
+  background: transparent;
+  color: #8a8a94;
+}
+span.side-icon.quiet {
+  cursor: default;
+}
+.side-icon.quiet:hover:not(:disabled),
+.versions .status-btn.side-icon:hover,
+.versions .status-btn.side-icon[aria-expanded='true'] {
+  background: #f0f0f2;
+}
+span.side-icon.quiet:hover {
+  background: transparent;
+}
+.side-icon.bad {
+  color: #c0292d;
+}
+.versions .status-btn.side-icon .status-dot {
+  width: 8px;
+  height: 8px;
+}
+.save-mark .save-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #b4b4bc;
+}
+
+/* ---- Light timeline (the sun / moon button in its top row): a light grey panel for footage
+   that's light itself. Text keeps at least 4.5:1 on the panel and its lanes. ---- */
+.timeline.ptl.light {
+  background: #f0f0f3;
+  color: #1a1a1f;
+  box-shadow: inset 0 0 0 1px #e2e2e7;
+}
+.timeline.ptl.light .tl-lanename {
+  color: #50505a;
+}
+.timeline.ptl.light .tl-label {
+  border-left-color: #c4c4cc;
+  color: #5a5a64;
+}
+.timeline.ptl.light .tl-comment {
+  background: #5b5bf0;
+}
+.timeline.ptl.light .tl-playhead,
+.timeline.ptl.light .tl-playhead::before {
+  background: #5b5bf0;
+}
+.timeline.ptl.light .tl-hover {
+  background: rgba(26, 26, 31, 0.3);
+}
+.timeline.ptl.light .tl-lane,
+.timeline.ptl.light .ov-row {
+  background: #e4e4e9;
+}
+.timeline.ptl.light .ptl-join {
+  border-left-color: #cfcfd6;
+}
+.timeline.ptl.light .tl-block.zoom {
+  background: #d9d9fa;
+  color: #2a2a78;
+}
+.timeline.ptl.light .tl-block.zoom.focused {
+  background: transparent;
+}
+.timeline.ptl.light .part.in,
+.timeline.ptl.light .part.hold,
+.timeline.ptl.light .part.out {
+  color: #2a2a78;
+}
+.timeline.ptl.light .tl-div::before {
+  background: rgba(42, 42, 120, 0.45);
+}
+.timeline.ptl.light .tl-block.speed {
+  background: #f8dcae;
+  color: #6b3f00;
+}
+.timeline.ptl.light .tl-block.speed.on {
+  background: #f3c982;
+  color: #5a3500;
+}
+.timeline.ptl.light .tl-block.speed.slow {
+  background: #c6e6f5;
+  color: #0b4560;
+}
+.timeline.ptl.light .tl-block.speed.slow.on {
+  background: #a8d8ef;
+}
+.timeline.ptl.light .tl-block.text {
+  background: #d6dce8;
+  color: #26324a;
+}
+.timeline.ptl.light .tl-block.text.on {
+  background: #c5cee0;
+}
+.timeline.ptl.light .tl-lane.sound .tl-block.cue {
+  border-left-color: #1f9a68;
+  background: #c9eedd;
+  color: #0b4f34;
+}
+.timeline.ptl.light .tl-lane.sound .tl-block.cue.on {
+  background: #ade5cb;
+}
+.timeline.ptl.light .tl-lane.sound .tl-block.music {
+  background: #cdeee0;
+  color: #0b4f34;
+}
+.timeline.ptl.light .tl-lane.sound .tl-block.music.on {
+  background: #b1e4cd;
+}
+.timeline.ptl.light .tl-clicksound,
+.timeline.ptl.light .tl-lane.sound .tl-block.music ~ .tl-clicksound {
+  background: #1f9a68;
+}
+.timeline.ptl.light .tl-back {
+  background: #e2e2e7;
+  color: #1a1a1f;
+}
+.timeline.ptl.light .tl-back:hover {
+  background: #d6d6dc;
+}
+.timeline.ptl.light .ov-tracks.empty,
+.timeline.ptl.light .ptl-drop-slot {
+  border-color: #c4c4cc;
+}
+.timeline.ptl.light .ov-hint,
+.timeline.ptl.light .ptl-drop-slot {
+  color: #7a7a84;
+}
+.timeline.ptl.light .ptl-drop-slot.on,
+.timeline.ptl.light .ov-hint.on {
+  border-color: #5b5bf0;
+  color: #5b5bf0;
+}
+.timeline.ptl.light .ptl-clip,
+.timeline.ptl.light .tl-block.layer {
+  background: #d4d4da;
+}
+.timeline.ptl.light .ptl-joint {
+  box-shadow: 0 0 0 1px #d4d4da, 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.timeline.ptl.light .ptl-cut::before {
+  background: #a4a4ae;
+}
+.timeline.ptl.light .ptl-cut.on::before {
+  background: #5b5bf0;
+}
+.timeline.ptl.light .tl-ghost {
+  border-color: rgba(91, 91, 240, 0.5);
+  color: #3a3aa8;
+}
+.timeline.ptl.light .tl-ghost:hover,
+.timeline.ptl.light .tl-ghost:focus-visible {
+  border-color: #5b5bf0;
+  background: rgba(91, 91, 240, 0.08);
+}
+.timeline.ptl.light .tl-pop {
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+.timeline.ptl.light .ptl-head .icon-btn {
+  background: #1a1a1f;
+  color: #fff;
+}
+.timeline.ptl.light .ptl-head .icon-btn:hover {
+  background: #3a3a42;
+}
+.timeline.ptl.light .ptl-clock {
+  color: #1a1a1f;
+}
+.timeline.ptl.light .ptl-clock span {
+  color: #5f5f69;
+}
+.timeline.ptl.light .ptl-head .tl-toolbar {
+  background: #e4e4e9;
+}
+.timeline.ptl.light .ptl-head .tl-toolbar button {
+  color: #1a1a1f;
+}
+.timeline.ptl.light .ptl-head .tl-toolbar button:hover:not(:disabled) {
+  background: #d6d6dc;
+}
+.timeline.ptl.light .ptl-head .tl-toolbar button:disabled {
+  color: #85858f;
+}
+.timeline.ptl.light .ptl-head .tl-toolbar button.on,
+.timeline.ptl.light .ptl-head .tl-toolbar button.on:hover:not(:disabled) {
+  background: #dcdcfb;
+  color: #3434b8;
+}
+.timeline.ptl.light .ptl-head .tl-toolbar kbd,
+.timeline.ptl.light .ptl-busy {
+  color: #5f5f69;
+}
+.timeline.ptl.light .ptl-head .tl-toolbar button:focus-visible,
+.timeline.ptl.light .ptl-head .icon-btn:focus-visible,
+.timeline.ptl.light .ptl-cut:focus-visible {
+  outline-color: #5b5bf0;
+}
+
+/* The sun / moon switch at the right end of the timeline's top row. */
+.ptl-theme {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #b7b7c1;
+  cursor: pointer;
+}
+.ptl-theme:hover {
+  background: #4c4c54;
+  color: #fff;
+}
+.ptl-theme:focus-visible {
+  outline: 2px solid #8a8aff;
+  outline-offset: -2px;
+}
+.timeline.ptl.light .ptl-theme {
+  color: #50505a;
+}
+.timeline.ptl.light .ptl-theme:hover {
+  background: #e2e2e7;
+  color: #1a1a1f;
+}
+
+/* Hints that were words are now a picture (with the words as its tooltip). */
+.ptl .ov-hint {
+  pointer-events: auto;
+}
+.ptl .ov-hint.on,
+.ptl .ptl-drop-slot.on {
+  color: #c8c8ff;
+}
+.ptl .ov-hint svg,
+.ptl .ptl-drop-slot svg {
+  flex: none;
+}
+
+/* The transition card opens on hover: a strip above it bridges the gap from the join, so the
+   pointer can travel into it without it closing. */
+.join-pop::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 14px;
+}
+
+/* ---- Right-click menu: a white card at the pointer ---- */
+.ctx-menu {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  min-width: 176px;
+  padding: 5px;
+  border-radius: 11px;
+  background: #fff;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18), 0 1px 4px rgba(0, 0, 0, 0.08);
+  font-size: 13px;
+}
+.ctx-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #1a1a1f;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ctx-menu button:hover:not(:disabled),
+.ctx-menu button:focus-visible {
+  background: #eeeef1;
+  outline: none;
+}
+.ctx-menu button:disabled {
+  color: #9a9aa2;
+  cursor: default;
+}
+.ctx-menu kbd {
+  font: inherit;
+  font-size: 12px;
+  color: #6a6a74;
+}
+
+/* ---- Dragging a clip or layer: a lifted copy follows the pointer anywhere (fixed to the
+   window), and the timeline keeps an empty slot where it will land. ---- */
+.drag-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 400;
+  box-sizing: border-box;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #d4d4da;
+  opacity: 0.9;
+  box-shadow: 0 0 0 2px #5b5bf0, 0 14px 32px rgba(0, 0, 0, 0.32), 0 3px 8px rgba(0, 0, 0, 0.2);
+  pointer-events: none;
+  cursor: grabbing;
+  will-change: transform;
+}
+.drag-ghost .ptl-thumb {
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+.drag-ghost .ptl-name {
+  top: 6px;
+  bottom: auto;
+  left: 7px;
+  padding: 2px 7px;
+  font-size: 12px;
+  line-height: 15px;
+  border-radius: 6px;
+  color: #1a1a1f;
+}
+/* Several at once: two edges peek out behind it, and a count. */
+.drag-ghost.stack {
+  overflow: visible;
+  box-shadow: 0 0 0 2px #5b5bf0, 5px 5px 0 0 #b9b9f6, 10px 10px 0 0 #8e8ef2, 0 18px 36px rgba(0, 0, 0, 0.32);
+}
+.drag-ghost.stack .ptl-thumb {
+  border-radius: 8px;
+}
+.drag-count {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  background: #5b5bf0;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+}
+/* Let go off the timeline, or Esc: it slides back home before it disappears. */
+.drag-ghost.back {
+  transition: transform 0.18s cubic-bezier(0.2, 0, 0, 1), opacity 0.18s ease;
+  opacity: 0.4;
+}
+@media (prefers-reduced-motion: reduce) {
+  .drag-ghost.back {
+    transition: none;
+  }
+}
+/* The empty slot a dragged clip leaves (and moves to where it will land), and the same for a
+   layer moving along its track. */
+.ptl .ptl-clip.placeholder,
+.ptl .tl-block.layer.moving {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.5);
+  outline: none;
+}
+.ptl .ptl-clip.placeholder > *,
+.ptl .tl-block.layer.moving > * {
+  visibility: hidden;
+}
+.timeline.ptl.light .ptl-clip.placeholder,
+.timeline.ptl.light .tl-block.layer.moving {
+  background: rgba(91, 91, 240, 0.08);
+  box-shadow: inset 0 0 0 1.5px rgba(91, 91, 240, 0.55);
+}
+.ptl .ptl-clip.placeholder.lifting {
+  opacity: 0;
+}
+.ptl .tl-block.layer.moving.leaving {
+  opacity: 0.5;
+}
+
+/* ---- "How it works": a quiet link at the foot of the sidebar (a ? on the folded rail) opens
+   a side sheet from the right with the commands, the steps and the shortcuts. ---- */
+aside {
+  display: flex;
+  flex-direction: column;
+}
+aside > * {
+  flex-shrink: 0;
+}
+.side-foot {
+  margin-top: auto;
+  padding-top: 16px;
+}
+.help-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  margin-left: -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: #55555f;
+  cursor: pointer;
+}
+.help-link:hover {
+  background: #dcdce0;
+  color: #1a1a1f;
+}
+.help-link:focus-visible,
+.help-close:focus-visible,
+.help-cmd button:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 1px;
+}
+.side-rail {
+  flex-direction: column;
+  align-items: center;
+  padding-bottom: 16px;
+}
+.side-rail .help-btn {
+  margin-top: auto;
+}
+.help-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+}
+.help-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(20, 20, 30, 0.12);
+  animation: help-fade 0.2s ease both;
+}
+.help-sheet {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  width: min(380px, 100vw);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 22px 28px;
+  background: #fff;
+  box-shadow: -12px 0 40px rgba(20, 20, 40, 0.16), -2px 0 8px rgba(20, 20, 40, 0.06);
+  color: #1a1a1f;
+  font-size: 13px;
+  line-height: 1.45;
+  animation: help-in 0.22s cubic-bezier(0.2, 0, 0, 1) both;
+}
+.help-layer.leaving .help-sheet {
+  animation: help-out 0.16s ease-in both;
+}
+.help-layer.leaving .help-scrim {
+  animation: help-fade 0.16s ease-in reverse both;
+}
+@keyframes help-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes help-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes help-fade {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .help-sheet,
+  .help-scrim,
+  .help-layer.leaving .help-sheet,
+  .help-layer.leaving .help-scrim {
+    animation: none;
+  }
+}
+.help-sheet header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 -22px;
+  padding: 16px 14px 10px 22px;
+  background: #fff;
+}
+.help-sheet h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+.help-close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #55555f;
+  cursor: pointer;
+}
+.help-close:hover {
+  background: #f0f0f2;
+  color: #1a1a1f;
+}
+.help-sheet h3 {
+  margin: 22px 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #6a6a74;
+}
+.help-sheet p {
+  margin: 0;
+}
+.help-note {
+  margin-bottom: 8px !important;
+  color: #6a6a74;
+}
+.help-step + .help-step {
+  margin-top: 12px;
+}
+.help-step p {
+  margin-bottom: 5px;
+}
+.help-cmd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 10px;
+  border-radius: 8px;
+  background: #f2f2f4;
+}
+.help-cmd code,
+.help-keys code {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 12px;
+}
+.help-cmd code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.help-cmd button {
+  flex: none;
+  min-width: 64px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: #e2e2e6;
+  font: inherit;
+  font-size: 12px;
+  color: #3a3a44;
+  cursor: pointer;
+}
+.help-cmd button:hover {
+  background: #d8d8dd;
+}
+.help-cmd button.done {
+  background: #e4e4fd;
+  color: #3d3dc4;
+}
+.help-list {
+  margin: 0;
+  padding-left: 20px;
+}
+.help-list.plain {
+  padding-left: 16px;
+  margin-bottom: 8px;
+}
+.help-list li + li {
+  margin-top: 4px;
+}
+.help-keys {
+  margin: 0;
+}
+.help-keys > div {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 10px;
+  align-items: baseline;
+  padding: 4px 0;
+}
+.help-keys.files > div {
+  grid-template-columns: 96px 1fr;
+}
+.help-keys dt,
+.help-keys dd {
+  margin: 0;
+}
+.help-keys dd {
+  color: #3a3a44;
+}
+.help-keys kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #f0f0f2;
+  box-shadow: inset 0 -1px 0 #dcdce0;
+  font: inherit;
+  font-size: 12px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* ---- Comments: plain actions (Mark done / Reopen, Delete) always showing, in the list and in
+   a pin's note on the video. A done comment is muted, with a tick in place of its number. ---- */
+.comment-list .comment-actions,
+.pin-note .comment-actions {
+  opacity: 1;
+}
+.comment-list li.done .comment-n {
+  display: inline-flex;
+  color: #2f9e6a;
+}
+.comment-list li.done .comment-body,
+.comment-list li.done .comment-time {
+  color: #8a8a94;
+}
+.pin-note p {
+  margin: 0;
+}
+.pin-note.done p {
+  color: #8a8a94;
+  text-decoration: line-through;
+}
+.pin-note .comment-actions {
+  margin-top: 10px;
+}
+.pin-note .comment-actions .reset-btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.pin svg {
+  display: block;
+  margin: 6px auto 0;
+}
+/* Comment pins and their notes sit above everything on the video: layers, text and boxes. */
+.pins-box {
+  z-index: 40;
+}
+
+/* Several layers picked: each one outlined on the video, like the selected box. */
+.layer-card.picked {
+  outline: 2px solid #5b5bf0;
+  outline-offset: -1px;
 }

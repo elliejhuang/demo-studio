@@ -1,6 +1,9 @@
-import { DEFAULT_CLICK_SOUND, type ClickSound, type MusicTrack, type SoundCue } from './audio'
-import type { TextOverlay } from './overlay'
+import type { ClickSound } from './audio'
+import { keptRuns } from './sequence.js'
 import { newId, type Zoom } from './zoom'
+
+export { inSection, keptRuns, outputTime, rateAt, recordingTimeAt } from './sequence.js'
+export type { ClickSound }
 
 export interface Section {
   id: string
@@ -12,23 +15,23 @@ export interface SpeedSection extends Section {
   rate: number
 }
 
-// Everything is in recording time (seconds into the source video).
+// One clip's own edit. Everything is in that clip's recording time (seconds into its
+// recording.mp4).
 //   splits: where the filmstrip has been cut (⌘B). They divide it into pieces.
 //   cuts:   pieces that have been deleted; playback jumps over them.
+// Text, sound effects and music belong to the whole project (ProjectEdit in types.ts).
 export interface EditState {
   trim: { start: number; end: number }
   splits: number[]
   cuts: Section[]
   speeds: SpeedSection[]
   zooms: Zoom[]
-  // Audio. Sound effects sit at moments of the recording; music runs under the whole video.
-  sounds: SoundCue[]
-  music: MusicTrack | null
+  // A sound on every click of this clip.
   clickSound: ClickSound
-  // Text on the video, shown between two moments of the recording.
-  overlays: TextOverlay[]
-  // The recording's own sound (imported videos can have one). Follows trims, cuts and speed.
+  // The clip's own sound (imported videos can have one). Follows trims, cuts and speed.
   videoSound: VideoSound
+  // Clicks taken out (recording times): no ripple, click sound or auto zoom for them.
+  hiddenClicks?: number[]
 }
 
 export interface VideoSound {
@@ -36,17 +39,9 @@ export interface VideoSound {
   volume: number // 0 to 1
 }
 
-export const DEFAULT_VIDEO_SOUND: VideoSound = { on: true, volume: 1 }
+export { DEFAULT_VIDEO_SOUND } from './sequence.js'
 
-export function emptyEdit(duration: number, zooms: Zoom[]): EditState {
-  return { trim: { start: 0, end: duration }, splits: [], cuts: [], speeds: [], zooms, sounds: [], music: null, clickSound: { ...DEFAULT_CLICK_SOUND }, overlays: [], videoSound: { ...DEFAULT_VIDEO_SOUND } }
-}
-
-export const inSection = (list: Section[], t: number) => list.find((s) => t >= s.start && t < s.end)
-
-export function rateAt(edit: EditState, t: number): number {
-  return edit.speeds.find((s) => t >= s.start && t < s.end)?.rate ?? 1
-}
+const inCut = (list: Section[], t: number) => list.find((s) => t >= s.start && t < s.end)
 
 export interface Piece {
   id: string
@@ -64,7 +59,7 @@ export function piecesOf(edit: EditState, duration: number): Piece[] {
       id: `piece-${Math.round(start * 1000)}`,
       start,
       end,
-      deleted: !!inSection(edit.cuts, (start + end) / 2),
+      deleted: !!inCut(edit.cuts, (start + end) / 2),
     }
   })
 }
@@ -111,49 +106,21 @@ export function normalizeTrim(e: EditState): EditState {
   return { ...e, trim: { start, end: Math.max(end, start + 0.1) } }
 }
 
-// The kept part of the recording as stretches that each play at one speed, in order.
-export function keptRuns(edit: EditState): { a: number; b: number; rate: number }[] {
-  const stops = new Set<number>([edit.trim.start, edit.trim.end])
-  for (const s of [...edit.cuts, ...edit.speeds]) {
-    stops.add(s.start)
-    stops.add(s.end)
-  }
-  const points = [...stops].filter((p) => p >= edit.trim.start && p <= edit.trim.end).sort((a, b) => a - b)
-  const runs: { a: number; b: number; rate: number }[] = []
-  for (let i = 0; i < points.length - 1; i++) {
-    const a = points[i]
-    const b = points[i + 1]
-    const mid = (a + b) / 2
-    if (b <= a || inSection(edit.cuts, mid)) continue
-    runs.push({ a, b, rate: rateAt(edit, mid) })
-  }
-  return runs
-}
-
-// Walks the kept part of the recording and returns how long it plays for once
-// cuts are removed and speed-ups are applied. `upTo` stops the walk early.
-export function outputTime(edit: EditState, upTo = Infinity): number {
-  let total = 0
-  for (const r of keptRuns(edit)) {
-    const b = Math.min(r.b, upTo)
-    if (b <= r.a) break
-    total += (b - r.a) / r.rate
-  }
-  return total
-}
-
-// The recording time shown in each frame of the exported video: frame i shows the moment
-// that plays i/fps seconds into the finished video, jumping over cuts and stepping faster
-// or slower in speed sections. It uses the same clock as outputTime, so the video is as
-// long as the audio plan says and sounds land on their frames.
-export function frameTimes(edit: EditState, fps: number): number[] {
-  const out: number[] = []
+// What each frame of the exported video shows: frame i is the moment that plays i/fps
+// seconds into the finished video, as a clip and a recording time in it. It walks the clips
+// in order, jumping over cuts and stepping faster or slower in speed sections, on the same
+// clock as outputTime, so the video is as long as the audio plan says and sounds land on
+// their frames.
+export function frameTimes(edits: Pick<EditState, 'trim' | 'cuts' | 'speeds'>[], fps: number): { c: number; t: number }[] {
+  const out: { c: number; t: number }[] = []
   let start = 0 // output time where the current run begins
-  for (const r of keptRuns(edit)) {
-    const len = (r.b - r.a) / r.rate
-    for (let i = Math.ceil(start * fps - 1e-6); i / fps < start + len - 1e-9; i++) out.push(r.a + (i / fps - start) * r.rate)
-    start += len
-  }
+  edits.forEach((edit, c) => {
+    for (const r of keptRuns(edit)) {
+      const len = (r.b - r.a) / r.rate
+      for (let i = Math.ceil(start * fps - 1e-6); i / fps < start + len - 1e-9; i++) out.push({ c, t: r.a + (i / fps - start) * r.rate })
+      start += len
+    }
+  })
   return out
 }
 
@@ -161,4 +128,29 @@ export function fmt(t: number): string {
   const m = Math.floor(t / 60)
   const s = t - m * 60
   return `${m}:${s.toFixed(1).padStart(4, '0')}`
+}
+
+// Cuts with the footage from s to e given back.
+export function subtractRange(cuts: Section[], s: number, e: number): Section[] {
+  const out: Section[] = []
+  for (const c of cuts) {
+    if (c.end <= s + 1e-3 || c.start >= e - 1e-3) {
+      out.push(c)
+      continue
+    }
+    if (s - c.start > 1e-3) out.push({ id: newId(), start: c.start, end: s })
+    if (c.end - e > 1e-3) out.push({ id: newId(), start: e, end: c.end })
+  }
+  return out
+}
+
+
+// Moves the start or end of the trim to recording time `next`. Pulling it back out brings
+// back everything on the way, including pieces that were deleted.
+export function trimEdge(base: EditState, which: 'start' | 'end', next: number): EditState {
+  const t0 = base.trim[which]
+  let cuts = base.cuts
+  if (which === 'start' && next < t0) cuts = subtractRange(cuts, next, t0)
+  if (which === 'end' && next > t0) cuts = subtractRange(cuts, t0, next)
+  return normalizeTrim({ ...base, cuts, trim: { ...base.trim, [which]: next } })
 }
