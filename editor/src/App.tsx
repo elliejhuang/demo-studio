@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { importFile, MEDIA_ACCEPT, MEDIA_HINT, pickMedia } from './importing'
 import { HelpGlyph, HelpPopover } from './HelpPopover'
 import { Preview } from './Preview'
+import { fetchDefaultLook } from './defaultLook'
 import { migrateProject, type EventsFile, type ProjectFile } from './types'
 import './App.css'
 
@@ -13,7 +14,8 @@ interface Loaded {
 // A project and every recording its clips use. A project with no saved file yet (a fresh
 // recording) and a version 1 or 2 file both edit the one recording with the project's name.
 async function loadProject(name: string): Promise<Loaded> {
-  const raw = await fetch(`/api/projects/${encodeURIComponent(name)}`).then((r) => (r.ok ? r.json() : null))
+  // The default look a new project starts with (read once).
+  const [raw] = await Promise.all([fetch(`/api/projects/${encodeURIComponent(name)}`).then((r) => (r.ok ? r.json() : null)), fetchDefaultLook()])
   const v3 = raw && raw.version === 3 && Array.isArray(raw.clips)
   const names: string[] = v3 ? [...new Set<string>(raw.clips.map((c: { media: string }) => c.media))] : [name]
   if (!names.length) throw new Error('it has no clips')

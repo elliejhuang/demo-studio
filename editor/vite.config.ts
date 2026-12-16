@@ -6,6 +6,8 @@ import path from 'node:path'
 import react from '@vitejs/plugin-react'
 import { chromium } from 'playwright-core'
 import { defineConfig, type Plugin } from 'vite'
+import { extrasPlugin, makeGif } from './extras.server.ts'
+import { GIF_FPS, gifWidth } from './src/gif.ts'
 
 const HERE = import.meta.dirname
 const RECORDINGS = path.resolve(HERE, '../recordings')
@@ -1168,16 +1170,16 @@ interface ExportJob {
   file?: string
   error?: string
   cancelled: boolean
-  phase?: 'audio'
+  phase?: 'audio' | 'gif'
   credits?: string[]
   blurred?: number // frames rendered with motion blur
 }
 let job: ExportJob | null = null
 
-function uniqueOutput(name: string) {
+function uniqueOutput(name: string, ext = 'mp4') {
   fs.mkdirSync(OUTPUTS, { recursive: true })
-  let file = path.join(OUTPUTS, `${name}.mp4`)
-  for (let i = 2; fs.existsSync(file); i++) file = path.join(OUTPUTS, `${name}-${i}.mp4`)
+  let file = path.join(OUTPUTS, `${name}.${ext}`)
+  for (let i = 2; fs.existsSync(file); i++) file = path.join(OUTPUTS, `${name}-${i}.${ext}`)
   return file
 }
 
@@ -1340,10 +1342,10 @@ const BLUR_SUBS = 8
 const SHUTTER = 0.5
 const blurSamples = (px: number) => (px < 2 ? 1 : px < 4 ? 2 : px < 8 ? 4 : 8)
 
-async function runExport(j: ExportJob, origin: string, width: number, fps: number, blur = false) {
+async function runExport(j: ExportJob, origin: string, width: number, fps: number, blur = false, gif = false) {
   let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null
   let ffmpeg: ReturnType<typeof spawn> | null = null
-  const out = uniqueOutput(j.name)
+  const out = uniqueOutput(j.name, gif ? 'gif' : 'mp4')
   const tmp = `${out}.part.mp4`
   try {
     if (!fs.existsSync(CHROME)) throw new Error('Google Chrome was not found in /Applications.')
@@ -1395,6 +1397,15 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     ffmpeg.stdin!.end()
     const code = await closed
     if (code !== 0) throw new Error(`ffmpeg failed: ${ffErr.trim().split('\n').pop()}`)
+    // A GIF: the rendered frames, without sound, in two palette passes (see src/gif.ts).
+    if (gif) {
+      j.phase = 'gif'
+      await makeGif(tmp, out, width)
+      fs.rmSync(tmp, { force: true })
+      j.file = path.basename(out)
+      j.state = 'done'
+      return
+    }
     // Each clip's own sound comes from its recording's video file.
     const sources: Parameters<typeof mixAudio>[4] = []
     for (const s of info.audio.sources ?? []) {
@@ -1477,14 +1488,16 @@ function exportPlugin(): Plugin {
           if (req.method === 'POST') {
             if (job?.state === 'running') return json(409, { error: 'An export is already running.' })
             const name = url.searchParams.get('name') ?? ''
-            const width = Math.min(3840, Math.max(640, Math.round(Number(url.searchParams.get('width')) || 1920)))
-            const fps = [24, 25, 30, 50, 60].includes(Number(url.searchParams.get('fps'))) ? Number(url.searchParams.get('fps')) : 30
-            const blur = url.searchParams.get('blur') === '1'
+            const gif = url.searchParams.get('format') === 'gif'
+            const asked = Math.min(3840, Math.max(gif ? 240 : 360, Math.round(Number(url.searchParams.get('width')) || 1920)))
+            const width = gif ? gifWidth(asked) : asked
+            const fps = gif ? GIF_FPS : [24, 25, 30, 50, 60].includes(Number(url.searchParams.get('fps'))) ? Number(url.searchParams.get('fps')) : 30
+            const blur = !gif && url.searchParams.get('blur') === '1'
             if (!name || badName(name) || (!fs.existsSync(path.join(PROJECTS, `${name}.json`)) && !hasRecording(name))) {
               return json(404, { error: 'Project not found.' })
             }
             job = { name, state: 'running', done: 0, total: 0, cancelled: false }
-            void runExport(job, `http://${req.headers.host}`, width, fps, blur)
+            void runExport(job, `http://${req.headers.host}`, width, fps, blur, gif)
             return json(202, { ok: true })
           }
           if (req.method === 'DELETE') {
@@ -1530,5 +1543,5 @@ function exportPlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), recordingsPlugin(), audioPlugin(), exportPlugin()],
+  plugins: [react(), recordingsPlugin(), audioPlugin(), exportPlugin(), extrasPlugin()],
 })

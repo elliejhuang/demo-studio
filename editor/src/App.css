@@ -5998,3 +5998,56 @@ aside > * {
   border: 0;
   background: #e8e8ea;
 }
+
+/* ==== Demo extras: device frames, blur and spotlight boxes, export format ==== */
+/* A clip in an iPhone or iPad: the device floats on the background, so the recording area is
+   see-through while it plays (the device draws its own body and shadow). */
+.screen.device-on {
+  background: transparent;
+  box-shadow: none !important;
+}
+.device-bezel {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+.device-shadow {
+  position: absolute;
+  pointer-events: none;
+  box-shadow: 0 1.6cqw 4.5cqw rgba(0, 0, 0, 0.32), 0 0.3cqw 0.9cqw rgba(0, 0, 0, 0.18);
+}
+/* Blur and spotlight boxes sit in the clip's picture, so zooms move them with it. */
+.mask {
+  position: absolute;
+  border-radius: 0.5cqw;
+  cursor: move;
+}
+.mask.blur {
+  overflow: hidden;
+  backdrop-filter: blur(1.1cqw);
+  -webkit-backdrop-filter: blur(1.1cqw);
+  background: rgba(150, 150, 160, 0.14);
+}
+.mask.spotlight {
+  border-radius: 0.9cqw;
+  box-shadow: 0 0 0 300cqw rgba(0, 0, 0, 0.55);
+}
+.tl-block.text.mask {
+  background: repeating-linear-gradient(135deg, rgba(91, 91, 240, 0.16) 0 6px, rgba(91, 91, 240, 0.26) 6px 12px);
+  color: #3a3aa8;
+}
+.tl-block.text.mask.spotlight {
+  background: rgba(240, 180, 60, 0.28);
+  color: #7a5200;
+}
+.frame-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.frame-row .tabs {
+  margin-bottom: 12px;
+}
+.default-look {
+  justify-content: flex-end;
+}

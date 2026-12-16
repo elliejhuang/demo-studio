@@ -4,6 +4,7 @@ import { soundTitle, type LibraryItem, type MusicTrack, type SoundCue } from './
 import { tilesOf, type ClipState, type Tile } from './clipOps'
 import { fmt, normalizeTrim, subtractRange, type EditState, type SpeedSection } from './edit'
 import type { TextOverlay } from './overlay'
+import { MASK_TITLES, type MaskBox } from './masks'
 import { LAYER_POP_W, LayerPopover, MusicPopover, SoundPopover, TEXT_POP_W, TextPopover, type LayerInfo } from './Popovers'
 import { freeTrack, inSection, isHiddenClick, layoutBoxes, projectTime, recordingTimeAt, shownClicks, zoomsFromClicks, type Layout } from './sequence.js'
 import { dropEmpty, MIN_TOTAL, round3, selIds, SpeedPopover, toggleSel, useReveal, ZoomPopover, zoomOfSel, type Sel } from './Timeline'
@@ -1244,6 +1245,27 @@ export function ProjectTimeline(p: Props) {
       () => setSnap(null),
     )
   }
+  // Blur and spotlight boxes sit in the Text lane and move like text.
+  const dragMask = (m: MaskBox, mode: 'move' | 'l' | 'r') => (e: React.PointerEvent) => {
+    setSelected({ kind: 'mask', id: m.id })
+    const span = m.end - m.start
+    const snapTo = mode === 'move' ? (t: number) => t : snapper()
+    startDrag(
+      e,
+      (dt) => {
+        let start = m.start
+        let end = m.end
+        if (mode === 'move') {
+          start = clamp(m.start + dt, 0, Math.max(0, len - span))
+          end = start + span
+        } else if (mode === 'l') start = clamp(snapTo(m.start + dt), 0, m.end - MIN_LEN)
+        else end = clamp(snapTo(m.end + dt), m.start + MIN_LEN, Math.max(len, m.end))
+        setProject((x) => ({ ...x, boxes: (x.boxes ?? []).map((b) => (b.id === m.id ? { ...b, start: round(start), end: round(end) } : b)) }))
+        p.onSeek(mode === 'r' ? Math.max(start, end - 0.02) : start)
+      },
+      () => setSnap(null),
+    )
+  }
   const dragSound = (c: SoundCue) => (e: React.PointerEvent) => {
     e.stopPropagation()
     setSelected({ kind: 'sound', id: c.id })
@@ -1528,6 +1550,7 @@ export function ProjectTimeline(p: Props) {
         overlays: sel.kind === 'text' ? x.overlays.filter((o) => o.id !== sel.id) : x.overlays,
         sounds: sel.kind === 'sound' ? x.sounds.filter((s) => s.id !== sel.id) : x.sounds,
         music: sel.kind === 'music' ? null : x.music,
+        ...(sel.kind === 'mask' ? { boxes: (x.boxes ?? []).filter((m) => m.id !== sel.id) } : {}),
       }))
       cur.setSelected(null)
     }
@@ -2185,6 +2208,17 @@ export function ProjectTimeline(p: Props) {
                 <span className={`edge l ${on ? 'bar' : ''}`} title="Drag to change when the text appears" onPointerDown={dragText(o, 'l')} />
                 <span className="tl-text">{o.text}</span>
                 <span className={`edge r ${on ? 'bar' : ''}`} title="Drag to change when the text goes" onPointerDown={dragText(o, 'r')} />
+              </div>
+            )
+          })}
+          {(project.boxes ?? []).map((m) => {
+            const on = selected?.kind === 'mask' && selected.id === m.id
+            if (m.start >= len) return null
+            return (
+              <div key={m.id} className={`tl-block text mask ${m.kind} ${on ? 'on' : ''}`} style={{ left: lp(m.start), width: lw(m.start, m.end) }} onPointerDown={dragMask(m, 'move')} title="Drag to move it. Move and resize the box on the video.">
+                <span className={`edge l ${on ? 'bar' : ''}`} onPointerDown={dragMask(m, 'l')} />
+                <span className="tl-text">{MASK_TITLES[m.kind]}</span>
+                <span className={`edge r ${on ? 'bar' : ''}`} onPointerDown={dragMask(m, 'r')} />
               </div>
             )
           })}

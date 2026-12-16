@@ -10,6 +10,7 @@ import { normalizeTrim, subtractRange, trimEdge, type EditState } from './edit'
 import { keptPieces, keptRuns, type Layout } from './sequence.js'
 import type { Box, ClipFit } from './types'
 import type { ClipColor, Transition } from './vlog'
+import type { DeviceFrame } from './device'
 import { newId, zoomSpan, type ZoomSettings } from './zoom'
 
 // One clip as the editor holds it: every field filled in.
@@ -24,6 +25,7 @@ export interface ClipState {
   cleanVoice?: boolean // noise reduction on its sound in the export
   color?: ClipColor
   transition?: Transition // how it comes in after the clip before it
+  device?: DeviceFrame // drawn inside an iPhone or iPad
 }
 
 export interface Tile {

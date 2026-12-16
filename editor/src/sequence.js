@@ -444,7 +444,7 @@ export function migrateProject(raw, name, duration) {
       ...(markers ? { markers } : {}),
       ...(layers ? { layers } : {}),
       clips,
-      edit: { overlays: Array.isArray(e.overlays) ? e.overlays : [], sounds: Array.isArray(e.sounds) ? e.sounds : [], music: e.music ?? null },
+      edit: { overlays: Array.isArray(e.overlays) ? e.overlays : [], sounds: Array.isArray(e.sounds) ? e.sounds : [], music: e.music ?? null, ...(Array.isArray(e.boxes) ? { boxes: e.boxes } : {}) },
     }
   }
   if (raw.version !== 1 && raw.version !== 2) return null
@@ -521,9 +521,10 @@ export function followFootage(from, to, opts = {}) {
     }
     return out(lb.total)
   }
-  const overlays = to.edit.overlays.map((o) => {
-    if (keep('overlay', o)) return o
-    const was = from.edit.overlays.find((x) => x.id === o.id) ?? o
+  // Text, and blur and spotlight boxes (edit.boxes), follow their footage the same way.
+  const followSpan = (kind, fromList) => (o) => {
+    if (keep(kind, o)) return o
+    const was = (fromList ?? []).find((x) => x.id === o.id) ?? o
     const len = was.end - was.start
     let start = map(was.start)
     let end = map(was.end)
@@ -539,7 +540,8 @@ export function followFootage(from, to, opts = {}) {
       end = round6(Math.max(start + Math.min(len, 0.1), lb.total))
     }
     return { ...o, start, end }
-  })
+  }
+  const overlays = to.edit.overlays.map(followSpan('overlay', from.edit.overlays))
   const sounds = to.edit.sounds.map((c) => {
     if (keep('sound', c)) return c
     const was = from.edit.sounds.find((x) => x.id === c.id) ?? c
@@ -549,7 +551,7 @@ export function followFootage(from, to, opts = {}) {
     const was = from.comments.find((x) => x.id === c.id) ?? c
     return { ...c, t: map(was.t) }
   })
-  const out = { edit: { ...to.edit, overlays, sounds }, comments }
+  const out = { edit: { ...to.edit, overlays, sounds, ...(Array.isArray(to.edit.boxes) ? { boxes: to.edit.boxes.map(followSpan('box', from.edit.boxes)) } : {}) }, comments }
   // Layers follow the moment they start on and keep their length, inside the video.
   if (Array.isArray(to.layers)) {
     const fromLayers = Array.isArray(from.layers) ? from.layers : []

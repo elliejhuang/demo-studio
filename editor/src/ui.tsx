@@ -233,6 +233,12 @@ export const FolderGlyph = () => (
     <path d="M2.25 4.5a1 1 0 0 1 1-1h3l1.5 1.5h5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9.5a1 1 0 0 1-1-1z" />
   </Glyph>
 )
+export const CopyGlyph = () => (
+  <Glyph>
+    <rect x="5.5" y="5.5" width="7.5" height="8" rx="1.25" />
+    <path d="M10.5 3.5V3a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h.5" />
+  </Glyph>
+)
 export const CrossGlyph = () => (
   <Glyph>
     <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />

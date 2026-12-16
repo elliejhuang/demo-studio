@@ -85,5 +85,5 @@ interface Doc {
 export function followFootage(
   from: Doc,
   to: Doc,
-  opts?: { keep?: (kind: 'overlay' | 'sound' | 'layer', item: { id: string }) => boolean },
+  opts?: { keep?: (kind: 'overlay' | 'sound' | 'layer' | 'box', item: { id: string }) => boolean },
 ): { edit: ProjectEdit; comments: ReviewComment[]; markers?: Marker[]; layers?: Layer[] }

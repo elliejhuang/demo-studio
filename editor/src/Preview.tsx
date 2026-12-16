@@ -79,8 +79,15 @@ import {
   type StudioEvent,
 } from './types'
 import { Versions } from './Versions'
+import { deviceGeometry, devicePlacement, normalizeDevice, type DeviceFrame, type DeviceKind } from './device'
+import { DeviceBezel, DeviceShadow } from './DeviceFrame'
+import { areaToMask, maskAt, maskToArea, MASK_SECONDS, MASK_TITLES, normalizeMask, type MaskBox, type MaskKind } from './masks'
+import { MaskLayer, paintMasks } from './MaskLayer'
+import { quietParts, savedBy, QUIET, type Motion } from './quiet'
+import { defaultFrom, newClipFrame, newProjectLook, saveDefaultLook, savedDefault } from './defaultLook'
+import { gifEstimate, gifWidth, sizeLabel } from './gif'
 import { shortcutLetter, typingIn } from './keys'
-import { AlertGlyph, CheckGlyph, ColorSwatch, ContextMenu, CrossGlyph, ExportGlyph, FolderGlyph, Slider, Toggle, UndoGlyph, type MenuItem } from './ui'
+import { AlertGlyph, CheckGlyph, ColorSwatch, ContextMenu, CopyGlyph, CrossGlyph, ExportGlyph, FolderGlyph, Slider, Toggle, UndoGlyph, type MenuItem } from './ui'
 import {
   DEFAULT_ZOOM,
   activeFocus,
@@ -165,13 +172,14 @@ interface ExportState {
   total?: number
   file?: string
   error?: string
-  phase?: 'audio'
+  phase?: 'audio' | 'gif'
   credits?: string[]
 }
 
 // Examples shown under Comments. Each one is something the review agent can really do.
 // Export sizes: the longest side of the MP4.
 const EXPORT_SIZES = [
+  { width: 1280, title: '720p' },
   { width: 1920, title: 'Standard' },
   { width: 2560, title: 'Large' },
   { width: 3840, title: '4K' },
@@ -390,7 +398,9 @@ export function Preview({
   const [playing, setPlaying] = useState(false)
   const playingRef = useRef(false)
   const [zoom, setZoom] = useState<ZoomSettings>(() => zoomSettingsOf(saved?.zoom))
-  const [look, setLook] = useState<LookSettings>(() => lookSettingsOf(saved?.look))
+  // A new project (never saved with a look) starts with the saved default look, if any.
+  const isNew = useRef(!saved?.look).current
+  const [look, setLook] = useState<LookSettings>(() => (saved?.look ? lookSettingsOf(saved.look) : newProjectLook(savedDefault())))
   const [selected, setSelected] = useState<Sel | null>(null)
   const [mode, setMode] = useState<Mode>('edit')
   const [status, setStatus] = useState<ReviewStatus>(saved?.status ?? 'draft')
@@ -400,13 +410,17 @@ export function Preview({
   const loadClip = (c: Clip): ClipState => {
     const info = infoOf(c.media)
     const { useTest, edit } = openClip(c, info.data)
+    // A new project's clips get the default look's header style and device frame.
+    const fresh = isNew && !c.cover ? newClipFrame(savedDefault(), { browser: defaultCover(info.data).enabled, aspect: info.data.video.width / info.data.video.height }) : null
+    const device = normalizeDevice(c.device) ?? fresh?.device
     return {
       id: c.id,
       media: c.media,
       edit,
       fit: c.fit && ['blur', 'bars', 'crop'].includes(c.fit) ? c.fit : 'blur',
       useTest,
-      cover: { ...defaultCover(info.data), ...c.cover },
+      cover: { ...defaultCover(info.data), ...fresh?.cover, ...c.cover },
+      ...(device ? { device } : {}),
       ...(isBox(c.box) ? { box: c.box } : {}),
       ...(c.cleanVoice === true ? { cleanVoice: true } : {}),
       ...(normalizeColor(c.color) ? { color: normalizeColor(c.color) } : {}),
@@ -422,6 +436,7 @@ export function Preview({
         overlays: (f.edit.overlays ?? []).map(normalizeOverlay),
         sounds: f.edit.sounds ?? [],
         music: f.edit.music ?? null,
+        ...(Array.isArray(f.edit.boxes) ? { boxes: f.edit.boxes.map(normalizeMask).filter((m): m is MaskBox => !!m) } : {}),
       },
       comments: f.comments ?? [],
       markers: (f.markers ?? []).filter((m) => m && typeof m.t === 'number').sort((a, b) => a.t - b.t),
@@ -512,6 +527,8 @@ export function Preview({
   const screenAspect = first.width / first.height
   const rectOf = (c: ClipState) => {
     const v = infoOf(c.media).data.video
+    // In a device frame, the clip is the device's screen.
+    if (c.device) return { ...devicePlacement(screenAspect, deviceGeometry(c.device.kind, v.width / v.height)).screen, full: false }
     return contentRect(screenAspect, v.width / v.height, c.fit)
   }
 
@@ -632,6 +649,11 @@ export function Preview({
   const [notice, setNotice] = useState<string | null>(null)
   const [editingText, setEditingText] = useState<string | null>(null)
   const textEls = useRef(new Map<string, HTMLElement>())
+  const maskEls = useRef(new Map<string, HTMLElement>())
+  const maskRef = (id: string) => (el: HTMLElement | null) => {
+    if (el) maskEls.current.set(id, el)
+    else maskEls.current.delete(id)
+  }
   const textRef = (id: string) => (el: HTMLElement | null) => {
     if (el) textEls.current.set(id, el)
     else textEls.current.delete(id)
@@ -678,7 +700,7 @@ export function Preview({
     const v = infoOf(c.media).data.video
     const h = Math.round((1600 * v.height) / v.width)
     if (canvas.height !== h) canvas.height = h
-    if (fill) fill.style.display = !r.full && c.fit === 'blur' ? 'block' : 'none'
+    if (fill) fill.style.display = !r.full && c.fit === 'blur' && !c.device ? 'block' : 'none'
   }
 
   const applySound = (el: HTMLVideoElement, c: ClipState) => {
@@ -965,7 +987,7 @@ export function Preview({
     setFilter(v, pf)
     const gf = ghostFillRef.current
     if (gf) {
-      const on = !rect.full && gc.fit === 'blur'
+      const on = !rect.full && gc.fit === 'blur' && !gc.device
       gf.style.display = on ? 'block' : 'none'
       if (on) drawFill(gf, v)
       setFilter(gf, pf ? `blur(4cqw) brightness(0.85) ${pf}` : '')
@@ -1011,11 +1033,12 @@ export function Preview({
       el.style.opacity = String(a)
       el.style.visibility = a > 0.001 ? 'visible' : 'hidden'
     }
+    paintMasks(maskEls.current, doc.edit.boxes ?? [], T, !playing && selected?.kind === 'mask' ? selected.id : null)
 
     // A clip of another shape sits on a blurred, enlarged copy of itself.
     const fill = fillRef.current
     const v = activeEl.current
-    if (fill && !rect.full && c.fit === 'blur' && v) drawFill(fill, v)
+    if (fill && !rect.full && c.fit === 'blur' && !c.device && v) drawFill(fill, v)
 
     // Colour: the clip's own, then the project's look.
     const pf = pictureFilter(c.color, look.grade)
@@ -1510,6 +1533,7 @@ export function Preview({
         fit: c.fit,
         useTest: c.useTest,
         cover: c.cover,
+        ...(c.device ? { device: c.device } : {}),
         ...(c.box ? { box: c.box } : {}),
         ...(c.cleanVoice ? { cleanVoice: true } : {}),
         ...(c.color ? { color: c.color } : {}),
@@ -1895,8 +1919,11 @@ export function Preview({
     { label: 'Speed', onPick: addSpeed },
     { label: 'Sound', onPick: () => addSound() },
     { label: 'Text', keys: 'T', onPick: () => addText() },
+    { label: 'Blur area', onPick: () => addMask('blur', pin) },
+    { label: 'Spotlight', onPick: () => addMask('spotlight', pin) },
     { label: 'Split', keys: '⌘B', onPick: splitAtPlayhead },
     ...(sceneClip ? [{ label: findingScenes ? 'Finding scene changes…' : 'Split at scene changes', disabled: findingScenes, onPick: () => void splitScenes(sceneClip) }] : []),
+    { label: findingQuiet ? 'Finding quiet parts…' : 'Speed up quiet parts', disabled: findingQuiet, onPick: () => void speedUpQuiet() },
     { label: freezing ? 'Making freeze frame…' : 'Freeze frame', keys: '⌥F', disabled: freezing, onPick: () => void freezeFrame() },
     { label: 'Trim start to here', keys: '⌥[', onPick: () => trimToHere('start') },
     { label: 'Trim end to here', keys: '⌥]', onPick: () => trimToHere('end') },
@@ -2755,6 +2782,121 @@ export function Preview({
   const setCursor = (c: CursorSettings) => setLook((l) => ({ ...l, cursor: c }))
   const hasCursor = doc.clips.some((c) => infoOf(c.media).pointer.length > 0)
 
+  // ---- Demo extras: device frames, blur and spotlight boxes, quiet parts, default look ------
+  const aspectOf = (c: ClipState) => {
+    const v = infoOf(c.media).data.video
+    return v.width / v.height
+  }
+  // The clip's frame: nothing, the browser header, or an iPhone or iPad around it.
+  const frameKind: 'none' | 'browser' | DeviceKind = focus.device?.kind ?? (cover.enabled ? 'browser' : 'none')
+  const setFrame = (k: typeof frameKind, color?: DeviceFrame['color']) =>
+    setClips((cs) =>
+      cs.map((c) => {
+        if (c.id !== focus.id) return c
+        const n: ClipState = { ...c, cover: { ...c.cover, enabled: k === 'browser' } }
+        if (k === 'iphone' || k === 'ipad') n.device = { kind: k, color: color ?? c.device?.color ?? 'dark' }
+        else delete n.device
+        return n
+      }),
+    )
+  const [hasDefault, setHasDefault] = useState(!!savedDefault())
+  const saveAsDefault = async () => {
+    if (await saveDefaultLook(defaultFrom(look, focus.cover, focus.device))) {
+      setHasDefault(true)
+      showToast('New projects will start with this look')
+    } else showToast("Couldn't save the default look")
+  }
+  const resetDefault = async () => {
+    if (await saveDefaultLook(null)) {
+      setHasDefault(false)
+      showToast('New projects start with the built-in look again')
+    } else showToast("Couldn't reset the default look")
+  }
+
+  // Blur and spotlight boxes: added at the playhead (where you right-clicked on the video), for
+  // MASK_SECONDS; moved and resized on the video like text and layers.
+  const patchMask = (id: string, patch: Partial<MaskBox>) => setProject((e) => ({ ...e, boxes: (e.boxes ?? []).map((m) => (m.id === id ? { ...m, ...patch } : m)) }))
+  const addMask = (kind: MaskKind, pin?: { x: number; y: number }) => {
+    pause()
+    const { lay, doc } = live.current
+    const c = doc.clips[pos.current.i] ?? doc.clips[0]
+    const rect = rectOf(c)
+    const x = pin ? clamp((pin.x - rect.x) / rect.w, 0, 1) : 0.5
+    const y = pin ? clamp((pin.y - rect.y) / rect.h, 0, 1) : 0.5
+    const start = r3(clamp(nowT(), 0, Math.max(0, lay.total - 0.5)))
+    const m = maskAt(kind, newId(), start, r3(Math.min(start + MASK_SECONDS, lay.total)), x, y, aspectOf(c))
+    setProject((e) => ({ ...e, boxes: [...(e.boxes ?? []), m] }))
+    setMode('edit')
+    setSelected({ kind: 'mask', id: m.id })
+  }
+  // A box as the handles over the video show it (on the recording area, through the camera),
+  // and the way back from a dragged box to the picture's fractions.
+  const maskSel = (m: MaskBox) => {
+    const c = clips[activeIdx]
+    if (!c) return null
+    const rect = rectOf(c)
+    const cam = clipCamera(activeIdx, clipTime)
+    const main = fitInBox(mainBoxNow().box, screenAspect, screenAspect, 'fit')
+    return { box: maskToArea(m, rect, cam, main), except: 'mask', label: MASK_TITLES[m.kind], onChange: (b: Box) => patchMask(m.id, areaToMask(b, rect, cam, main)) }
+  }
+  const pressMask = (m: MaskBox, e: React.PointerEvent) => {
+    if (e.button !== 0) return
+    e.stopPropagation()
+    pause()
+    setSelected({ kind: 'mask', id: m.id })
+    const sel = maskSel(m)
+    if (sel) startBoxDrag(e, { box: sel.box, mode: 'move', others: [], onChange: sel.onChange })
+  }
+
+  // Speed up quiet parts: in the selected clips (or every clip), the stretches over 2 s with no
+  // clicks, scrolls or cursor movement, little change on screen and no talking become 4× speed
+  // sections (quiet.ts), in one undo step.
+  const [findingQuiet, setFindingQuiet] = useState(false)
+  const speedUpQuiet = async () => {
+    if (findingQuiet) return
+    pause()
+    const selClipIds = new Set(selIds(live.current.selected, 'clip').map((k) => k.split('#')[0]))
+    const targets = live.current.doc.clips.filter((c) => (!selClipIds.size || selClipIds.has(c.id)) && infoOf(c.media).data.source.kind !== 'image')
+    if (!targets.length) return showToast('Nothing to speed up in a still')
+    setFindingQuiet(true)
+    showToast('Finding quiet parts…', undefined, true)
+    const get = <T,>(u: string) => fetch(u).then((r) => (r.ok ? (r.json() as Promise<T>) : null)).catch(() => null)
+    const found = new Map<string, { motion: Motion | null; scenes: SceneScore[] | null; silences: Quiet[] | null }>()
+    await Promise.all(
+      [...new Set(targets.map((c) => c.media))].map(async (m) => {
+        const enc = encodeURIComponent(m)
+        const sound = !!infoOf(m).data.video.hasAudio
+        const [motion, scenes, silences] = await Promise.all([
+          get<Motion>(`/api/recordings/${enc}/motion`),
+          get<SceneScore[]>(`/api/recordings/${enc}/scenes`),
+          sound ? get<Quiet[]>(`/api/recordings/${enc}/silences?noise=${PAUSE_DB}&min=${QUIET_MIN}&band=voice`) : null,
+        ])
+        // With sound we couldn't read, every moment counts as talking, so nothing is sped up.
+        found.set(m, { motion, scenes: Array.isArray(scenes) ? scenes : null, silences: sound ? (Array.isArray(silences) ? silences : []) : null })
+      }),
+    )
+    setFindingQuiet(false)
+    const ids = new Set(targets.map((c) => c.id))
+    let count = 0
+    let saved = 0
+    const next = live.current.doc.clips.map((c) => {
+      const f = found.get(c.media)
+      if (!ids.has(c.id) || !f) return c
+      const e = c.edit
+      const pointer = infoOf(c.media).data.events.filter((x) => x.type === 'move' || x.type === 'down' || x.type === 'up' || x.type === 'scroll')
+      const parts = quietParts({ from: e.trim.start, to: e.trim.end, pointer, motion: f.motion, scenes: f.scenes, silences: f.silences, taken: [...e.cuts, ...e.speeds] })
+      if (!parts.length) return c
+      count += parts.length
+      saved += savedBy(parts)
+      const speeds = [...e.speeds, ...parts.map((q) => ({ id: newId(), start: q.start, end: q.end, rate: QUIET.rate }))].sort((a, b) => a.start - b.start)
+      return { ...c, edit: { ...e, speeds } }
+    })
+    if (!count) return showToast(targets.length === 1 ? 'No quiet parts in this clip' : 'No quiet parts found')
+    lastChangeAt.current = 0 // its own undo step
+    setClips(() => next, { commit: true })
+    showToast(`Sped up ${count} part${count === 1 ? '' : 's'} (saved ${saved.toFixed(1)} s)`)
+  }
+
   const pickImage = (file: File | undefined) => {
     if (!file) return
     // The image is saved inside the edit file, which the server caps at 25 MB.
@@ -2783,6 +2925,11 @@ export function Preview({
   // MP4 export runs on the dev server; this just starts it and follows progress.
   const [exp, setExp] = useState<ExportState>({ state: 'idle' })
   const [exportWidth, setExportWidth] = useState(1920)
+  const [exportGif, setExportGif] = useState(false)
+  const copyExport = async (file: string) => {
+    const r = await fetch(`/api/export/copy?file=${encodeURIComponent(file)}`, { method: 'POST' }).catch(() => null)
+    showToast(r?.ok ? 'Copied. Paste it into Slack, Figma or Finder.' : "Couldn't copy it to the clipboard")
+  }
   // Frames per second of the MP4: the clips' own ("Match source") or a fixed rate.
   const [exportFps, setExportFps] = useState<'match' | (typeof EXPORT_RATES)[number]>('match')
   // Motion blur on moving frames (export only). Until it's switched, it's on when something
@@ -2835,7 +2982,7 @@ export function Preview({
     const outWidth = layoutFrame.aspect >= 1 ? exportWidth : Math.round((exportWidth * layoutFrame.aspect) / 2) * 2
     try {
       const fps = exportFps === 'match' ? sourceFps : exportFps
-      const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${outWidth}&fps=${fps}${motionBlur ? '&blur=1' : ''}`, { method: 'POST' })
+      const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${outWidth}&fps=${fps}${exportGif ? '&format=gif' : motionBlur ? '&blur=1' : ''}`, { method: 'POST' })
       if (res.ok) setExp({ state: 'running', name, done: 0, total: 0 })
       else setExp({ state: 'error', name, error: ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not start the export.' })
     } catch {
@@ -3104,6 +3251,9 @@ export function Preview({
   const startBoxDrag = (e: React.PointerEvent, o: Pick<BoxDrag, 'box' | 'mode' | 'others' | 'onChange'>) =>
     dragBox(e, { ...o, area: screenBox, frame: layoutFrame.area, onGuides: setGuides, onStart: beginGesture, onEnd: endGesture })
   const selLayer = selected?.kind === 'layer' ? doc.layers.find((l) => l.id === selected.id) : undefined
+  // A selected blur or spotlight box: moved and resized on the video where the camera shows it.
+  const selMask = selected?.kind === 'mask' ? (doc.edit.boxes ?? []).find((m) => m.id === selected.id) : undefined
+  const selMaskBox = selMask ? maskSel(selMask) : null
   // The selected clip's tile, when that clip is what the video shows: its box can be moved and
   // resized on the video like a layer's.
   const selClipId = selected?.kind === 'clip' ? selected.id.split('#')[0] : null
@@ -3112,6 +3262,8 @@ export function Preview({
   const boxSel: { box: Box; except: string; label: string; onChange: (b: Box) => void } | null =
     exportMode || playing || commenting
       ? null
+      : selMaskBox
+        ? selMaskBox
       : selLayer && mediaMap[selLayer.media] && layerShowsNow(selLayer)
         ? { box: selLayer.box, except: selLayer.id, label: layerMedia(selLayer.media)?.name ?? 'Overlay', onChange: (box) => patchLayer(selLayer.id, { box }) }
         : mainNow && selClipId
@@ -3216,10 +3368,11 @@ export function Preview({
       {...(exportMode ? {} : dropProps)}
     >
       {imageLayer(look) && <div className="bg-image" style={imageLayer(look)!} />}
-      <div className={spill ? 'screen spill' : 'screen'} ref={screenRef} style={layoutFrame.screen}>
+      <div className={`screen${spill ? ' spill' : ''}${active.device ? ' device-on' : ''}`} ref={screenRef} style={layoutFrame.screen}>
         <div className="main-box" ref={mainRef}>
         <div className="zoom" ref={zoomRef}>
           <canvas ref={fillRef} className="fill" width={fillW} height={Math.max(1, Math.round(fillW / screenAspect))} style={{ display: 'none' }} />
+          {active.device && <DeviceShadow device={active.device} areaAspect={screenAspect} aspect={aspectOf(active)} />}
           <div className="content" ref={contentRef} onPointerDown={exportMode || commenting ? undefined : (e) => pressOnVideo(e, 'clip')}>
             {Array.from({ length: POOL }, (_, k) => (
               <video
@@ -3234,8 +3387,10 @@ export function Preview({
               />
             ))}
             {active.cover.enabled && <BrowserHeader cover={active.cover} />}
+            <MaskLayer masks={doc.edit.boxes ?? []} selectedId={selected?.kind === 'mask' ? selected.id : null} register={maskRef} onPress={exportMode || commenting ? undefined : pressMask} />
             <canvas ref={canvasRef} width={1600} height={900} />
           </div>
+          {active.device && <DeviceBezel device={active.device} areaAspect={screenAspect} aspect={aspectOf(active)} />}
           {aim && (
             <div
               className={`aim ${aiming ? 'dragging' : ''}`}
@@ -3252,6 +3407,7 @@ export function Preview({
             <video ref={ghostVidRef} preload="auto" playsInline muted />
             {ghostClip?.cover.enabled && <BrowserHeader cover={ghostClip.cover} />}
           </div>
+          {ghostClip?.device && <DeviceBezel device={ghostClip.device} areaAspect={screenAspect} aspect={aspectOf(ghostClip)} />}
         </div>
         </div>
         {layerCardsEl}
@@ -3567,7 +3723,7 @@ export function Preview({
         {exp.state === 'running' && sides ? (
           <>
             <span className="muted small" title={exp.phase === 'audio' ? 'Adding audio' : `Exporting ${exp.name}`}>
-              {exp.phase === 'audio' ? 'Audio' : `${exp.total ? Math.round(((exp.done ?? 0) / exp.total) * 100) : 0}%`}
+              {exp.phase === 'audio' ? 'Audio' : exp.phase === 'gif' ? 'GIF' : `${exp.total ? Math.round(((exp.done ?? 0) / exp.total) * 100) : 0}%`}
             </span>
             <span className="progress">
               <span style={{ width: `${exp.total ? ((exp.done ?? 0) / exp.total) * 100 : 0}%` }} />
@@ -3581,6 +3737,8 @@ export function Preview({
             <span className="muted small">
               {exp.phase === 'audio'
                 ? 'Adding audio…'
+                : exp.phase === 'gif'
+                ? 'Making the GIF…'
                 : `${exp.name === name ? 'Exporting' : `Exporting ${exp.name}`} ${exp.total ? Math.round(((exp.done ?? 0) / exp.total) * 100) : 0}%`}
             </span>
             <span className="progress">
@@ -3602,10 +3760,18 @@ export function Preview({
                 <FolderGlyph />
               </button>
             )}
+            {exp.state === 'done' && exp.file && sides && (
+              <button className="side-icon" onClick={() => void copyExport(exp.file!)} aria-label="Copy to clipboard" title="Copy the file, to paste into Slack or Figma">
+                <CopyGlyph />
+              </button>
+            )}
             {exp.state === 'done' && exp.file && !sides && (
               <>
                 <button className="btn" onClick={() => fetch(`/api/export/reveal?file=${encodeURIComponent(exp.file!)}`, { method: 'POST' })}>
                   Show in Finder
+                </button>
+                <button className="btn" onClick={() => void copyExport(exp.file!)} title="Copy the file, to paste into Slack or Figma">
+                  Copy
                 </button>
                 {exp.credits && exp.credits.length > 0 && (
                   <span className="muted small" title={exp.credits.join('\n')}>
@@ -3630,18 +3796,34 @@ export function Preview({
                   onClick={() => setExportOpen((o) => !o)}
                   aria-haspopup="dialog"
                   aria-expanded={exportOpen}
-                  aria-label="Export MP4"
-                  title="Export MP4"
+                  aria-label="Export"
+                  title="Export"
                 >
                   <ExportGlyph />
                 </button>
               ) : (
                 <button className="btn primary export-btn" onClick={() => setExportOpen((o) => !o)} aria-haspopup="dialog" aria-expanded={exportOpen}>
-                  Export MP4
+                  Export
                 </button>
               )}
               {exportOpen && (
                 <div className="export-panel" role="dialog" aria-label="Export settings">
+                  <div className="export-field">
+                    <span className="export-label" id="export-format">
+                      Format
+                      {exportGif && <span className="muted"> · about {sizeLabel(gifEstimate(layoutFrame.aspect >= 1 ? exportWidth : exportWidth * layoutFrame.aspect, layoutFrame.aspect, lay.total))}, 15 fps</span>}
+                    </span>
+                    <div className="chips" role="group" aria-labelledby="export-format">
+                      <button className={!exportGif ? 'on' : ''} aria-pressed={!exportGif} onClick={() => setExportGif(false)}>
+                        MP4
+                        <span className="chip-sub">video</span>
+                      </button>
+                      <button className={exportGif ? 'on' : ''} aria-pressed={exportGif} onClick={() => setExportGif(true)} title="Loops, no sound. At most 1080 wide.">
+                        GIF
+                        <span className="chip-sub">loops</span>
+                      </button>
+                    </div>
+                  </div>
                   <div className="export-field">
                     <span className="export-label" id="export-size">
                       Size <span className="muted">(longest side)</span>
@@ -3650,11 +3832,12 @@ export function Preview({
                       {EXPORT_SIZES.map((x) => (
                         <button key={x.width} className={exportWidth === x.width ? 'on' : ''} aria-pressed={exportWidth === x.width} onClick={() => setExportWidth(x.width)}>
                           {x.title}
-                          <span className="chip-sub">{x.width}</span>
+                          <span className="chip-sub">{exportGif ? gifWidth(x.width) : x.width}</span>
                         </button>
                       ))}
                     </div>
                   </div>
+                  {!exportGif && (<>
                   <div className="export-field">
                     <span className="export-label" id="export-fps">
                       Frame rate
@@ -3684,6 +3867,7 @@ export function Preview({
                       Softens fast zooms and cursor moves
                     </span>
                   </div>
+                  </>)}
                   <div className="export-go-row">
                     <button
                       className="btn"
@@ -3852,6 +4036,13 @@ export function Preview({
                     title={`Cut out the pauses (quiet for over half a second) in ${selected?.kind === 'clip' ? 'the selected clip' : 'every clip'}. Each becomes a cut you can drag back or put back. Undo takes them all back.`}
                   >
                     {findingPauses ? 'Finding pauses…' : 'Remove pauses'}
+                  </button>
+                  <button
+                    disabled={findingQuiet}
+                    onClick={() => void speedUpQuiet()}
+                    title={`Play the stretches with no clicks, cursor movement or talking in ${selected?.kind === 'clip' ? 'the selected clip' : 'every clip'} at 4×. Undo takes them all back.`}
+                  >
+                    {findingQuiet ? 'Finding quiet parts…' : 'Speed up quiet parts'}
                   </button>
                 </div>
                 {(adding || addingLayer) && <span className="ptl-busy">{adding ?? addingLayer}</span>}
@@ -4065,6 +4256,14 @@ export function Preview({
               style={{ ['--pos' as string]: `${(time / Math.max(lay.total, 0.01)) * 100}%` }}
             />
           </div>
+          <div className="row-actions default-look">
+            <button className="reset-btn" onClick={() => void saveAsDefault()} title="New projects start with this background, shape, cursor and frame">
+              Save as default
+            </button>
+            <button className="reset-btn" disabled={!hasDefault} onClick={() => void resetDefault()} title="New projects start with the built-in look">
+              Reset default
+            </button>
+          </div>
           <section className="panel">
             <div className="panel-head">
               <h3>Shape</h3>
@@ -4221,17 +4420,34 @@ export function Preview({
           <section className="panel">
             <div className="panel-head">
               <h3>
-                Browser header
+                Frame
                 {multi && <span className="count">{clipLabel}</span>}
               </h3>
               <div className="row-actions">
-                <Toggle on={cover.enabled} onChange={(on) => setC('enabled', on)} label={cover.enabled ? 'On' : 'Off'} />
-                <button className="reset-btn" disabled={coverIsDefault} onClick={() => setCover(() => defaultCover(focusInfo.data))}>
+                <button className="reset-btn" disabled={coverIsDefault && !focus.device} onClick={() => setClips((cs) => cs.map((c) => (c.id === focus.id ? { ...c, cover: defaultCover(focusInfo.data), device: undefined } : c)))}>
                   Reset
                 </button>
               </div>
             </div>
-            <div className="fields" data-disabled={!cover.enabled}>
+            <div className="frame-row">
+              <div className="tabs" role="group" aria-label="Frame around this clip">
+                {(['none', 'browser', 'iphone', 'ipad'] as const).map((k) => (
+                  <button key={k} className={frameKind === k ? 'on' : ''} aria-pressed={frameKind === k} onClick={() => setFrame(k)}>
+                    {{ none: 'None', browser: 'Browser', iphone: 'iPhone', ipad: 'iPad' }[k]}
+                  </button>
+                ))}
+              </div>
+              {focus.device && (
+                <div className="tabs" role="group" aria-label="Device colour">
+                  {(['dark', 'light'] as const).map((k) => (
+                    <button key={k} className={focus.device!.color === k ? 'on' : ''} aria-pressed={focus.device!.color === k} onClick={() => setFrame(focus.device!.kind, k)}>
+                      {k === 'dark' ? 'Dark' : 'Light'}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="fields" style={cover.enabled ? undefined : { display: 'none' }}>
               <Slider label="Height" value={cover.height} min={4} max={30} step={0.5} unit="%" onChange={(v) => setC('height', v)} note="Raise until your real tabs and bookmarks are fully covered." />
               <label className="field">
                 <span>Tab title</span>
@@ -4249,7 +4465,7 @@ export function Preview({
                 </select>
               </label>
             </div>
-            <div className="avatar-row" data-disabled={!cover.enabled}>
+            <div className="avatar-row" style={cover.enabled ? undefined : { display: 'none' }}>
               <span className="avatar-title">Profile picture</span>
               <div className="tabs">
                 {AVATAR_KINDS.map((k) => (
@@ -4297,7 +4513,7 @@ export function Preview({
                 }}
               />
             </div>
-            {multi && <p className="muted small">Each clip has its own header. Pick a clip on the timeline (Edit) to change its header.</p>}
+            {multi && <p className="muted small">Each clip has its own frame. Pick a clip on the timeline (Edit) to change its frame.</p>}
           </section>
         </>
       )}
