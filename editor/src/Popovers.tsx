@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { BUILTIN_SOUNDS, soundTitle, type LibraryItem, type MusicTrack, type SoundCue } from './audio'
 import { PlayButton } from './AudioPanel'
 import { fmt } from './edit'
-import { TEXT_PRESETS, type TextAlign, type TextOverlay } from './overlay'
+import { TEXT_COLORS, TEXT_PRESETS, type TextAlign, type TextOverlay } from './overlay'
 import { LAYOUT_LIST, LAYOUT_TITLES, LayoutIcon } from './Layers'
 import { useReveal } from './Timeline'
 import type { Layer, LayerLayout } from './types'
@@ -10,7 +10,6 @@ import { Slider, Toggle } from './ui'
 
 // The pop-ups for things on the project timeline: sound effects, music and text.
 
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
 export function SoundPopover(props: {
   cue: SoundCue
@@ -135,6 +134,29 @@ export function TextPopover(props: { overlay: TextOverlay; style: React.CSSPrope
           Bold
         </button>
       </div>
+      <div className="text-look">
+        <div className="text-colors" role="radiogroup" aria-label="Text colour">
+          {TEXT_COLORS.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              role="radio"
+              aria-checked={(o.color ?? presetColor(o)) === c.id}
+              className={`text-color ${(o.color ?? presetColor(o)) === c.id ? 'on' : ''}`}
+              style={{ background: c.id }}
+              title={c.title}
+              aria-label={c.title}
+              onClick={() => onChange({ color: c.id === presetColor(o) ? undefined : c.id })}
+            />
+          ))}
+          {/* Any other colour: the system picker, opened from a swatch of its own. */}
+          <label className={`text-color custom ${o.color && !TEXT_COLORS.some((c) => c.id === o.color) ? 'on' : ''}`} title="Another colour">
+            <input type="color" value={o.color ?? presetColor(o)} onChange={(e) => onChange({ color: e.target.value.toLowerCase() })} aria-label="Another colour" />
+            <span style={o.color && !TEXT_COLORS.some((c) => c.id === o.color) ? { background: o.color } : undefined} aria-hidden />
+          </label>
+        </div>
+        <Toggle on={o.shadow !== false} onChange={(on) => onChange({ shadow: on ? undefined : false })} label="Shadow" />
+      </div>
       <div className="pop-trio">
         <Slider label="Size" value={o.size} min={1} max={15} step={0.5} unit="" onChange={(size) => onChange({ size })} />
         <Slider label="Fade in" value={o.fadeIn} min={0} max={3} step={0.1} unit="s" onChange={(fadeIn) => onChange({ fadeIn })} />
@@ -239,6 +261,9 @@ function alignTo(o: TextOverlay, align: TextAlign): Partial<TextOverlay> {
   const w = el.offsetWidth / layer.offsetWidth
   const left = o.align === 'left' ? o.x : o.align === 'right' ? o.x - w : o.x - w / 2
   const x = align === 'left' ? left : align === 'right' ? left + w : left + w / 2
-  return { align, x: Math.round(clamp(x, 0, 1) * 1000) / 1000 }
+  // The text stays where it is on screen (it can sit out in the frame's padding: no 0 to 1 clamp).
+  return { align, x: Math.round(x * 1000) / 1000 }
 }
 
+// The colour a text's preset gives it when it has none of its own.
+const presetColor = (o: TextOverlay) => (o.preset === 'light' ? '#1a1a1f' : '#ffffff')

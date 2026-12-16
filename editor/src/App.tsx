@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { importFile, MEDIA_ACCEPT, MEDIA_HINT, pickMedia } from './importing'
-import { HelpGlyph, HelpSheet } from './HelpSheet'
+import { HelpGlyph, HelpPopover } from './HelpPopover'
 import { Preview } from './Preview'
 import { migrateProject, type EventsFile, type ProjectFile } from './types'
 import './App.css'
@@ -91,7 +91,12 @@ function Studio() {
   const [dropping, setDropping] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   // The project list folds away to a slim rail, so the editor gets the room. Remembered.
-  const [help, setHelp] = useState(false)
+  // The "How it works" card, and the button it opened from (it sits just above it).
+  const [help, setHelp] = useState<DOMRect | null>(null)
+  const toggleHelp = (e: React.MouseEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    setHelp((h) => (h ? null : r))
+  }
   const [sideOpen, setSideOpen] = useState(() => {
     try {
       return localStorage.getItem(SIDEBAR_KEY) !== 'closed'
@@ -259,7 +264,7 @@ function Studio() {
           <button className="side-toggle" onClick={toggleSide} aria-label="Show the project list" aria-expanded={false} title="Show projects">
             <SidebarIcon />
           </button>
-          <button className="side-toggle help-btn" onClick={() => setHelp(true)} aria-label="How it works" aria-haspopup="dialog" title="How it works">
+          <button className="side-toggle help-btn" onClick={toggleHelp} aria-label="How it works" aria-haspopup="dialog" aria-expanded={!!help} title="How it works">
             <HelpGlyph />
           </button>
         </div>
@@ -369,7 +374,7 @@ function Studio() {
         </ul>
         {renameError && <p className="side-error">{renameError}</p>}
         <div className="side-foot">
-          <button className="help-link" onClick={() => setHelp(true)} aria-haspopup="dialog">
+          <button className="help-link" onClick={toggleHelp} aria-haspopup="dialog" aria-expanded={!!help}>
             <HelpGlyph />
             How it works
           </button>
@@ -412,7 +417,7 @@ function Studio() {
           </div>
         )}
       </aside>
-      {help && <HelpSheet onClose={() => setHelp(false)} />}
+      {help && <HelpPopover from={help} onClose={() => setHelp(null)} />}
       <main>
         {error && <p className="error">{error}</p>}
         {loaded && selected && loadedFor === selected && (
@@ -447,7 +452,7 @@ function Studio() {
                       setTitleEditing(true)
                     }}
                   >
-                    {selected}
+                    <NameParts name={selected} />
                   </button>
                 )
               }
@@ -456,5 +461,18 @@ function Studio() {
         )}
       </main>
     </div>
+  )
+}
+
+// A project's name as the title shows it. A long name is cut in the middle, not at the end, so
+// a last part in brackets ("Demo (v2)", "… (to post)") always shows.
+function NameParts({ name }: { name: string }) {
+  const m = name.match(/^(.*\S)(\s+\([^()]*\))$/)
+  if (!m) return <span className="t-head">{name}</span>
+  return (
+    <>
+      <span className="t-head">{m[1]}</span>
+      <span className="t-tail">{m[2].trim()}</span>
+    </>
   )
 }

@@ -198,13 +198,15 @@ Like transitions, these are drawn by the editor's page, so the export carries th
   "id": "k3f9x2ab",
   "start": 12.2, "end": 14.7,  // project time, seconds
   "text": "Upload your photo",  // \n starts a new line
-  "x": 0.5, "y": 0.88,          // 0 to 1 across and down the recording area
+  "x": 0.5, "y": 0.88,          // 0 to 1 across and down the recording area (below 0 or past 1: out in the frame's padding)
   "size": 3,                    // text height, % of the recording area's width
   "weight": "bold",             // regular | bold
   "preset": "dark",             // plain (white, soft shadow) | dark (dark label) | light (light label)
   "align": "center",            // left | center | right
   "fadeIn": 0.3, "fadeOut": 0.3, // seconds of finished video
-  "template": "lower-third"     // which ready-made title it came from (optional)
+  "template": "lower-third",    // which ready-made title it came from (optional)
+  "color": "#ff8a3d",           // the text's colour, #rrggbb (optional; left out: the preset's, white or near-black)
+  "shadow": false               // false: no soft shadow under the text or around its label (optional; left out: a shadow)
 }
 ```
 
@@ -212,7 +214,7 @@ Like transitions, these are drawn by the editor's page, so the export carries th
 
 Only `id`, `start`, `end`, `text`, `x` and `y` are required; anything else left out gets the default shown above.
 
-- **Where it sits.** `y` is the middle of the text. `x` is its left edge, middle or right edge, by `align`, so left-aligned text grows to the right of `x`. Because `x`, `y` and `size` are measured against the recording area, an overlay stays in the same place on the recording when you change the shape, padding or export size.
+- **Where it sits.** `y` is the middle of the text. `x` is its left edge, middle or right edge, by `align`, so left-aligned text grows to the right of `x`. Because `x`, `y` and `size` are measured against the recording area, an overlay stays in the same place on the recording when you change the shape, padding or export size. Text isn't held inside the recording area: it can go anywhere in the frame, padding included, so `x` and `y` run from the frame's left and top edges (below 0 when there's padding) to its right and bottom edges (past 1), the same range `show` gives for boxes. Dragging it on the video keeps a little of it inside the frame.
 - **Zoom.** Overlays are pinned to the frame: a zoom moves and enlarges the recording under the text, but the text keeps its place and size. The preview and the export draw them the same way.
 - **When it shows.** `start` and `end` are project time: the text is on screen for exactly that stretch of the finished video, fading in and out over `fadeIn` and `fadeOut` seconds.
 
@@ -285,7 +287,7 @@ The editor and the review agent can both change a spec. Every editor save says w
 | `list` | every saved edit with its status, clip count and open comments |
 | `show <name>` | read only: the video's length; each clip with its recording (length, size, imported, image, sound), clicks (`hidden: true` on the ones taken out), its `box` if it has one, and where it plays in project time; the sounds and text styles it can use; the text overlays; the layers (track, time, offset, rate, layout, box, mainBox, sound, and their recording's length, size, shape and sound); the layer layouts; every recording a layer can show; the open comments, each with the clip it's on, the recording time there and its spot on that clip; the spec (version 3, every clip's edit filled in) |
 | `draft <name>` | writes an editable copy to `projects/.review/<name>.json` (a large background image is replaced by `__image_kept__`) |
-| `apply <name>` | checks the draft (version 3; clips only from recordings already in the project, unique ids, each clip's edit inside its own recording, `hiddenClicks` inside it too, a clip `box` inside the output frame, see Layers → Space (a box the draft didn't change passes); zoom pans with their own ids, `t` inside the zoom's hold and x, y 0 to 1; text and sounds inside the video's length; overlays with words, x and y 0 to 1, a known preset and, if given, a known `template`; a clip's `cleanVoice` true or false, `color` with only the four keys each -100 to 100, `transition` kind dissolve or dip with duration 0.1 to 3 and none on the first clip; `fades` in and out 0 to 5; `loudness` true or false; `look.grade` a known look; layers with their own ids, a recording that exists, a time inside the video, an offset inside their recording, rate 0.1 to 16, a `box` or a known `layout`, boxes inside the output frame, `track` a whole number 0 to 50, fit, corners, shadow, opacity and sound in range; `markers` unchanged; no comments added, removed or reworded; same `revision` as on disk). A layer with a `layout` and no `box` gets that layout's `box`, `mainBox`, fit, corners and shadow. Text, sounds, layers and comments the draft didn't change, and markers, follow their footage if clips changed. Then it snapshots the file as it was as a version, writes the new one as version 3 with `revision + 1` and status `in_review` (`--keep-status` keeps it) |
+| `apply <name>` | checks the draft (version 3; clips only from recordings already in the project, unique ids, each clip's edit inside its own recording, `hiddenClicks` inside it too, a clip `box` inside the output frame, see Layers → Space (a box the draft didn't change passes); zoom pans with their own ids, `t` inside the zoom's hold and x, y 0 to 1; text and sounds inside the video's length; overlays with words, x and y inside the frame, a known preset and, if given, a known `template`, a `color` like `#ffffff` and `shadow` false; a clip's `cleanVoice` true or false, `color` with only the four keys each -100 to 100, `transition` kind dissolve or dip with duration 0.1 to 3 and none on the first clip; `fades` in and out 0 to 5; `loudness` true or false; `look.grade` a known look; layers with their own ids, a recording that exists, a time inside the video, an offset inside their recording, rate 0.1 to 16, a `box` or a known `layout`, boxes inside the output frame, `track` a whole number 0 to 50, fit, corners, shadow, opacity and sound in range; `markers` unchanged; no comments added, removed or reworded; same `revision` as on disk). A layer with a `layout` and no `box` gets that layout's `box`, `mainBox`, fit, corners and shadow. Text, sounds, layers and comments the draft didn't change, and markers, follow their footage if clips changed. Then it snapshots the file as it was as a version, writes the new one as version 3 with `revision + 1` and status `in_review` (`--keep-status` keeps it) |
 | `status <name> <status>` | sets the status (an older file keeps its version) |
 | `search-audio <music\|sound> <words>` | finds free CC0 and CC BY audio on Openverse |
 | `add-audio <music\|sound> <words> <n>` | adds result `n` of that search to the sound library and prints its `library/<file>` id |

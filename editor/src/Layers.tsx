@@ -67,7 +67,8 @@ const MIN_PX = 24 // the smallest a box gets, on screen
 export const frameEdges = (f: FrameArea) => ({ x0: -f.x / f.w, x1: (1 - f.x) / f.w, y0: -f.y / f.h, y1: (1 - f.y) / f.h })
 
 // Where edges like to land, in the area's fractions: the frame's edges and centre lines, the
-// recording area's edges, and the edges of the other pictures on the video. Moving a box also
+// recording area's edges, and the edges and centres of the other things on the video (pictures
+// and text). Moving a box also
 // lands on the frame's margins (where the layouts put a corner picture). Resizing snaps to
 // nothing else, so every size in between can be reached.
 function snapLines(f: FrameArea, others: Box[], margins: boolean) {
@@ -79,8 +80,8 @@ function snapLines(f: FrameArea, others: Box[], margins: boolean) {
   xs.push(0, 1)
   ys.push(0, 1)
   for (const o of others) {
-    xs.push(o.x, o.x + o.w)
-    ys.push(o.y, o.y + o.h)
+    xs.push(o.x, o.x + o.w / 2, o.x + o.w)
+    ys.push(o.y, o.y + o.h / 2, o.y + o.h)
   }
   const e = frameEdges(f)
   return { xs: xs.filter((v) => v >= e.x0 - 1e-6 && v <= e.x1 + 1e-6), ys: ys.filter((v) => v >= e.y0 - 1e-6 && v <= e.y1 + 1e-6) }
@@ -117,7 +118,9 @@ export type BoxDrag = {
   mode: 'move' | Corner
   area: () => DOMRect | undefined // the recording area on screen
   frame: FrameArea // where the recording area sits in the output frame
-  others: Box[] // the other pictures on the video, to snap to
+  others: Box[] // the other pictures and text on the video, to snap to
+  // Text: it may hang out past the frame's edge, as long as this many pixels of it stay inside.
+  keep?: number
   onChange: (b: Box) => void
   onGuides: (g: Guides | null) => void
   onStart?: () => void // the drag has begun moving the box (so it undoes in one step)
@@ -172,18 +175,22 @@ export function dragBox(e: React.PointerEvent, o: BoxDrag) {
     const g: Guides = { x: null, y: null }
     let b: Box
     if (o.mode === 'move') {
-      const maxX = Math.max(E.x0, E.x1 - b0.w)
-      const maxY = Math.max(E.y0, E.y1 - b0.h)
-      let x = clamp(b0.x + dx, E.x0, maxX)
-      let y = clamp(b0.y + dy, E.y0, maxY)
+      const kx = o.keep ? Math.min(b0.w, o.keep / W) : 0
+      const ky = o.keep ? Math.min(b0.h, o.keep / H) : 0
+      const minX = o.keep ? E.x0 - b0.w + kx : E.x0
+      const minY = o.keep ? E.y0 - b0.h + ky : E.y0
+      const maxX = o.keep ? E.x1 - kx : Math.max(E.x0, E.x1 - b0.w)
+      const maxY = o.keep ? E.y1 - ky : Math.max(E.y0, E.y1 - b0.h)
+      let x = clamp(b0.x + dx, minX, maxX)
+      let y = clamp(b0.y + dy, minY, maxY)
       if (snapOn) {
         const sx = snapAxis([x, x + b0.w / 2, x + b0.w], xs, W, lockX)
         const sy = snapAxis([y, y + b0.h / 2, y + b0.h], ys, H, lockY)
         lockX = sx.lock
         lockY = sy.lock
         // Placed straight from the line, so a held box can't wobble by a rounding.
-        if (lockX) x = clamp(lockX.t - [0, b0.w / 2, b0.w][lockX.k], E.x0, maxX)
-        if (lockY) y = clamp(lockY.t - [0, b0.h / 2, b0.h][lockY.k], E.y0, maxY)
+        if (lockX) x = clamp(lockX.t - [0, b0.w / 2, b0.w][lockX.k], minX, maxX)
+        if (lockY) y = clamp(lockY.t - [0, b0.h / 2, b0.h][lockY.k], minY, maxY)
         if (lockX && Math.abs([x, x + b0.w / 2, x + b0.w][lockX.k] - lockX.t) < 1e-6) g.x = lockX.t
         if (lockY && Math.abs([y, y + b0.h / 2, y + b0.h][lockY.k] - lockY.t) < 1e-6) g.y = lockY.t
       } else {

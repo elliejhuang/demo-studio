@@ -38,6 +38,10 @@ const TEXT = {
   // The ready-made titles (the Text button's menu). A template only marks how it was made;
   // 'lower-third' also shows the lines after the first one smaller (a place or role under a name).
   templates: { title: 'big centred title', 'lower-third': 'name and place label, low on the left', note: 'small note in the top corner' },
+  // color: any #rrggbb (left out: the preset's own); these are the swatches the editor offers.
+  colors: { '#ffffff': 'white', '#1a1a1f': 'black', '#5b5bf0': 'purple', '#ff8a3d': 'orange', '#38b6ff': 'blue' },
+  // shadow: false takes away the soft shadow under plain text or around a label (left out: it has one).
+  shadow: 'false for none, or leave it out',
 }
 // Vlog tools (editor/src/vlog.ts): transitions on the join before a clip, colour, looks, fades.
 const TRANSITIONS = ['dissolve', 'dip']
@@ -312,13 +316,16 @@ function problems(spec, current, media) {
       if (!inRange(o.start, 0, total) || !inRange(o.end, 0, total) || !(o.end > o.start))
         out.push(`${at} needs start < end inside the video (0 to ${total.toFixed(2)})`)
       if (typeof o.text !== 'string' || !o.text.trim()) out.push(`${at}.text must have some words in it`)
-      if (!inRange(o.x, 0, 1) || !inRange(o.y, 0, 1)) out.push(`${at} needs x and y between 0 and 1`)
+      // Text can go anywhere in the frame, out into the padding too (like boxes).
+      if (!inRange(o.x, F.x0, F.x1) || !inRange(o.y, F.y0, F.y1)) out.push(`${at} needs x and y inside the frame (x from ${F.x0} to ${F.x1}, y from ${F.y0} to ${F.y1}; 0 to 1 is the recording area)`)
       if (o.preset !== undefined && !(o.preset in TEXT.presets)) out.push(`${at}.preset must be one of ${Object.keys(TEXT.presets).join(', ')}`)
       if (o.weight !== undefined && !TEXT.weights.includes(o.weight)) out.push(`${at}.weight must be one of ${TEXT.weights.join(', ')}`)
       if (o.align !== undefined && !TEXT.aligns.includes(o.align)) out.push(`${at}.align must be one of ${TEXT.aligns.join(', ')}`)
       if (o.size !== undefined && !inRange(o.size, 0.5, 20)) out.push(`${at}.size must be between 0.5 and 20 (percent of the video's width)`)
       for (const k of ['fadeIn', 'fadeOut']) if (o[k] !== undefined && !inRange(o[k], 0, 5)) out.push(`${at}.${k} must be 0 to 5 seconds`)
       if (o.template !== undefined && !(o.template in TEXT.templates)) out.push(`${at}.template must be one of ${Object.keys(TEXT.templates).join(', ')}, or left out`)
+      if (o.color !== undefined && !(typeof o.color === 'string' && /^#[0-9a-f]{6}$/i.test(o.color))) out.push(`${at}.color must be a colour like "#ffffff", or left out`)
+      if (o.shadow !== undefined && o.shadow !== false) out.push(`${at}.shadow must be false (no shadow), or left out (a shadow)`)
     })
   }
   // Markers are the editor's own bookmarks (dropped with M): they follow their footage by
@@ -457,6 +464,8 @@ if (cmd === 'list') {
           y: o.y,
           preset: o.preset ?? TEXT.defaults.preset,
           ...(o.template ? { template: o.template } : {}),
+          ...(o.color ? { color: o.color } : {}),
+          ...(o.shadow === false ? { shadow: false } : {}),
           ...(o.start >= lay.total ? { note: 'never shows: it starts after the video ends' } : {}),
         })),
         textStyles: TEXT,

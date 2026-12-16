@@ -1250,14 +1250,26 @@ aside li .name-input {
   border-radius: 9px;
 }
 .title-btn {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
   padding: 0 10px;
   margin-left: -10px;
   border: 0;
   background: transparent;
   cursor: text;
   overflow: hidden;
+  white-space: pre;
+}
+/* Cut in the middle: the start gives way, a last part in brackets always shows. */
+.title-btn .t-head {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+.title-btn .t-tail {
+  flex: none;
+  margin-left: 0.28em;
 }
 .title-btn:hover {
   background: #e8e8ea;
@@ -2263,6 +2275,12 @@ details.fold > summary .small {
   z-index: 7;
   pointer-events: none;
 }
+/* Placed over the recording area (inline), it measures text in that area's widths but doesn't
+   clip it: text can sit anywhere in the frame, the stage's own edge is the only limit. */
+.stage > .ov-layer {
+  inset: auto;
+  container-type: inline-size;
+}
 .ov {
   position: absolute;
   visibility: hidden; /* the paint loop shows each one at its moment */
@@ -3187,14 +3205,14 @@ body.box-dragging * {
   cursor: var(--drag-cursor) !important;
 }
 /* A box out past the recording area, in the frame's padding: the area stops clipping what's on
-   it, and the main video, the comment pins and the text clip themselves to it instead.
+   it, and the main video and the comment pins clip themselves to it instead (text is never
+   clipped to it: it can go anywhere in the frame).
    (Without one, the area clips everything, as it always has.) */
 .screen.spill {
   overflow: visible;
 }
 .screen.spill > .main-box,
-.screen.spill > .pins-box,
-.screen.spill > .main-box:not([data-split]) ~ .ov-layer {
+.screen.spill > .pins-box {
   overflow: hidden;
   border-radius: inherit;
 }
@@ -4868,12 +4886,9 @@ aside[hidden] {
 .side-col.right {
   align-items: flex-end;
 }
-/* The name: small, wrapping on words, up to three lines (the full name is in its tooltip). */
+/* The name: small, wrapping on words, all of it (a column beside the video has the room). */
 .side-col .title-btn {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
+  display: block;
   max-width: calc(100% + 6px);
   height: auto;
   margin-left: -6px;
@@ -5420,8 +5435,7 @@ aside > * {
   color: #1a1a1f;
 }
 .help-link:focus-visible,
-.help-close:focus-visible,
-.help-cmd button:focus-visible {
+.help-close:focus-visible {
   outline: 2px solid #5b5bf0;
   outline-offset: 1px;
 }
@@ -5433,178 +5447,218 @@ aside > * {
 .side-rail .help-btn {
   margin-top: auto;
 }
-.help-layer {
+/* The card itself: white, rounded, a soft shadow and no border, just above the button that
+   opened it, growing out of that corner. */
+.help-pop {
   position: fixed;
-  inset: 0;
   z-index: 500;
-}
-.help-scrim {
-  position: absolute;
-  inset: 0;
-  background: rgba(20, 20, 30, 0.12);
-  animation: help-fade 0.2s ease both;
-}
-.help-sheet {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
   box-sizing: border-box;
-  width: min(380px, 100vw);
+  width: min(340px, calc(100vw - 16px));
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 22px 28px;
+  padding: 14px 16px 12px;
+  border-radius: 14px;
   background: #fff;
-  box-shadow: -12px 0 40px rgba(20, 20, 40, 0.16), -2px 0 8px rgba(20, 20, 40, 0.06);
+  box-shadow: 0 18px 48px rgba(20, 20, 40, 0.18), 0 2px 8px rgba(20, 20, 40, 0.08);
   color: #1a1a1f;
   font-size: 13px;
-  line-height: 1.45;
-  animation: help-in 0.22s cubic-bezier(0.2, 0, 0, 1) both;
+  line-height: 1.4;
+  transform-origin: 0 100%;
+  animation: help-in 0.16s cubic-bezier(0.2, 0, 0, 1) both;
+  outline: none;
 }
-.help-layer.leaving .help-sheet {
-  animation: help-out 0.16s ease-in both;
-}
-.help-layer.leaving .help-scrim {
-  animation: help-fade 0.16s ease-in reverse both;
+.help-pop.leaving {
+  animation: help-out 0.12s ease-in both;
 }
 @keyframes help-in {
   from {
-    transform: translateX(100%);
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
   }
 }
 @keyframes help-out {
   to {
-    transform: translateX(100%);
-  }
-}
-@keyframes help-fade {
-  from {
     opacity: 0;
+    transform: scale(0.97) translateY(4px);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .help-sheet,
-  .help-scrim,
-  .help-layer.leaving .help-sheet,
-  .help-layer.leaving .help-scrim {
+  .help-pop,
+  .help-pop.leaving {
     animation: none;
   }
 }
-.help-sheet header {
-  position: sticky;
-  top: 0;
-  z-index: 1;
+.help-pop header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 0 -22px;
-  padding: 16px 14px 10px 22px;
-  background: #fff;
+  margin: -4px -8px 6px 0;
 }
-.help-sheet h2 {
+.help-pop h2 {
   margin: 0;
-  font-size: 17px;
-  font-weight: 700;
+  font-size: 15px;
+  font-weight: 650;
 }
 .help-close {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #55555f;
+  color: #6a6a74;
   cursor: pointer;
 }
 .help-close:hover {
   background: #f0f0f2;
   color: #1a1a1f;
 }
-.help-sheet h3 {
-  margin: 22px 0 8px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: #6a6a74;
-}
-.help-sheet p {
+.help-pop p {
   margin: 0;
 }
-.help-note {
-  margin-bottom: 8px !important;
+.help-loop {
+  color: #3a3a44;
+}
+.help-pop h3 {
+  margin: 14px 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.help-muted {
   color: #6a6a74;
 }
-.help-step + .help-step {
-  margin-top: 12px;
+.help-steps {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
 }
-.help-step p {
-  margin-bottom: 5px;
+.help-steps li {
+  counter-increment: step;
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  row-gap: 4px;
 }
+.help-steps li::before {
+  content: counter(step);
+  grid-row: span 2;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ededfd;
+  color: #3d3dc4;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+.help-steps li + li {
+  margin-top: 10px;
+}
+/* A command: click it to copy. */
 .help-cmd {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 4px 4px 10px;
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 6px 0 10px;
+  border: 0;
   border-radius: 8px;
   background: #f2f2f4;
+  color: #1a1a1f;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.help-cmd:hover {
+  background: #e8e8ea;
 }
 .help-cmd code,
-.help-keys code {
+.help-files code {
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
   font-size: 12px;
 }
 .help-cmd code {
   flex: 1;
   min-width: 0;
-  overflow-x: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.help-cmd button {
+.help-copy {
   flex: none;
-  min-width: 64px;
-  height: 26px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 6px;
-  background: #e2e2e6;
-  font: inherit;
+  display: grid;
+  place-items: center;
+  min-width: 20px;
   font-size: 12px;
-  color: #3a3a44;
-  cursor: pointer;
+  color: #6a6a74;
 }
-.help-cmd button:hover {
-  background: #d8d8dd;
-}
-.help-cmd button.done {
-  background: #e4e4fd;
+.help-cmd.done .help-copy {
   color: #3d3dc4;
 }
-.help-list {
-  margin: 0;
-  padding-left: 20px;
+.help-cmd:focus-visible,
+.help-more summary:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 1px;
 }
-.help-list.plain {
-  padding-left: 16px;
-  margin-bottom: 8px;
+.help-extra {
+  margin: 12px 0 0;
+  padding: 10px 0 0 20px;
+  border-top: 1px solid #f0f0f2;
+  list-style: none;
 }
-.help-list li + li {
-  margin-top: 4px;
+.help-extra li {
+  display: grid;
+  row-gap: 4px;
+}
+.help-extra li + li {
+  margin-top: 8px;
+}
+.help-extra span {
+  color: #6a6a74;
+}
+/* Shortcuts and Files: folded rows, closed to start with. */
+.help-more {
+  margin-top: 10px;
+  border-top: 1px solid #f0f0f2;
+}
+.help-more + .help-more {
+  margin-top: 0;
+}
+.help-more summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+.help-more summary::-webkit-details-marker {
+  display: none;
+}
+.help-chev {
+  color: #8a8a94;
+  transition: transform 0.15s ease;
+}
+.help-more[open] .help-chev {
+  transform: rotate(90deg);
 }
 .help-keys {
-  margin: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px 12px;
+  margin: 0 0 8px;
 }
 .help-keys > div {
-  display: grid;
-  grid-template-columns: 96px 1fr;
-  gap: 10px;
-  align-items: baseline;
-  padding: 4px 0;
-}
-.help-keys.files > div {
-  grid-template-columns: 96px 1fr;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 .help-keys dt,
 .help-keys dd {
@@ -5612,18 +5666,35 @@ aside > * {
 }
 .help-keys dd {
   color: #3a3a44;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .help-keys kbd {
   display: inline-block;
-  min-width: 18px;
-  padding: 1px 6px;
+  min-width: 14px;
+  padding: 1px 5px;
   border-radius: 5px;
   background: #f0f0f2;
   box-shadow: inset 0 -1px 0 #dcdce0;
   font: inherit;
-  font-size: 12px;
+  font-size: 11.5px;
   text-align: center;
   white-space: nowrap;
+}
+.help-files {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  color: #3a3a44;
+}
+.help-files li + li {
+  margin-top: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .help-chev {
+    transition: none;
+  }
 }
 
 /* ---- Comments: plain actions (Mark done / Reopen, Delete) always showing, in the list and in
@@ -5668,4 +5739,147 @@ aside > * {
 .layer-card.picked {
   outline: 2px solid #5b5bf0;
   outline-offset: -1px;
+}
+
+/* ---- Timeline rows in your own order: drag a row by its name (a grip shows on hover). The row
+   lifts and follows the pointer, the others slide aside, and a line marks where it will go. ---- */
+.tl-rows {
+  display: flex;
+  flex-direction: column;
+}
+.ptl .tl-lanename.movable {
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.ptl .tl-lanename.movable:hover {
+  color: #ececf0;
+}
+.ptl .tl-lanename.lifted {
+  z-index: 10;
+  color: #ececf0;
+  cursor: grabbing;
+}
+.row-grip {
+  position: absolute;
+  left: -15px;
+  top: 50%;
+  display: flex;
+  margin-top: -6px;
+  color: #8a8a94;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.tl-lanename.movable:hover .row-grip,
+.tl-lanename.lifted .row-grip {
+  opacity: 1;
+}
+.ptl .row-lifted {
+  position: relative;
+  background: #38383f;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  opacity: 0.94;
+}
+.row-drop {
+  position: absolute;
+  left: calc(-1 * var(--gutter) - 6px);
+  right: 0;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 1px;
+  background: #8a8aff;
+  z-index: 10;
+  pointer-events: none;
+}
+.timeline.ptl.light .tl-lanename.movable:hover,
+.timeline.ptl.light .tl-lanename.lifted {
+  color: #1a1a1f;
+}
+.timeline.ptl.light .row-grip {
+  color: #8a8a94;
+}
+.timeline.ptl.light .row-lifted {
+  background: #e4e4e9;
+  box-shadow: 0 10px 28px rgba(26, 26, 31, 0.18);
+}
+.timeline.ptl.light .row-drop {
+  background: #5b5bf0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .row-grip {
+    transition: none;
+  }
+}
+
+/* The video stays put while you scroll to the timeline and the panels below it: the row it sits
+   in sticks to the top of the editor, and everything else scrolls under it. */
+.preview > .stage-row {
+  position: sticky;
+  top: 0;
+  z-index: 45;
+  margin: -12px 0 -12px;
+  padding: 12px 0;
+  background: #f1f1f2;
+}
+.side-col .title-btn .t-head,
+.side-col .title-btn .t-tail {
+  display: inline;
+  overflow: visible;
+  white-space: normal;
+}
+
+/* Text colour (swatches, and one more that opens the system picker) and its shadow switch. */
+.text-look {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+}
+.text-colors {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.text-color {
+  position: relative;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+  cursor: pointer;
+}
+.text-color.on {
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14), 0 0 0 2px #fff, 0 0 0 4px #5b5bf0;
+}
+.text-color:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 3px;
+}
+/* The picker's own swatch: a colour wheel until a colour of its own is chosen. */
+.text-color.custom {
+  display: block;
+  background: conic-gradient(#ff5a5a, #ffd23d, #5ad45a, #38b6ff, #8a5bf0, #ff5ad2, #ff5a5a);
+}
+.text-color.custom input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.text-color.custom span {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.text-color.custom:focus-within {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 3px;
 }

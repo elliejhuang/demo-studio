@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type CSSProperties } from 'react'
 import { overlayCss, type TextOverlay } from './overlay'
 
 // The text overlays drawn over the recording area. Which ones show, and how faded they
@@ -7,14 +7,20 @@ import { overlayCss, type TextOverlay } from './overlay'
 //
 // In the editor: press and drag an overlay to move it, click it to select it (its pop-up
 // opens under the Text lane), double-click it to type over its text.
+//
+// The layer sits exactly over the recording area (`place`), so x and y keep meaning fractions of
+// it, but it doesn't clip: text can go anywhere in the frame, out into the padding around the
+// recording too. Dragging is the editor's (`onDrag`): it snaps the text's own box to the frame,
+// the recording area and the other pictures and text, and keeps a little of it inside the frame.
 export function TextLayer(props: {
+  place?: CSSProperties
   overlays: TextOverlay[]
   selectedId: string | null
   editingId: string | null
   interactive: boolean
   register: (id: string) => (el: HTMLElement | null) => void
   onSelect: (id: string) => void
-  onMove: (id: string, x: number, y: number) => void
+  onDrag: (e: React.PointerEvent, o: TextOverlay, el: HTMLElement, onClick: () => void) => void
   onEdit: (id: string | null) => void
   onText: (id: string, text: string) => void
 }) {
@@ -23,27 +29,10 @@ export function TextLayer(props: {
 
   const press = (o: TextOverlay) => (e: React.PointerEvent) => {
     if (props.editingId === o.id) return // clicks inside the text being typed place the caret
-    e.preventDefault()
-    e.stopPropagation()
+    if (e.button !== 0) return
     props.onSelect(o.id)
-    const box = layerRef.current?.getBoundingClientRect()
-    if (!box) return
-    const x0 = e.clientX
-    const y0 = e.clientY
-    let moved = false
-    const near = (v: number) => (Math.abs(v - 0.5) < 0.012 ? 0.5 : v) // a light pull to the middle
-    const move = (ev: PointerEvent) => {
-      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return
-      moved = true
-      const x = Math.min(1, Math.max(0, o.x + (ev.clientX - x0) / box.width))
-      const y = Math.min(1, Math.max(0, o.y + (ev.clientY - y0) / box.height))
-      props.onMove(o.id, Math.round(near(x) * 1000) / 1000, Math.round(near(y) * 1000) / 1000)
-    }
-    const up = () => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
-      window.removeEventListener('pointercancel', up)
-      if (moved) return
+    // A press that doesn't move: a second one soon after on the same text types over it.
+    const tap = () => {
       const now = Date.now()
       const prev = lastTap.current
       if (prev && prev.id === o.id && now - prev.at < 400) {
@@ -51,13 +40,11 @@ export function TextLayer(props: {
         props.onEdit(o.id)
       } else lastTap.current = { id: o.id, at: now }
     }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
-    window.addEventListener('pointercancel', up)
+    props.onDrag(e, o, e.currentTarget as HTMLElement, tap)
   }
 
   return (
-    <div className={`ov-layer ${props.interactive ? '' : 'passive'}`} ref={layerRef}>
+    <div className={`ov-layer ${props.interactive ? '' : 'passive'}`} ref={layerRef} style={props.place}>
       {props.overlays.map((o) =>
         props.editingId === o.id ? (
           <InlineText
