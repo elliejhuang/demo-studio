@@ -42,6 +42,12 @@ const TEXT = {
   colors: { '#ffffff': 'white', '#1a1a1f': 'black', '#5b5bf0': 'purple', '#ff8a3d': 'orange', '#38b6ff': 'blue' },
   // shadow: false takes away the soft shadow under plain text or around a label (left out: it has one).
   shadow: 'false for none, or leave it out',
+  // caption: true marks an auto caption (the editor's Captions button, from the clip's speech).
+  // lowercase: true shows the words in lowercase. Captions share one look: clean (preset plain,
+  // size 3.4), boxed (preset dark, size 3) or bold (preset plain, size 5), all weight bold.
+  caption: 'true on auto captions (made from the speech); keep it on a caption you edit',
+  lowercase: 'true shows the text in lowercase, or leave it out',
+  captionLooks: { clean: { preset: 'plain', size: 3.4, weight: 'bold' }, boxed: { preset: 'dark', size: 3, weight: 'bold' }, bold: { preset: 'plain', size: 5, weight: 'bold' } },
 }
 // Vlog tools (editor/src/vlog.ts): transitions on the join before a clip, colour, looks, fades.
 const TRANSITIONS = ['dissolve', 'dip']
@@ -326,6 +332,8 @@ function problems(spec, current, media) {
       if (o.template !== undefined && !(o.template in TEXT.templates)) out.push(`${at}.template must be one of ${Object.keys(TEXT.templates).join(', ')}, or left out`)
       if (o.color !== undefined && !(typeof o.color === 'string' && /^#[0-9a-f]{6}$/i.test(o.color))) out.push(`${at}.color must be a colour like "#ffffff", or left out`)
       if (o.shadow !== undefined && o.shadow !== false) out.push(`${at}.shadow must be false (no shadow), or left out (a shadow)`)
+      if (o.caption !== undefined && o.caption !== true) out.push(`${at}.caption must be true (an auto caption), or left out`)
+      if (o.lowercase !== undefined && o.lowercase !== true) out.push(`${at}.lowercase must be true (shown in lowercase), or left out`)
     })
   }
   // Markers are the editor's own bookmarks (dropped with M): they follow their footage by
@@ -466,6 +474,8 @@ if (cmd === 'list') {
           ...(o.template ? { template: o.template } : {}),
           ...(o.color ? { color: o.color } : {}),
           ...(o.shadow === false ? { shadow: false } : {}),
+          ...(o.caption === true ? { caption: true } : {}),
+          ...(o.lowercase === true ? { lowercase: true } : {}),
           ...(o.start >= lay.total ? { note: 'never shows: it starts after the video ends' } : {}),
         })),
         textStyles: TEXT,
