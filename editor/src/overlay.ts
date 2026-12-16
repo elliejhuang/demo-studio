@@ -25,6 +25,11 @@ export interface TextOverlay {
   color?: string
   // false takes away the soft shadow (under plain text, or around a label). Left out: it has one.
   shadow?: false
+  // An auto caption (see captions.ts): made from the clip's speech by Captions, replaced when
+  // Captions runs again on that clip, and written to the .srt next to the export.
+  caption?: true
+  // Shows the text in lowercase (the words themselves are kept as typed). Captions use it.
+  lowercase?: true
 }
 
 // The text colours offered as swatches; any other #rrggbb can be picked too.
@@ -112,6 +117,8 @@ export function normalizeOverlay(o: Partial<TextOverlay> & { id: string; start: 
     ...(TEXT_TEMPLATE_IDS.includes(o.template as TextTemplate) ? { template: o.template } : {}),
     ...(isTextColor(o.color) ? { color: o.color.toLowerCase() } : {}),
     ...(o.shadow === false ? { shadow: false as const } : {}),
+    ...(o.caption === true ? { caption: true as const } : {}),
+    ...(o.lowercase === true ? { lowercase: true as const } : {}),
   }
 }
 
@@ -137,6 +144,7 @@ export function overlayCss(o: TextOverlay): CSSProperties {
     fontSize: `${o.size}cqw`,
     fontWeight: o.weight === 'bold' ? 650 : 450,
     textAlign: o.align,
+    ...(o.lowercase ? { textTransform: 'lowercase' as const } : {}),
   }
   // A colour of its own replaces the preset's; shadow: false takes the shadow away.
   const shade = o.shadow !== false

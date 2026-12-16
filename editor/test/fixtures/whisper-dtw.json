@@ -1,0 +1,134 @@
+{
+ "note": "whisper-cli -m ggml-base.en.bin -dtw base.en -nfa -ojf on `say \"Welcome to the studio. [[slnc 1200]] Today we caption a design demo in Figma.\"` (tokens trimmed to text, offsets, t_dtw). ffmpeg silencedetect=noise=-40dB:d=0.15 finds the pause at 1.277 to 2.702 s; speech ends at 5.037 s.",
+ "transcription": [
+  {
+   "text": " Welcome to the studio Today we caption a design demo in Figma",
+   "offsets": {
+    "from": 0,
+    "to": 5000
+   },
+   "tokens": [
+    {
+     "text": "[_BEG_]",
+     "offsets": {
+      "from": 0,
+      "to": 0
+     },
+     "t_dtw": -1
+    },
+    {
+     "text": " Welcome",
+     "offsets": {
+      "from": 10,
+      "to": 690
+     },
+     "t_dtw": 30
+    },
+    {
+     "text": " to",
+     "offsets": {
+      "from": 780,
+      "to": 990
+     },
+     "t_dtw": 50
+    },
+    {
+     "text": " the",
+     "offsets": {
+      "from": 990,
+      "to": 1240
+     },
+     "t_dtw": 60
+    },
+    {
+     "text": " studio",
+     "offsets": {
+      "from": 2000,
+      "to": 2000
+     },
+     "t_dtw": 112
+    },
+    {
+     "text": " Today",
+     "offsets": {
+      "from": 2000,
+      "to": 2460
+     },
+     "t_dtw": 278
+    },
+    {
+     "text": " we",
+     "offsets": {
+      "from": 2640,
+      "to": 2640
+     },
+     "t_dtw": 310
+    },
+    {
+     "text": " caption",
+     "offsets": {
+      "from": 2710,
+      "to": 3290
+     },
+     "t_dtw": 340
+    },
+    {
+     "text": " a",
+     "offsets": {
+      "from": 3290,
+      "to": 3370
+     },
+     "t_dtw": 366
+    },
+    {
+     "text": " design",
+     "offsets": {
+      "from": 3440,
+      "to": 3940
+     },
+     "t_dtw": 396
+    },
+    {
+     "text": " demo",
+     "offsets": {
+      "from": 3940,
+      "to": 4310
+     },
+     "t_dtw": 434
+    },
+    {
+     "text": " in",
+     "offsets": {
+      "from": 4310,
+      "to": 4490
+     },
+     "t_dtw": 452
+    },
+    {
+     "text": " Fig",
+     "offsets": {
+      "from": 4490,
+      "to": 4770
+     },
+     "t_dtw": 474
+    },
+    {
+     "text": "ma",
+     "offsets": {
+      "from": 4770,
+      "to": 5000
+     },
+     "t_dtw": 490
+    },
+    {
+     "text": "[_TT_250]",
+     "offsets": {
+      "from": 5000,
+      "to": 5000
+     },
+     "t_dtw": -1
+    }
+   ]
+  }
+ ]
+}
