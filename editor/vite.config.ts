@@ -1103,6 +1103,7 @@ interface ExportJob {
   cancelled: boolean
   phase?: 'audio'
   credits?: string[]
+  blurred?: number // frames rendered with motion blur
 }
 let job: ExportJob | null = null
 
@@ -1263,7 +1264,16 @@ function creditsFor(plan: AudioPlan) {
   return [...lines]
 }
 
-async function runExport(j: ExportJob, origin: string, width: number, fps: number) {
+// Motion blur: ffmpeg averages every BLUR_SUBS pictures into one frame (tmix). A frame that
+// moves is rendered at 2, 4 or 8 moments across a shutter of SHUTTER frames (centred on it),
+// more the further it moves, so the copies stay about 2 pixels apart up to 16 px of motion; each is sent
+// BLUR_SUBS / n times. A still frame is rendered once and sent BLUR_SUBS times, so it comes out
+// exactly as without blur and costs no extra render.
+const BLUR_SUBS = 8
+const SHUTTER = 0.5
+const blurSamples = (px: number) => (px < 2 ? 1 : px < 4 ? 2 : px < 8 ? 4 : 8)
+
+async function runExport(j: ExportJob, origin: string, width: number, fps: number, blur = false) {
   let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null
   let ffmpeg: ReturnType<typeof spawn> | null = null
   const out = uniqueOutput(j.name)
@@ -1284,7 +1294,8 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
 
     ffmpeg = spawn(
       'ffmpeg',
-      ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'mjpeg', '-i', '-',
+      ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(blur ? fps * BLUR_SUBS : fps), '-c:v', 'mjpeg', '-i', '-',
+       ...(blur ? ['-vf', `tmix=frames=${BLUR_SUBS},select=eq(mod(n\\,${BLUR_SUBS})\\,${BLUR_SUBS - 1}),setpts=N/(${fps}*TB)`, '-r', String(fps)] : []),
        '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', tmp],
       { stdio: ['pipe', 'ignore', 'pipe'] },
     )
@@ -1293,11 +1304,25 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     const closed = new Promise<number>((resolve) => ffmpeg!.on('close', (c) => resolve(c ?? 1)))
     ffmpeg.stdin?.on('error', () => {})
 
+    const send = async (jpg: Buffer) => {
+      if (!ffmpeg!.stdin!.write(jpg)) await new Promise((r) => ffmpeg!.stdin!.once('drain', r))
+    }
     for (let i = 0; i < info.times.length; i++) {
       if (j.cancelled) throw new Error('cancelled')
-      await page.evaluate(`window.__studio.renderFrame(${i})`)
-      const jpg = await page.screenshot({ type: 'jpeg', quality: 95 })
-      if (!ffmpeg.stdin!.write(jpg)) await new Promise((r) => ffmpeg!.stdin!.once('drain', r))
+      const n = blur ? blurSamples((await page.evaluate(`window.__studio.moving(${i}, ${SHUTTER})`)) as number) : 1
+      if (n > 1) {
+        for (let k = 0; k < n; k++) {
+          const sub = (k / (n - 1) - 0.5) * SHUTTER
+          await page.evaluate(`window.__studio.renderFrame(${i}, ${sub}, ${k > 0})`)
+          const jpg = await page.screenshot({ type: 'jpeg', quality: 95 })
+          for (let c = 0; c < BLUR_SUBS / n; c++) await send(jpg)
+        }
+        j.blurred = (j.blurred ?? 0) + 1
+      } else {
+        await page.evaluate(`window.__studio.renderFrame(${i})`)
+        const jpg = await page.screenshot({ type: 'jpeg', quality: 95 })
+        for (let k = 0; k < (blur ? BLUR_SUBS : 1); k++) await send(jpg)
+      }
       j.done = i + 1
     }
     ffmpeg.stdin!.end()
@@ -1364,11 +1389,12 @@ function exportPlugin(): Plugin {
             const name = url.searchParams.get('name') ?? ''
             const width = Math.min(3840, Math.max(640, Math.round(Number(url.searchParams.get('width')) || 1920)))
             const fps = [24, 30, 60].includes(Number(url.searchParams.get('fps'))) ? Number(url.searchParams.get('fps')) : 30
+            const blur = url.searchParams.get('blur') === '1'
             if (!name || badName(name) || (!fs.existsSync(path.join(PROJECTS, `${name}.json`)) && !hasRecording(name))) {
               return json(404, { error: 'Project not found.' })
             }
             job = { name, state: 'running', done: 0, total: 0, cancelled: false }
-            void runExport(job, `http://${req.headers.host}`, width, fps)
+            void runExport(job, `http://${req.headers.host}`, width, fps, blur)
             return json(202, { ok: true })
           }
           if (req.method === 'DELETE') {
