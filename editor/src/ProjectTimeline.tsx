@@ -4,6 +4,7 @@ import { soundTitle, type LibraryItem, type MusicTrack, type SoundCue } from './
 import { tilesOf, type ClipState, type Tile } from './clipOps'
 import { fmt, normalizeTrim, subtractRange, type EditState, type SpeedSection } from './edit'
 import type { TextOverlay } from './overlay'
+import type { CaptionPopProps } from './CaptionsPanel'
 import { LAYER_POP_W, LayerPopover, MusicPopover, SoundPopover, TEXT_POP_W, TextPopover, type LayerInfo } from './Popovers'
 import { freeTrack, inSection, isHiddenClick, layoutBoxes, projectTime, recordingTimeAt, shownClicks, zoomsFromClicks, type Layout } from './sequence.js'
 import { dropEmpty, MIN_TOTAL, round3, selIds, SpeedPopover, toggleSel, useReveal, ZoomPopover, zoomOfSel, type Sel } from './Timeline'
@@ -163,6 +164,8 @@ interface Props {
   // Split at scene changes, for a clip (its settings card has the button too).
   onSplitScenes?: (clipId: string) => void
   findingScenes?: boolean
+  // Auto captions: the clip card's Captions button, and a caption's own pop-up (CaptionsPanel.tsx).
+  captions?: { clipButton: (clipId: string) => React.ReactNode; popover: (o: TextOverlay) => CaptionPopProps | undefined }
   // Lets the video open a clip's or layer's settings card ('clip:<tile key>' or 'layer:<id>').
   cardApi?: { current: ((card: string) => void) | null }
   // The I / O range (project time), shown as a band across every row; Delete takes it out.
@@ -2312,6 +2315,7 @@ export function ProjectTimeline(p: Props) {
             findingScenes={p.findingScenes}
             onAutoColor={p.onAutoColor && p.meta(selTile.clip).camera ? () => p.onAutoColor!(selTile.clip.id) : undefined}
             autoColoring={p.autoColoring}
+            extra={p.captions && !p.meta(selTile.clip).image ? p.captions.clipButton(selTile.clip.id) : undefined}
           />
         )}
         {selJoin && w > 0 && (
@@ -2406,6 +2410,7 @@ export function ProjectTimeline(p: Props) {
             overlay={selText}
             style={popPlace((selText.start + selText.end) / 2, textTop + LANE_H, Math.min(TEXT_POP_W, w || TEXT_POP_W))}
             onChange={(patch) => patchText(selText.id, patch)}
+            captions={p.captions?.popover(selText)}
           />
         )}
         {selSound && w > 0 && (
@@ -2479,6 +2484,7 @@ function ClipPopover(props: {
   findingScenes?: boolean
   onAutoColor?: () => void
   autoColoring?: boolean
+  extra?: React.ReactNode // more actions (Captions)
 }) {
   const { tile, meta } = props
   const ref = useReveal()
@@ -2576,6 +2582,7 @@ function ClipPopover(props: {
             {props.findingScenes ? 'Finding scene changes…' : 'Split at scene changes'}
           </button>
         )}
+        {props.extra}
         <button onClick={props.onRemove} title="Take this out of the video (Delete). Undo brings it back.">
           Remove
         </button>

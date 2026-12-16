@@ -1,0 +1,252 @@
+{
+ "model": {
+  "type": "base"
+ },
+ "params": {
+  "language": "en"
+ },
+ "transcription": [
+  {
+   "timestamps": {
+    "from": "00:00:00,000",
+    "to": "00:00:00,050"
+   },
+   "offsets": {
+    "from": 0,
+    "to": 50
+   },
+   "text": ""
+  },
+  {
+   "timestamps": {
+    "from": "00:00:00,050",
+    "to": "00:00:00,360"
+   },
+   "offsets": {
+    "from": 50,
+    "to": 360
+   },
+   "text": " Hello"
+  },
+  {
+   "timestamps": {
+    "from": "00:00:00,360",
+    "to": "00:00:00,900"
+   },
+   "offsets": {
+    "from": 360,
+    "to": 900
+   },
+   "text": " there,"
+  },
+  {
+   "timestamps": {
+    "from": "00:00:00,900",
+    "to": "00:00:01,190"
+   },
+   "offsets": {
+    "from": 900,
+    "to": 1190
+   },
+   "text": " this"
+  },
+  {
+   "timestamps": {
+    "from": "00:00:01,190",
+    "to": "00:00:01,410"
+   },
+   "offsets": {
+    "from": 1190,
+    "to": 1410
+   },
+   "text": " is"
+  },
+  {
+   "timestamps": {
+    "from": "00:00:01,410",
+    "to": "00:00:01,420"
+   },
+   "offsets": {
+    "from": 1410,
+    "to": 1420
+   },
+   "text": " a"
+  },
+  {
+   "timestamps": {
+    "from": "00:00:01,420",
+    "to": "00:00:01,780"
+   },
+   "offsets": {
+    "from": 1420,
+    "to": 1780
+   },
+   "text": " quick"
+  },
+  {
+   "timestamps": {
+    "from": "00:00:01,780",
+    "to": "00:00:02,120"
+   },
+   "offsets": {
+    "from": 1780,
+    "to": 2120
+   },
+   "text": " demo"
+  },
+  {
+   "timestamps": {
+    "from": "00:00:02,120",
+    "to": "00:00:02,230"
+   },
+   "offsets": {
+    "from": 2120,
+    "to": 2230
+   },
+   "text": " of"
+  },
+  {
+   "timestamps": {
+    "from": "00:00:02,230",
+    "to": "00:00:02,600"
+   },
+   "offsets": {
+    "from": 2230,
+    "to": 2600
+   },
+   "text": " Figma"
+  },
+  {
+   "timestamps": {
+    "from": "00:00:02,600",
+    "to": "00:00:02,900"
+   },
+   "offsets": {
+    "from": 2600,
+    "to": 2900
+   },
+   "text": " Auto"
+  },
+  {
+   "timestamps": {
+    "from": "00:00:02,900",
+    "to": "00:00:03,490"
+   },
+   "offsets": {
+    "from": 2900,
+    "to": 3490
+   },
+   "text": " Layout,"
+  },
+  {
+   "timestamps": {
+    "from": "00:00:03,490",
+    "to": "00:00:03,770"
+   },
+   "offsets": {
+    "from": 3490,
+    "to": 3770
+   },
+   "text": " watch"
+  },
+  {
+   "timestamps": {
+    "from": "00:00:03,770",
+    "to": "00:00:03,870"
+   },
+   "offsets": {
+    "from": 3770,
+    "to": 3870
+   },
+   "text": " how"
+  },
+  {
+   "timestamps": {
+    "from": "00:00:03,870",
+    "to": "00:00:04,010"
+   },
+   "offsets": {
+    "from": 3870,
+    "to": 4010
+   },
+   "text": " the"
+  },
+  {
+   "timestamps": {
+    "from": "00:00:04,010",
+    "to": "00:00:04,290"
+   },
+   "offsets": {
+    "from": 4010,
+    "to": 4290
+   },
+   "text": " button"
+  },
+  {
+   "timestamps": {
+    "from": "00:00:04,290",
+    "to": "00:00:04,560"
+   },
+   "offsets": {
+    "from": 4290,
+    "to": 4560
+   },
+   "text": " grows"
+  },
+  {
+   "timestamps": {
+    "from": "00:00:04,560",
+    "to": "00:00:04,780"
+   },
+   "offsets": {
+    "from": 4560,
+    "to": 4780
+   },
+   "text": " when"
+  },
+  {
+   "timestamps": {
+    "from": "00:00:04,780",
+    "to": "00:00:04,880"
+   },
+   "offsets": {
+    "from": 4780,
+    "to": 4880
+   },
+   "text": " I"
+  },
+  {
+   "timestamps": {
+    "from": "00:00:04,880",
+    "to": "00:00:05,290"
+   },
+   "offsets": {
+    "from": 4880,
+    "to": 5290
+   },
+   "text": " type"
+  },
+  {
+   "timestamps": {
+    "from": "00:00:05,290",
+    "to": "00:00:05,700"
+   },
+   "offsets": {
+    "from": 5290,
+    "to": 5700
+   },
+   "text": " more"
+  },
+  {
+   "timestamps": {
+    "from": "00:00:05,700",
+    "to": "00:00:06,120"
+   },
+   "offsets": {
+    "from": 5700,
+    "to": 6120
+   },
+   "text": " text"
+  }
+ ]
+}

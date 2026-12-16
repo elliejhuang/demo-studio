@@ -45,6 +45,7 @@ import { normalizeOverlay, overlayOpacity, TEXT_TEMPLATES, type TextOverlay } fr
 import { TextLayer } from './TextLayer'
 import { PAUSE_DB, QUIET_MIN, talkPauses, type Quiet } from './pauses'
 import { SCENE_LEVELS, SCENE_NORMAL, sceneCuts, type SceneScore } from './scenes'
+import { useCaptions } from './CaptionsPanel'
 import {
   DEFAULT_FADE_SECONDS,
   LOOKS,
@@ -2012,6 +2013,7 @@ export function Preview({
     { label: 'Trim start to here', keys: '⌥[', onPick: () => trimToHere('start') },
     { label: 'Trim end to here', keys: '⌥]', onPick: () => trimToHere('end') },
     ...(range ? [{ label: `Delete range (${(range.b - range.a).toFixed(1)}s)`, keys: '⌫', onPick: deleteRange }] : []),
+    ...captions.menuItems(sel),
     {
       label: pin ? 'Comment here' : 'Comment',
       keys: 'C',
@@ -2431,6 +2433,18 @@ export function Preview({
     window.clearTimeout(toastTimer.current)
     if (!stay) toastTimer.current = window.setTimeout(() => setToast(null), actions?.length ? 8000 : 4500)
   }
+  // Auto captions (CaptionsPanel.tsx): the menu items, the clip card's button, a caption's pop-up, the .srt.
+  const captions = useCaptions({
+    overlays: doc.edit.overlays,
+    live,
+    setProject,
+    showToast,
+    pause,
+    seek: seekProject,
+    selectText: (id) => setSelected({ kind: 'text', id }),
+    newStep: () => (lastChangeAt.current = 0),
+    isImage: (m) => infoOf(m).data.source.kind === 'image',
+  })
   const [findingPauses, setFindingPauses] = useState(false)
   const removePauses = async () => {
     if (findingPauses) return
@@ -2952,7 +2966,7 @@ export function Preview({
     const outWidth = layoutFrame.aspect >= 1 ? exportWidth : Math.round((exportWidth * layoutFrame.aspect) / 2) * 2
     try {
       const fps = exportFps === 'match' ? sourceFps : exportFps
-      const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${outWidth}&fps=${fps}${motionBlur ? '&blur=1' : ''}`, { method: 'POST' })
+      const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${outWidth}&fps=${fps}${motionBlur ? '&blur=1' : ''}${captions.srtParam}`, { method: 'POST' })
       if (res.ok) setExp({ state: 'running', name, done: 0, total: 0 })
       else setExp({ state: 'error', name, error: ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not start the export.' })
     } catch {
@@ -3804,6 +3818,7 @@ export function Preview({
                       Softens fast zooms and cursor moves
                     </span>
                   </div>
+                  {captions.exportField}
                   <div className="export-go-row">
                     <button
                       className="btn"
@@ -4011,6 +4026,7 @@ export function Preview({
             onMenu={(x, y, t, sel) => openMenu(x, y, t, sel)}
             onSplitScenes={(id) => void splitScenes(id)}
             findingScenes={findingScenes}
+            captions={captions}
             onHideClick={hideClick}
             onHideKey={hideShortcut}
             onAddFiles={(files, to) => void addFiles(files, to)}
