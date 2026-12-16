@@ -32,10 +32,10 @@ const MIN_WIN = 1 // the closest you can zoom the timeline, in seconds (closer o
 // Vertical layout. The rows take these heights inline, so drags and pop-ups always know them.
 const RULER_H = 28
 const MAIN_H = 60 // the clips row; a layer's block is the same height
-const LANE_GAP = 10
+const LANE_GAP = 6
 const OV_ROW = MAIN_H + LANE_GAP // one overlay track: a block as tall as a clip, and a gap
 const OV_EMPTY = 44 // the empty overlay track shown before there are any layers
-const LANE_H = 40
+const LANE_H = 36
 const SOUND_H = 50 // sound effects as tags, with the music bar under them
 const FOCUS_H = 72 // the zoom lane with one zoom opened up
 const POP_W = 340
@@ -77,7 +77,7 @@ function rowTops(order: RowId[], h: Record<RowId, number>) {
   let y = RULER_H
   for (const id of order) {
     top[id] = y
-    y += h[id] + LANE_GAP
+    if (h[id]) y += h[id] + LANE_GAP // a hidden row (the empty On top one) takes no room
   }
   return top
 }
@@ -643,7 +643,9 @@ export function ProjectTimeline(p: Props) {
   // With no tracks yet, the empty one opens up to a full row while a clip is held over it, so
   // what it would become shows at its real height.
   const liftingTile = drag?.kind === 'tile' && drag.zone === 'track'
-  const ovH = tracks ? tracks * OV_ROW : liftingTile ? OV_ROW : OV_EMPTY
+  // The empty one only shows while a clip or a file is dragged, as somewhere to drop it.
+  const ovShown = tracks > 0 || drag?.kind === 'tile' || !!dropping
+  const ovH = tracks ? tracks * OV_ROW : liftingTile ? OV_ROW : ovShown ? OV_EMPTY : 0
   const zoomLaneH = focusView ? FOCUS_H : LANE_H
   const rowH: Record<RowId, number> = { layers: ovH, clips: MAIN_H, zoom: zoomLaneH, speed: LANE_H, text: LANE_H, sound: SOUND_H }
   const tops = rowTops(rowOrder, rowH)
@@ -722,8 +724,8 @@ export function ProjectTimeline(p: Props) {
     // The page scrolls under the pinned video: near the top of what's in view (just under the
     // video) or near the bottom, it scrolls along, so a row can be taken anywhere. The timeline
     // is measured afresh each time, since it moves as the page scrolls.
-    const scroller = rootRef.current?.closest('main') as HTMLElement | null
-    const pinned = document.querySelector('.preview > .stage-row')
+    const scroller = rootRef.current?.closest('.work, main') as HTMLElement | null
+    const pinned = rootRef.current?.querySelector('.ptl-head')
     const place = () => {
       const y = clamp(lastY - ref.current!.getBoundingClientRect().top - grab, RULER_H - 24, lowest + 24)
       to = slots.reduce((best, t, k) => (Math.abs(t - y) < Math.abs(slots[best] - y) ? k : best), from)
@@ -1770,7 +1772,7 @@ export function ProjectTimeline(p: Props) {
             their ends when the timeline is zoomed in), so a name never sits on a block. */}
         <div className="tl-gutter">
           {ROW_IDS.map((id) =>
-            id === 'zoom' && focusView ? (
+            !rowH[id] ? null : id === 'zoom' && focusView ? (
               <button key={id} className="tl-back" style={{ top: zoomTop + zoomLaneH / 2 }} onPointerDown={(e) => e.stopPropagation()} onClick={() => setSelected(null)}>
                 ‹ All zooms
               </button>
@@ -1827,7 +1829,7 @@ export function ProjectTimeline(p: Props) {
             take that order, so each row keeps its own place in the code. */}
         <div className="tl-rows" style={{ gap: LANE_GAP }}>
         {/* Overlay tracks: the highest track at the top. */}
-        <div className={`ov-tracks ${tracks ? '' : 'empty'}${rowCls('layers')}`} style={{ height: ovH, ...rowStyle('layers') }} onPointerDown={() => setSelected(null)}>
+        <div className={`ov-tracks ${tracks ? '' : 'empty'}${rowCls('layers')}`} style={{ height: ovH, ...rowStyle('layers'), ...(ovShown ? {} : { display: 'none' }) }} onPointerDown={() => setSelected(null)}>
           {!tracks && (
             <span
               className={`ov-hint ${drag || dropping?.zone === 'layer' ? 'on' : ''}`}
@@ -2779,7 +2781,6 @@ function JoinPopover(props: {
     <div className="tl-pop join-pop" style={props.style} ref={ref} onPointerEnter={props.onPointerEnter} onPointerLeave={props.onPointerLeave} onPointerDown={(e) => e.stopPropagation()}>
       <div className="pop-head">
         <strong>Transition</strong>
-        <span className="muted small">{t ? `${t.duration.toFixed(1)}s` : 'Straight cut'}</span>
       </div>
       <div className="chips" role="group" aria-label="Transition">
         {TRANSITIONS.map((x) => (

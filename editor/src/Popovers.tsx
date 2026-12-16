@@ -36,17 +36,18 @@ export function SoundPopover(props: {
         ))}
         {mine.map((m) => {
           const id = `library/${m.file}`
+          // One of yours named like a built-in ("Click") says it's yours, so the two can be told apart.
+          const dup = BUILTIN_SOUNDS.some((b) => b.title.toLowerCase() === m.title.trim().toLowerCase())
           return (
             <button key={id} className={cue.sound === id ? 'on' : ''} onClick={() => (props.onChange({ sound: id }), props.onListen(id, cue.volume))}>
-              {m.title}
+              {dup ? `${m.title} (yours)` : m.title}
             </button>
           )
         })}
       </div>
       <div className="pop-fields">
-        <Slider label="Volume" value={cue.volume} min={0} max={2} step={0.1} unit="" onChange={(volume) => props.onChange({ volume })} />
+        <Slider label="Volume" value={Math.round(cue.volume * 100)} min={0} max={200} step={10} unit="%" onChange={(v) => props.onChange({ volume: Math.round(v) / 100 })} />
       </div>
-      <p className="muted small pop-hint">Drag it along the Sound lane to move it. Find more sounds in the Audio panel below.</p>
     </div>
   )
 }
@@ -68,7 +69,7 @@ export function MusicPopover(props: {
         <PlayButton on={false} onClick={() => props.onListen(music.sound, music.volume)} />
       </div>
       <div className="pop-fields">
-        <Slider label="Volume" value={music.volume} min={0} max={1.5} step={0.05} unit="" onChange={(volume) => props.onChange({ volume })} />
+        <Slider label="Volume" value={Math.round(music.volume * 100)} min={0} max={150} step={5} unit="%" onChange={(v) => props.onChange({ volume: Math.round(v) / 100 })} />
         <Slider label="Fade in" value={music.fadeIn} min={0} max={10} step={0.5} unit="s" onChange={(fadeIn) => props.onChange({ fadeIn })} />
         <Slider label="Fade out" value={music.fadeOut} min={0} max={10} step={0.5} unit="s" onChange={(fadeOut) => props.onChange({ fadeOut })} />
         <Slider
@@ -82,7 +83,6 @@ export function MusicPopover(props: {
         />
       </div>
       {item?.credit && <p className="muted small pop-hint">This track needs a credit. It's saved next to your export as a -credits.txt file.</p>}
-      <p className="muted small pop-hint">The music plays under the whole video and loops if it's shorter. Press Delete to remove it.</p>
     </div>
   )
 }

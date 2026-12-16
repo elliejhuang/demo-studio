@@ -92,7 +92,6 @@ import {
   zoomSpan,
   zoomsFromClicks,
   type ClickPoint,
-  type EasingName,
   type Zoom,
   type ZoomSettings,
   zoomSettingsOf,
@@ -248,6 +247,20 @@ function defaultCover(data: EventsFile): Cover {
 // Export and the rest), and the gap between them and the video.
 const SIDE_MIN = 48
 const SIDE_GAP = 12
+// How tall the video may be, as a share of the window. The rest goes to the timeline, as in
+// iMovie; drag the line between them to trade space (remembered on this Mac, double-click resets).
+const VIEW_KEY = 'demo-studio:viewer-height'
+const VIEW_DEFAULT = 0.55
+const VIEW_MIN = 0.25
+const VIEW_MAX = 0.8
+const readView = () => {
+  try {
+    const v = Number(localStorage.getItem(VIEW_KEY))
+    return v >= VIEW_MIN && v <= VIEW_MAX ? v : VIEW_DEFAULT
+  } catch {
+    return VIEW_DEFAULT
+  }
+}
 
 const mediaSrc = (media: string, data: EventsFile) => `/recordings/${encodeURIComponent(media)}/${encodeURIComponent(data.video.file)}`
 
@@ -2871,13 +2884,26 @@ export function Preview({
   const SHAPE_KEYS = ['ratio'] as const
   const BACKGROUND_KEYS = ['kind', 'colorA', 'colorB', 'angle', 'solid', 'image', 'blur', 'padding', 'radius', 'shadow'] as const
   const lookIsDefault = (keys: readonly (keyof LookSettings)[]) => keys.every((k) => look[k] === DEFAULT_LOOK[k])
-  const resetLook = (keys: readonly (keyof LookSettings)[]) =>
+  const coverIsDefault = JSON.stringify(cover) === JSON.stringify(defaultCover(focusInfo.data))
+  // The Style tab's one Reset: the shape, background, colour look, fades, cursor and shortcut
+  // pills go back to how a new project starts. (The browser header is per clip and keeps its own.)
+  const LOOK_KEYS = [...SHAPE_KEYS, ...BACKGROUND_KEYS] as const
+  const styleIsDefault =
+    lookIsDefault(LOOK_KEYS) &&
+    !look.grade &&
+    !doc.fades &&
+    JSON.stringify(look.cursor ?? PLAIN_CURSOR) === JSON.stringify(DEFAULT_LOOK.cursor) &&
+    JSON.stringify(keySettingsOf(look.keys)) === JSON.stringify(keySettingsOf(undefined))
+  const resetStyle = () => {
     setLook((l) => {
-      const next = { ...l }
-      for (const k of keys) (next as Record<string, unknown>)[k] = DEFAULT_LOOK[k]
+      const next = { ...l, cursor: DEFAULT_LOOK.cursor }
+      for (const k of LOOK_KEYS) (next as Record<string, unknown>)[k] = DEFAULT_LOOK[k]
+      delete next.grade
+      delete next.keys
       return next
     })
-  const coverIsDefault = JSON.stringify(cover) === JSON.stringify(defaultCover(focusInfo.data))
+    setFades(() => undefined)
+  }
   const zoomIsDefault = JSON.stringify(zoom) === JSON.stringify(DEFAULT_ZOOM)
   const cursor: CursorSettings = look.cursor ?? PLAIN_CURSOR
   const setCursor = (c: CursorSettings) => setLook((l) => ({ ...l, cursor: c }))
@@ -3507,9 +3533,15 @@ export function Preview({
   )
 
   // Is there room beside the video for the top bar's controls? The video keeps its size (the
-  // width it can have, and no taller than 70% of the window), so this is about the space left
-  // either side of it: a wide 16:9 frame in a small window has none, and keeps the bar on top.
+  // width it can have, and no taller than its share of the window), so this is about the space
+  // left either side of it: a wide 16:9 frame in a small window has none, and keeps the bar on top.
   const previewRef = useRef<HTMLDivElement>(null)
+  const [viewH, setViewH] = useState(readView)
+  // Edit and Style each start at the top of the area under the video.
+  const workRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (workRef.current) workRef.current.scrollTop = 0
+  }, [mode])
   const [room, setRoom] = useState({ w: 0, vh: window.innerHeight })
   useEffect(() => {
     const el = previewRef.current
@@ -3524,8 +3556,41 @@ export function Preview({
       window.removeEventListener('resize', measure)
     }
   }, [])
-  const stageW = Math.min(room.w, 0.7 * room.vh * layoutFrame.aspect)
+  const stageW = Math.min(room.w, viewH * room.vh * layoutFrame.aspect)
   const sides = room.w > 0 && (room.w - stageW) / 2 - SIDE_GAP >= SIDE_MIN
+  // The line under the video: drag it to make the video taller or shorter.
+  const dragDivider = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    const y0 = e.clientY
+    const v0 = viewH
+    // Past the height the width allows, the video can't grow, so the line stops there too.
+    const most = Math.min(VIEW_MAX, room.w / layoutFrame.aspect / window.innerHeight)
+    let v = v0
+    const move = (ev: PointerEvent) => {
+      v = clamp(v0 + (ev.clientY - y0) / window.innerHeight, VIEW_MIN, Math.max(VIEW_MIN, most))
+      setViewH(v)
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      try {
+        localStorage.setItem(VIEW_KEY, String(Math.round(v * 1000) / 1000))
+      } catch {
+        // Private mode: it just isn't remembered.
+      }
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+  const resetDivider = () => {
+    setViewH(VIEW_DEFAULT)
+    try {
+      localStorage.removeItem(VIEW_KEY)
+    } catch {
+      // Private mode.
+    }
+  }
 
   if (exportMode) return stageEl
 
@@ -3541,9 +3606,8 @@ export function Preview({
         e.preventDefault()
         openMenu(e.clientX, e.clientY)
       }}
-      // Tall frames (a 9:16 shape, or a portrait video imported from a phone) would run off the
-      // screen, so cap them by height.
-      style={{ width: `min(100%, ${70 * layoutFrame.aspect}vh)` }}
+      // The video is capped by height (its share of the window), so the timeline keeps its room.
+      style={{ width: `min(100%, ${viewH * 100 * layoutFrame.aspect}vh)` }}
     >
       {stageEl}
       <div className="edit-plane">
@@ -3913,6 +3977,34 @@ export function Preview({
         </div>
       )}
 
+      <div
+        className="view-divider"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Video height"
+        aria-valuenow={Math.round(viewH * 100)}
+        aria-valuemin={VIEW_MIN * 100}
+        aria-valuemax={VIEW_MAX * 100}
+        tabIndex={0}
+        title="Drag to make the video bigger or smaller. Double-click resets."
+        onPointerDown={dragDivider}
+        onDoubleClick={resetDivider}
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+          e.preventDefault()
+          e.stopPropagation()
+          const v = clamp(viewH + (e.key === 'ArrowDown' ? 0.05 : -0.05), VIEW_MIN, VIEW_MAX)
+          setViewH(v)
+          try {
+            localStorage.setItem(VIEW_KEY, String(v))
+          } catch {
+            // Private mode.
+          }
+        }}
+      />
+
+      {/* Everything under the video scrolls on its own, so the video and the top bar stay put. */}
+      <div className="work" ref={workRef}>
       {mode === 'edit' && (
         <>
           <ProjectTimeline
@@ -4046,10 +4138,12 @@ export function Preview({
             autoColoring={autoColoring}
           />
 
+          {/* Comments show once there's one, or while you're placing one (C). */}
+          {(comments.length > 0 || commenting) && (
           <section className="panel comments">
             <div className="panel-head">
               <h3>
-                Comments
+                Comments{openComments.length > 0 && ' '}
                 {openComments.length > 0 && <span className="count">{openComments.length} open</span>}
               </h3>
               {openComments.length > 0 &&
@@ -4069,9 +4163,7 @@ export function Preview({
                 The agent picks this up within a few seconds. If nothing happens, start it with <code>node scripts/watch-reviews.mjs</code>, or run <code>/apply-comments</code> in Claude Code.
               </p>
             )}
-            {comments.length === 0 ? (
-              <p className="muted small">Press Comment (C), then click the spot you want changed.</p>
-            ) : (
+            {comments.length > 0 && (
               <ol className="comment-list">
                 {comments.map((c, i) => (
                   <li key={c.id} className={`${c.resolved ? 'done' : ''} ${c.id === activeComment ? 'on' : ''}`}>
@@ -4103,6 +4195,7 @@ export function Preview({
               </p>
             )}
           </section>
+          )}
 
           <AudioPanel
             edit={doc.edit}
@@ -4148,26 +4241,19 @@ export function Preview({
                   Reset
                 </button>
               </div>
+              {/* Zooms ease with a spring (a project saved with another easing keeps it), and
+                  follow cursor is set per zoom in its pop-up. */}
               <div className="fields" data-disabled={!zoom.enabled}>
                 <Slider label="Zoom level" value={zoom.level} min={1.2} max={3} step={0.1} unit="×" onChange={(v) => set('level', v)} />
-                <Slider label="Zoom in" value={zoom.easeIn} min={0.2} max={1.5} step={0.1} unit="s" onChange={(v) => set('easeIn', v)} />
-                <Slider label="Hold after click" value={zoom.hold} min={0} max={3} step={0.1} unit="s" onChange={(v) => set('hold', v)} />
-                <Slider label="Zoom out" value={zoom.easeOut} min={0.2} max={1.5} step={0.1} unit="s" onChange={(v) => set('easeOut', v)} />
-                <label className="field">
-                  <span>Easing</span>
-                  <select className="select" value={zoom.easing} onChange={(e) => set('easing', e.target.value as EasingName)}>
-                    <option value="spring">Smooth</option>
-                    <option value="smooth">Classic</option>
-                    <option value="snappy">Snappy</option>
-                    <option value="linear">Linear</option>
-                  </select>
-                </label>
               </div>
-              <div className="row-actions" data-disabled={!zoom.enabled}>
-                <Toggle on={zoom.follow} onChange={(on) => set('follow', on)} label="Follow cursor" />
-                <span className="muted small">While zoomed in, the camera glides to keep the cursor in view.</span>
-              </div>
-              <p className="muted small">These apply to every zoom you haven't changed by hand.</p>
+              <details className="more" data-disabled={!zoom.enabled}>
+                <summary>More</summary>
+                <div className="fields">
+                  <Slider label="Zoom in" value={zoom.easeIn} min={0.2} max={1.5} step={0.1} unit="s" onChange={(v) => set('easeIn', v)} />
+                  <Slider label="Hold after click" value={zoom.hold} min={0} max={3} step={0.1} unit="s" onChange={(v) => set('hold', v)} />
+                  <Slider label="Zoom out" value={zoom.easeOut} min={0.2} max={1.5} step={0.1} unit="s" onChange={(v) => set('easeOut', v)} />
+                </div>
+              </details>
               {focusInfo.realClicks.length === 0 && focusInfo.testClicks.length > 0 && (
                 <label className="check inline">
                   <input
@@ -4201,16 +4287,14 @@ export function Preview({
               aria-label="Move through the video"
               style={{ ['--pos' as string]: `${(time / Math.max(lay.total, 0.01)) * 100}%` }}
             />
+            <button className="reset-btn" disabled={styleIsDefault} onClick={resetStyle} title="Shape, background, colour, fades, cursor and shortcuts back to how a new project starts">
+              Reset all
+            </button>
           </div>
           <section className="panel">
             <div className="panel-head">
               <h3>Shape</h3>
-              <div className="row-actions">
-                <span className="muted small">{look.ratio === 'auto' && multi ? 'Fits the first clip' : RATIOS.find((r) => r.id === look.ratio)?.note}</span>
-                <button className="reset-btn" disabled={lookIsDefault(SHAPE_KEYS)} onClick={() => resetLook(SHAPE_KEYS)}>
-                  Reset
-                </button>
-              </div>
+              <span className="muted small">{look.ratio === 'auto' && multi ? 'Fits the first clip' : RATIOS.find((r) => r.id === look.ratio)?.note}</span>
             </div>
             <div className="tabs ratios">
               {RATIOS.map((r) => (
@@ -4225,9 +4309,6 @@ export function Preview({
           <section className="panel">
             <div className="panel-head">
               <h3>Background and frame</h3>
-              <button className="reset-btn" disabled={lookIsDefault(BACKGROUND_KEYS)} onClick={() => resetLook(BACKGROUND_KEYS)}>
-                Reset
-              </button>
             </div>
             <div className="tabs">
               {(['gradient', 'solid', 'image'] as BackgroundKind[]).map((k) => (
@@ -4291,20 +4372,6 @@ export function Preview({
           <section className="panel">
             <div className="panel-head">
               <h3>Colour and fades</h3>
-              <button
-                className="reset-btn"
-                disabled={!look.grade && !doc.fades}
-                onClick={() => {
-                  setLook((l) => {
-                    const n = { ...l }
-                    delete n.grade
-                    return n
-                  })
-                  setFades(() => undefined)
-                }}
-              >
-                Reset
-              </button>
             </div>
             <div className="chips look-chips" role="group" aria-label="Colour look for the whole video">
               {LOOKS.map((x) => (
@@ -4323,21 +4390,17 @@ export function Preview({
               <Toggle on={(doc.fades?.in ?? 0) > 0} onChange={(on) => setFades((f) => ({ ...f, in: on ? DEFAULT_FADE_SECONDS : 0 }))} label="Fade in from black" />
               <Toggle on={(doc.fades?.out ?? 0) > 0} onChange={(on) => setFades((f) => ({ ...f, out: on ? DEFAULT_FADE_SECONDS : 0 }))} label="Fade out to black" />
             </div>
-            <p className="muted small">The look goes over every clip and overlay. Each clip's own brightness, contrast, saturation and warmth are in its pop-up on the timeline (Edit).</p>
           </section>
 
           {hasCursor && (
             <section className="panel">
               <div className="panel-head">
                 <h3>Cursor</h3>
-                <button className="reset-btn" disabled={JSON.stringify(cursor) === JSON.stringify(DEFAULT_LOOK.cursor)} onClick={() => setCursor(DEFAULT_LOOK.cursor!)}>
-                  Reset
-                </button>
               </div>
               <div className="fields">
                 <div className="field">
                   <span>Smoothing</span>
-                  <div className="tabs" role="group" aria-label="Cursor smoothing">
+                  <div className="tabs fit" role="group" aria-label="Cursor smoothing">
                     {SMOOTHINGS.map((x) => (
                       <button key={x.id} className={cursor.smoothing === x.id ? 'on' : ''} aria-pressed={cursor.smoothing === x.id} onClick={() => setCursor({ ...cursor, smoothing: x.id })}>
                         {x.label}
@@ -4351,7 +4414,6 @@ export function Preview({
                 <Toggle on={cursor.hideIdle} onChange={(on) => setCursor({ ...cursor, hideIdle: on })} label="Hide when still" />
                 <Toggle on={cursor.press} onChange={(on) => setCursor({ ...cursor, press: on })} label="Press on click" />
               </div>
-              <p className="muted small">Smoothing takes the shake out of your mouse; clicks still land on the exact spot. Hide when still fades the cursor out after 1.5 s without moving.</p>
             </section>
           )}
 
@@ -4371,7 +4433,7 @@ export function Preview({
           <section className="panel">
             <div className="panel-head">
               <h3>
-                Browser header
+                Browser header{multi && ' '}
                 {multi && <span className="count">{clipLabel}</span>}
               </h3>
               <div className="row-actions">
@@ -4382,7 +4444,7 @@ export function Preview({
               </div>
             </div>
             <div className="fields" data-disabled={!cover.enabled}>
-              <Slider label="Height" value={cover.height} min={4} max={30} step={0.5} unit="%" onChange={(v) => setC('height', v)} note="Raise until your real tabs and bookmarks are fully covered." />
+              <Slider label="Height" value={cover.height} min={4} max={30} step={0.5} unit="%" onChange={(v) => setC('height', v)} />
               <label className="field">
                 <span>Tab title</span>
                 <input className="text" type="text" value={cover.label} placeholder="Site name" onChange={(e) => setC('label', e.target.value)} />
@@ -4447,10 +4509,10 @@ export function Preview({
                 }}
               />
             </div>
-            {multi && <p className="muted small">Each clip has its own header. Pick a clip on the timeline (Edit) to change its header.</p>}
           </section>
         </>
       )}
+      </div>
     </div>
   )
 }

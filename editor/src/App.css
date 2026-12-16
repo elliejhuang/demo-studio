@@ -765,18 +765,6 @@ main {
   transform-origin: top center;
   animation: pop-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.tl-pop::before {
-  content: '';
-  position: absolute;
-  top: -6px;
-  left: var(--caret);
-  width: 10px;
-  height: 10px;
-  background: #fff;
-  border-left: 1px solid #dcdce0;
-  border-top: 1px solid #dcdce0;
-  transform: translateX(-50%) rotate(45deg);
-}
 .pop-head {
   display: flex;
   align-items: center;
@@ -1447,14 +1435,6 @@ aside li .confirm-row button.danger {
   background: #5b5bf0;
 }
 
-/* Pop-ups: no pointer, and room to scroll past them. */
-.tl-pop::before {
-  display: none;
-}
-.preview {
-  padding-bottom: 40vh;
-}
-
 /* Number steppers in place of sliders. */
 .stepper {
   display: inline-flex;
@@ -1883,8 +1863,8 @@ details.fold > summary h3 {
 .comments .panel-head {
   margin-bottom: 6px;
 }
-.comments h3 .count {
-  margin-left: 6px;
+.panel-head h3 .count {
+  margin-left: 4px;
   padding: 1px 7px;
   border-radius: 9px;
   background: #ecebfd;
@@ -5812,17 +5792,12 @@ aside > * {
   }
 }
 
-/* The video stays put while you scroll to the timeline and the panels below it: the row it sits
-   in sticks to the top of the editor, and everything else scrolls under it. Its padding (the strip
-   of background above the video once it's pinned) is exactly the gap between the rows, so it never
-   reaches up over the top bar: a bigger one sat over the bottom of Export MP4 and cut it off. */
+/* The video stays put: everything under it scrolls in its own area (.work). The row sits above
+   that area so the top bar's pop-ups (Export, Versions) can open down over the timeline. */
 .preview > .stage-row {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 45;
-  margin: -8px 0;
-  padding: 8px 0;
-  background: #f1f1f2;
+  flex: none;
 }
 /* The top bar's pop-ups (Export, Versions) open down over the pinned video. */
 .preview > .mode-bar {
@@ -5997,4 +5972,105 @@ aside > * {
 .export-go-row .btn:not(.primary) {
   border: 0;
   background: #e8e8ea;
+}
+
+/* ---- The editor fills the window, as in iMovie: the video on top (its share of the height set
+   by the line under it), then the timeline and everything else in their own scroll area, with the
+   timeline's tool row pinned to its top. ---- */
+main:has(> .preview) {
+  overflow: hidden;
+  padding-top: 14px;
+  padding-bottom: 0;
+}
+.preview {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.view-divider {
+  position: relative;
+  z-index: 44;
+  flex: none;
+  height: 10px;
+  margin: -6px 0 -4px;
+  cursor: row-resize;
+  touch-action: none;
+}
+.view-divider::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 40px;
+  height: 3px;
+  margin-left: -20px;
+  border-radius: 2px;
+  background: #d4d4d9;
+  transition: background 0.15s;
+}
+.view-divider:hover::before,
+.view-divider:focus-visible::before {
+  background: #5b5bf0;
+}
+.view-divider:focus-visible {
+  outline: none;
+}
+.work {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 14px;
+}
+.work > * {
+  flex: none;
+}
+.work .ptl-head {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  margin: -10px -18px -4px calc(-1 * var(--gutter) - 18px);
+  padding: 10px 18px 6px;
+  border-radius: 14px 14px 0 0;
+  background: #2c2c31;
+}
+.work .timeline.ptl.light .ptl-head {
+  background: #f0f0f3;
+  box-shadow: inset 1px 1px 0 #e2e2e7, inset -1px 0 0 #e2e2e7;
+}
+/* A segmented control as wide as its options, not the whole field. */
+.tabs.fit {
+  width: fit-content;
+  max-width: 100%;
+}
+/* Inside More, the extra commands sit flush, with the folders under them. */
+.help-more .help-extra {
+  margin: 0 0 10px;
+  padding: 0;
+  border-top: 0;
+}
+/* A small "More" fold inside a panel (the auto zoom timing). */
+details.more > summary {
+  width: fit-content;
+  list-style: none;
+  font-size: 13px;
+  color: #6a6a74;
+  cursor: pointer;
+}
+details.more > summary::-webkit-details-marker {
+  display: none;
+}
+details.more > summary::after {
+  content: '›';
+  display: inline-block;
+  margin-left: 6px;
+  transition: transform 0.15s;
+}
+details.more[open] > summary::after {
+  transform: rotate(90deg);
+}
+details.more > .fields {
+  margin-top: 10px;
 }

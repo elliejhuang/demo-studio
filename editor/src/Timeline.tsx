@@ -130,8 +130,6 @@ export function ZoomPopover(props: {
       {pan ? (
         <div className="pop-fields">
           <Slider label="Pan time" value={pan.glide ?? Math.max(MIN_GLIDE, r.easeIn)} min={0} max={5} step={0.1} unit="s" onChange={(v) => props.onPan(pan.id, { glide: v })} />
-          <Slider label="Pan to, left to right" value={pan.x} min={0} max={1} step={0.05} unit="" onChange={(v) => props.onPan(pan.id, { x: v })} />
-          <Slider label="Pan to, top to bottom" value={pan.y} min={0} max={1} step={0.05} unit="" onChange={(v) => props.onPan(pan.id, { y: v })} />
           <div className="pop-actions">
             <button onClick={props.onRemovePan}>Remove pan</button>
           </div>
@@ -139,16 +137,9 @@ export function ZoomPopover(props: {
       ) : (
         <div className="pop-fields">
           <Slider label="Zoom level" value={r.level} min={1.2} max={3} step={0.1} unit="×" onChange={(v) => onChange({ level: v })} />
-          <Slider label="Focus left to right" value={zoom.x} min={0} max={1} step={0.05} unit="" onChange={(v) => onChange({ x: v })} />
-          <Slider label="Focus top to bottom" value={zoom.y} min={0} max={1} step={0.05} unit="" onChange={(v) => onChange({ y: v })} />
           <Toggle on={r.follow} onChange={(on) => onChange({ follow: on })} label="Follow cursor" />
         </div>
       )}
-      <p className="muted small pop-hint">
-        {pan
-          ? 'Drag the video to choose where this pan goes. Drag its mark on the zoom to change when it gets there.'
-          : 'Drag the video to move where the zoom looks. Drag the zoom’s edges to make it longer or shorter, or the line between two colours to change where one part ends.'}
-      </p>
     </div>
   )
 }
@@ -171,7 +162,6 @@ export function SpeedPopover(props: { rate: number; style: React.CSSProperties; 
           </button>
         ))}
       </div>
-      <p className="muted small pop-hint">Drag the block's edges to choose where it starts and ends.</p>
     </div>
   )
 }

@@ -278,7 +278,6 @@ export function CaptionPopover(props: CaptionPopProps & { overlay: TextOverlay; 
           <button onClick={() => setConfirmRemove(true)}>Remove all captions</button>
         )}
       </div>
-      <p className="muted small pop-hint">The look applies to every caption. Drag a caption's edges on the Text lane to retime it.</p>
     </div>
   )
 }
