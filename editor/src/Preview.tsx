@@ -43,6 +43,7 @@ import { normalizeOverlay, overlayOpacity, TEXT_TEMPLATES, type TextOverlay } fr
 import { TextLayer } from './TextLayer'
 import { PAUSE_DB, QUIET_MIN, talkPauses, type Quiet } from './pauses'
 import { SCENE_LEVELS, SCENE_NORMAL, sceneCuts, type SceneScore } from './scenes'
+import { useCaptions } from './CaptionsPanel'
 import {
   DEFAULT_FADE_SECONDS,
   LOOKS,
@@ -1740,6 +1741,7 @@ export function Preview({
     { label: 'Text', keys: 'T', onPick: () => addText() },
     { label: 'Split', keys: '⌘B', onPick: splitAtPlayhead },
     ...(sceneClip ? [{ label: findingScenes ? 'Finding scene changes…' : 'Split at scene changes', disabled: findingScenes, onPick: () => void splitScenes(sceneClip) }] : []),
+    ...captions.menuItems(sel),
     {
       label: pin ? 'Comment here' : 'Comment',
       keys: 'C',
@@ -1955,6 +1957,18 @@ export function Preview({
     window.clearTimeout(toastTimer.current)
     if (!stay) toastTimer.current = window.setTimeout(() => setToast(null), actions?.length ? 8000 : 4500)
   }
+  // Auto captions (CaptionsPanel.tsx): the menu items, the clip card's button, a caption's pop-up, the .srt.
+  const captions = useCaptions({
+    overlays: doc.edit.overlays,
+    live,
+    setProject,
+    showToast,
+    pause,
+    seek: seekProject,
+    selectText: (id) => setSelected({ kind: 'text', id }),
+    newStep: () => (lastChangeAt.current = 0),
+    isImage: (m) => infoOf(m).data.source.kind === 'image',
+  })
   const [findingPauses, setFindingPauses] = useState(false)
   const removePauses = async () => {
     if (findingPauses) return
@@ -2460,7 +2474,7 @@ export function Preview({
     // The size menu is the longest side, so portrait shapes come out e.g. 1080×1920.
     const outWidth = layoutFrame.aspect >= 1 ? exportWidth : Math.round((exportWidth * layoutFrame.aspect) / 2) * 2
     try {
-      const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${outWidth}&fps=30`, { method: 'POST' })
+      const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${outWidth}&fps=30${captions.srtParam}`, { method: 'POST' })
       if (res.ok) setExp({ state: 'running', name, done: 0, total: 0 })
       else setExp({ state: 'error', name, error: ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not start the export.' })
     } catch {
@@ -3285,6 +3299,7 @@ export function Preview({
                       Brings the sound to YouTube's level
                     </span>
                   </div>
+                  {captions.exportField}
                   <button
                     className="btn primary export-go"
                     onClick={() => {
@@ -3474,6 +3489,7 @@ export function Preview({
             onMenu={(x, y, t, sel) => openMenu(x, y, t, sel)}
             onSplitScenes={(id) => void splitScenes(id)}
             findingScenes={findingScenes}
+            captions={captions}
             onHideClick={hideClick}
             onAddFiles={(files, to) => void addFiles(files, to)}
             onAddLayerFiles={(files, at, track) => void addLayerFile(files, at, track)}

@@ -14,6 +14,7 @@ import {
   groupLines,
   makeCaptions,
   parseWhisperJson,
+  refineWords,
   srtTime,
   toSrt,
   wordsToProject,
@@ -48,6 +49,35 @@ test('whisper: empty segments and sound tags are dropped, lone punctuation joins
   ])
   assert.deepEqual(parseWhisperJson(null), [])
   assert.deepEqual(parseWhisperJson({ transcription: 'nope' }), [])
+})
+
+const dtwFixture = JSON.parse(fs.readFileSync(new URL('./fixtures/whisper-dtw.json', import.meta.url), 'utf8'))
+
+test('parses a real whisper-cli -ojf run with DTW: tokens join into words, each with its DTW moment', () => {
+  const words = parseWhisperJson(dtwFixture)
+  assert.equal(words.map((w) => w.text).join(' '), 'Welcome to the studio Today we caption a design demo in Figma')
+  assert.deepEqual(words[0], { t: 0.01, end: 0.69, text: 'Welcome', at: 0.3 })
+  assert.deepEqual(words.at(-1), { t: 4.49, end: 5, text: 'Figma', at: 4.74 }) // " Fig" + "ma"
+})
+
+test('word times are tidied with the pauses: within 0.3 s of the real speech', () => {
+  // The real pause in the fixture's sound is 1.277 to 2.702 s. Raw whisper says "studio" is at 2.00 s
+  // and "Today" starts at 2.00 s, 0.7 s early.
+  const raw = parseWhisperJson(dtwFixture)
+  assert.equal(raw.find((w) => w.text === 'Today')!.t, 2)
+  const words = refineWords(raw, [{ start: 1.277, end: 2.702 }, { start: 5.037, end: 5.238 }])
+  const studio = words.find((w) => w.text === 'studio')!
+  const today = words.find((w) => w.text === 'Today')!
+  assert.ok(Math.abs(studio.end - 1.277) < 0.3, `studio ends at ${studio.end}`)
+  assert.ok(Math.abs(today.t - 2.702) < 0.3, `Today starts at ${today.t}`)
+  const lines = groupLines(words)
+  console.log(lines.map((l) => `  ${srtTime(l.start)} → ${srtTime(l.end)}  ${l.text}`).join('\n'))
+  assert.equal(lines[0].text, 'Welcome to the studio')
+  assert.ok(Math.abs(lines[0].start - 0) < 0.3 && Math.abs(lines[0].end - 1.277) < 0.3)
+  assert.ok(Math.abs(lines[1].start - 2.702) < 0.3)
+  assert.ok(Math.abs(lines.at(-1)!.end - 5.037) < 0.3)
+  // Without any pauses to go on, words keep whisper's times (only start ≤ at ≤ end is made true).
+  assert.deepEqual(refineWords([{ t: 1, end: 2, text: 'a', at: 2.5 }], []), [{ t: 1, end: 2.5, text: 'a', at: 2.5 }])
 })
 
 // ---- recording time to project time ------------------------------------------------------

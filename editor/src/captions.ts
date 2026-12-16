@@ -7,38 +7,76 @@ import { keptRuns, projectTime, type Layout } from './sequence.js'
 import type { TextOverlay } from './overlay.ts'
 
 // One spoken word, in seconds. From the server: recording time. After `wordsToProject`: project time.
+// `at` (from the server only): a moment inside the word from whisper's DTW alignment, which is
+// steadier than its start and end around pauses (see `refineWords`).
 export interface Word {
   t: number
   end: number
   text: string
+  at?: number
 }
 
 // ---- Reading whisper.cpp's output ---------------------------------------------------------
-// `whisper-cli -ml 1 -sow -oj` writes one segment per word:
-//   { transcription: [{ offsets: { from: 50, to: 360 }, text: " Hello" }, …] }  (milliseconds)
-// Empty segments and sound tags ("[BLANK_AUDIO]", "(music)", "♪") are left out; punctuation on
-// its own joins the word before it.
+// Takes either shape whisper-cli writes, in milliseconds:
+//   -ojf (full, what the server uses):  { transcription: [{ tokens: [{ text: " Fig", offsets: { from, to }, t_dtw: 474 }, { text: "ma", … }] }] }
+//   -ml 1 -sow -oj (a segment per word): { transcription: [{ offsets: { from: 50, to: 360 }, text: " Hello" }] }
+// A piece starting with a space starts a new word; one without (the rest of a word, or
+// punctuation) joins the word before. Special tokens ("[_BEG_]"), empty pieces and sound tags
+// ("[BLANK_AUDIO]", "(music)", "♪") are left out. t_dtw is in hundredths of a second, -1 when off.
 export function parseWhisperJson(json: unknown, offset = 0): Word[] {
   const list = (json as { transcription?: unknown })?.transcription
   if (!Array.isArray(list)) return []
+  type Piece = { text?: unknown; offsets?: { from?: number; to?: number }; t_dtw?: number }
+  const pieces: Piece[] = []
+  for (const seg of list as (Piece & { tokens?: Piece[] })[]) {
+    if (Array.isArray(seg?.tokens)) pieces.push(...seg.tokens)
+    else if (seg) pieces.push(seg)
+  }
   const words: Word[] = []
-  for (const seg of list as { offsets?: { from?: number; to?: number }; text?: unknown }[]) {
-    const text = typeof seg?.text === 'string' ? seg.text.trim() : ''
-    const from = Number(seg?.offsets?.from)
-    const to = Number(seg?.offsets?.to)
-    if (!text || !Number.isFinite(from) || !Number.isFinite(to)) continue
-    if (/^[[(].*[\])]$/.test(text) || /^[♪*]+$/.test(text)) continue
-    const t = round3(from / 1000 + offset)
+  let cur: Word | null = null
+  const close = () => {
+    if (cur && cur.text && !/^[[(].*[\])]$/.test(cur.text) && !/^[♪*]+$/.test(cur.text)) words.push(cur)
+    cur = null
+  }
+  for (const p of pieces) {
+    const raw = typeof p?.text === 'string' ? p.text : ''
+    const from = Number(p?.offsets?.from)
+    const to = Number(p?.offsets?.to)
+    if (!raw.trim() || /^\[_/.test(raw.trim()) || !Number.isFinite(from) || !Number.isFinite(to)) continue
     const end = round3(Math.max(to, from) / 1000 + offset)
-    if (/^[.,!?;:%…'")\]-]+$/.test(text) && words.length) {
-      const prev = words[words.length - 1]
-      prev.text += text
-      prev.end = Math.max(prev.end, end)
+    const prev: Word | null = cur ?? words[words.length - 1] ?? null
+    if (!/^\s/.test(raw) && prev) {
+      // The rest of a word, or punctuation after it.
+      if (!cur) words.pop() // the word before was already closed: reopen it
+      cur = prev
+      cur.text += raw.trim()
+      cur.end = Math.max(cur.end, end)
       continue
     }
-    words.push({ t, end, text })
+    close()
+    cur = { t: round3(from / 1000 + offset), end, text: raw.trim() }
+    if (typeof p.t_dtw === 'number' && p.t_dtw >= 0) cur.at = round3(p.t_dtw / 100 + offset)
   }
+  close()
   return words
+}
+
+// whisper's own word times drift around pauses: the word before a pause often runs on into it,
+// and the word after starts early, by up to a second. Quiet stretches of the sound (`silences`,
+// e.g. ffmpeg silencedetect) fix that: a word never starts or ends inside a quiet stretch on the
+// far side of its `at`. A word ending in one is pulled back to where it starts, a word starting
+// in one is pushed on to where it ends.
+export function refineWords(words: Word[], silences: { start: number; end: number }[]): Word[] {
+  return words.map((w) => {
+    const at = w.at ?? (w.t + w.end) / 2
+    let t = Math.min(w.t, at)
+    let end = Math.max(w.end, at)
+    for (const s of silences) {
+      if (t > s.start && t < s.end && at >= s.end) t = s.end
+      if (end > s.start && end < s.end && at <= s.start) end = s.start
+    }
+    return { ...w, t: round3(t), end: round3(Math.max(end, t)) }
+  })
 }
 
 // A clip's timing (the fields of its EditState that move footage), spelled out so this file

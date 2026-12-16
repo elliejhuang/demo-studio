@@ -6,8 +6,8 @@
 //
 // The sound is the recording's mic.wav when it has one (moved by its `start`, see
 // docs/recorder-events.md), otherwise the video's own sound, otherwise system.wav. It goes to a
-// 16 kHz mono WAV in the temp folder, through `whisper-cli -ml 1 -sow -oj` (one segment per
-// word), and the words are kept in the same cache as the waveform (`demo-studio-analysis/` in
+// 16 kHz mono WAV in the temp folder, through `whisper-cli -ojf` with DTW token timing, and the
+// word times are tidied with the sound's pauses (`refineWords`). The words are kept in the same cache as the waveform (`demo-studio-analysis/` in
 // the system's temp folder, keyed by file, size and time), so nothing is written to recordings/.
 // Roughly 25x faster than real time on Apple silicon with the base.en model (a 23-minute video
 // takes about a minute).
@@ -17,10 +17,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Plugin } from 'vite'
-import { parseWhisperJson, toSrt, type Word } from '../src/captions.ts'
+import { parseWhisperJson, refineWords, toSrt, type Word } from '../src/captions.ts'
 
 const ANALYSIS_DIR = path.join(os.tmpdir(), 'demo-studio-analysis')
-const CACHE_VERSION = 'words-v1'
+const CACHE_VERSION = 'words-v2'
 
 // whisper-cli: $DEMO_STUDIO_WHISPER, else Homebrew's, else whatever is on the PATH.
 function whisperBin() {
@@ -79,6 +79,18 @@ function run(cmd: string, args: string[], onErr?: (chunk: string) => void) {
   })
 }
 
+// The quiet stretches in the speech band (as "Remove pauses" hears them), for tidying word times.
+async function pausesOf(wav: string) {
+  let log = ''
+  await run('ffmpeg', ['-hide_banner', '-nostats', '-i', wav, '-af', 'highpass=f=200,lowpass=f=3400,silencedetect=noise=-35dB:d=0.2', '-f', 'null', '-'], (c) => (log += c)).catch(() => {})
+  const out: { start: number; end: number }[] = []
+  for (const m of log.matchAll(/silence_(start|end): (-?[\d.]+)/g)) {
+    if (m[1] === 'start') out.push({ start: Number(m[2]), end: Infinity })
+    else if (out.length) out[out.length - 1].end = Number(m[2])
+  }
+  return out
+}
+
 // One transcription at a time (whisper uses the whole GPU); the rest wait their turn.
 let queue: Promise<unknown> = Promise.resolve()
 const progress = new Map<string, number>()
@@ -102,11 +114,14 @@ function transcribe(file: string, model: string, onProgress: (p: number) => void
       const wav = path.join(tmp, 'speech.wav')
       onProgress(0)
       await run('ffmpeg', ['-y', '-v', 'error', '-i', file, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav])
-      await run(whisperBin(), ['-m', model, '-f', wav, '-ml', '1', '-sow', '-oj', '-of', path.join(tmp, 'words'), '-np', '-pp'], (chunk) => {
+      // DTW token times (they need flash attention off) for the models that have them.
+      const preset = path.basename(model).match(/^ggml-((?:tiny|base|small|medium)(?:\.en)?|large-v[123]|large-v3-turbo)\.bin$/)?.[1]
+      const dtw = preset ? ['-dtw', preset, '-nfa'] : []
+      await run(whisperBin(), ['-m', model, '-f', wav, ...dtw, '-ojf', '-of', path.join(tmp, 'words'), '-np', '-pp'], (chunk) => {
         const m = [...chunk.matchAll(/progress\s*=\s*(\d+)%/g)].pop()
         if (m) onProgress(Number(m[1]) / 100)
       })
-      const words = parseWhisperJson(JSON.parse(fs.readFileSync(path.join(tmp, 'words.json'), 'utf8')))
+      const words = refineWords(parseWhisperJson(JSON.parse(fs.readFileSync(path.join(tmp, 'words.json'), 'utf8'))), await pausesOf(wav))
       try {
         fs.mkdirSync(ANALYSIS_DIR, { recursive: true })
         fs.writeFileSync(disk, JSON.stringify(words))
