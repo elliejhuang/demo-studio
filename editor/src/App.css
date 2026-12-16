@@ -5931,16 +5931,41 @@ aside > * {
   top: 5px;
   width: 22px;
 }
-/* Remove pauses and its Gentle / Tight choice, as one control. */
+/* Remove pauses and its Gentle / Tight choice, as one control: the choice is a quiet
+   select that reads like the toolbar's own buttons. */
 .pause-tool {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
 }
-.pause-tool .pause-mode {
+.ptl-head .tl-toolbar .pause-mode {
+  appearance: none;
   width: auto;
   min-width: 0;
-  padding-right: 22px;
+  height: 30px;
+  margin-left: -6px;
+  padding: 0 22px 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a8a94' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 8px center / 9px 6px;
+  color: #a9a9b3;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.ptl-head .tl-toolbar .pause-mode:hover {
+  background-color: #4c4c54;
+  color: #ececf0;
+}
+.ptl-head .tl-toolbar .pause-mode:focus-visible {
+  outline: 2px solid #8a8aff;
+  outline-offset: -2px;
+}
+.timeline.ptl.light .ptl-head .tl-toolbar .pause-mode {
+  color: #5f5f69;
+}
+.timeline.ptl.light .ptl-head .tl-toolbar .pause-mode:hover {
+  background-color: #d6d6dc;
+  color: #1a1a1f;
 }
 /* A join with its sound shifted (J- or L-cut): a small dot under its mark. */
 .ptl-joint.shift::after {
@@ -5966,7 +5991,7 @@ aside > * {
 }
 .look-extras,
 .fill-row {
-  margin-top: 10px;
+  margin-top: 4px;
   flex-wrap: wrap;
   gap: 12px;
 }

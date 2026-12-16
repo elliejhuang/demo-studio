@@ -42,7 +42,7 @@ export const musicEnd = (m: MusicItem, total: number) => Math.min(total, m.end ?
 // The track you hear at T: the latest one to have started that is still playing.
 export function musicAt(list: MusicItem[], T: number, total: number): MusicItem | undefined {
   let best: MusicItem | undefined
-  for (const m of list) if (T >= m.start - 1e-6 && T < musicEnd(m, total) && (!best || m.start >= best.start)) best = m
+  for (const m of list) if (T >= m.start - 1e-3 && T < musicEnd(m, total) && (!best || m.start >= best.start)) best = m
   return best
 }
 
