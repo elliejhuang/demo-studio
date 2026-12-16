@@ -324,11 +324,14 @@ function peaksOf(file: string) {
   )
 }
 
-// The pauses in the sound: stretches quieter than `noise` dB for at least `min` seconds.
-function silencesOf(file: string, noise: number, min: number) {
-  return cached(file, `silence ${noise} ${min}`, async () => {
+// The pauses in the sound: stretches quieter than `noise` dB for at least `min` seconds. With
+// `voice`, only the voice band (300 to 3400 Hz) is listened to, so a low hum or the bass of music
+// under the talking doesn't hide the gaps between words, and hiss above it doesn't either.
+function silencesOf(file: string, noise: number, min: number, voice = false) {
+  return cached(file, `silence ${noise} ${min}${voice ? ' voice' : ''}`, async () => {
+    const af = `${voice ? 'highpass=f=300,lowpass=f=3400,' : ''}silencedetect=noise=${noise}dB:d=${min}`
     const out = await new Promise<string>((resolve, reject) => {
-      const p = spawn('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-vn', '-af', `silencedetect=noise=${noise}dB:d=${min}`, '-f', 'null', '-'], { stdio: ['ignore', 'ignore', 'pipe'] })
+      const p = spawn('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-vn', '-af', af, '-f', 'null', '-'], { stdio: ['ignore', 'ignore', 'pipe'] })
       let err = ''
       p.stderr.on('data', (d) => (err += d))
       p.on('error', reject)
@@ -387,7 +390,7 @@ function recordingsPlugin(): Plugin {
           if (!file) return reply(200, an[2] === 'peaks' ? { rate: PEAKS_PER_SECOND, peaks: [] } : [])
           const noise = Math.min(-10, Math.max(-90, Number(url.searchParams.get('noise')) || -35))
           const min = Math.min(10, Math.max(0.1, Number(url.searchParams.get('min')) || 0.5))
-          ;(an[2] === 'peaks' ? peaksOf(file) : silencesOf(file, noise, min)).then(
+          ;(an[2] === 'peaks' ? peaksOf(file) : silencesOf(file, noise, min, url.searchParams.get('band') === 'voice')).then(
             (v) => reply(200, v),
             (e: Error) => reply(500, { error: e.message }),
           )

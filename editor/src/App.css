@@ -5813,14 +5813,21 @@ aside > * {
 }
 
 /* The video stays put while you scroll to the timeline and the panels below it: the row it sits
-   in sticks to the top of the editor, and everything else scrolls under it. */
+   in sticks to the top of the editor, and everything else scrolls under it. Its padding (the strip
+   of background above the video once it's pinned) is exactly the gap between the rows, so it never
+   reaches up over the top bar: a bigger one sat over the bottom of Export MP4 and cut it off. */
 .preview > .stage-row {
   position: sticky;
   top: 0;
   z-index: 45;
-  margin: -12px 0 -12px;
-  padding: 12px 0;
+  margin: -8px 0;
+  padding: 8px 0;
   background: #f1f1f2;
+}
+/* The top bar's pop-ups (Export, Versions) open down over the pinned video. */
+.preview > .mode-bar {
+  position: relative;
+  z-index: 46;
 }
 .side-col .title-btn .t-head,
 .side-col .title-btn .t-tail {
