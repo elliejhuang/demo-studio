@@ -6,11 +6,25 @@ import { MIN_GLIDE, resolveZoom, type PanPoint, type Zoom, type ZoomSettings } f
 // What is selected on the timeline: a clip's tile (id: clip id # piece), a zoom, a pan inside
 // one or a speed section (these three say which clip they belong to), a click (id: clip id |
 // milliseconds), a sound effect, the music, a text block, a marker, a layer, or a join between
-// two tiles (id: the key of the tile after it).
+// two tiles (id: the key of the tile after it). Clips and layers can be picked several at a time
+// (Shift- or ⌘-click): `ids` lists them all, `id` is the one pressed last.
 export type Sel = {
   kind: 'zoom' | 'pan' | 'speed' | 'click' | 'sound' | 'music' | 'text' | 'clip' | 'marker' | 'layer' | 'join'
   id: string
   clip?: string
+  ids?: string[]
+}
+
+// Every clip tile key (or layer id) a selection holds.
+export const selIds = (sel: Sel | null, kind: 'clip' | 'layer'): string[] => (sel?.kind === kind ? (sel.ids?.length ? sel.ids : [sel.id]) : [])
+
+// Shift- or ⌘-click on a clip or a layer: adds it to what's picked, or takes it out if it's in.
+export function toggleSel(sel: Sel | null, kind: 'clip' | 'layer', id: string): Sel | null {
+  const cur = selIds(sel, kind)
+  const ids = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]
+  if (!ids.length) return null
+  const primary = ids.includes(id) ? id : ids[ids.length - 1]
+  return ids.length > 1 ? { kind, id: primary, ids } : { kind, id: primary }
 }
 
 // The zoom a selection belongs to: the zoom itself, or the one holding the selected pan.

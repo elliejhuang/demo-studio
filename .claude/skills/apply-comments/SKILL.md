@@ -5,7 +5,7 @@ description: Apply the open review comments on a Demo Studio video by editing it
 
 # Apply review comments
 
-Demo Studio stores each video's edit in `projects/<name>.json` (format: `docs/edit-spec.md`). A video is a project: one or more clips (recordings) played one after another. People pin comments to a moment and a spot in the video; leaving a comment sets the status to **Changes requested** by itself. Your job: make the change each open comment asks for, answer every comment, and hand the video back for review.
+Demo Studio stores each video's edit in `projects/<name>.json` (format: `docs/edit-spec.md`). A video is a project: one or more clips (recordings) played one after another. People pin comments to a moment and a spot in the video; when they're done commenting they press **Send to agent**, which sets the status to **Changes requested**. Your job: make the change each open comment asks for, answer every comment, and hand the video back for review.
 
 Only ever change the edit through `node scripts/review.mjs`. Never edit `projects/<name>.json` directly, and never touch `recordings/`.
 

@@ -18,9 +18,9 @@ const args = new Set(process.argv.slice(2))
 const ONCE = args.has('--once')
 const DRY = args.has('--dry-run')
 const EVERY_MS = 3000
-// Leaving a comment sets Changes requested straight away, so a video is only picked up once its
-// file has been quiet this long: several comments left in a row go to Claude together.
-const QUIET_MS = 20000
+// Changes requested is set by the editor's Send to agent button, once the comments are all in,
+// so the watcher acts right away. The short wait only lets a save in progress finish.
+const QUIET_MS = 2000
 
 const stamp = () => new Date().toLocaleTimeString()
 const log = (msg) => console.log(`[${stamp()}] ${msg}`)

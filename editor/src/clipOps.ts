@@ -149,6 +149,17 @@ export const segsOf = (tiles: Tile[]): Seg[] => tiles.map((t) => ({ clip: t.clip
 
 const MIN_TILE = 0.3
 
+// Where one edge of a tile can go for a drag aimed at recording time `target`: no further out than
+// the recording (or the next piece of the same clip), and leaving the tile at least MIN_TILE long.
+export function tileEdgeAt(base: EditState, a: number, which: 'l' | 'r', target: number, duration: number): number {
+  const pcs = keptPieces(base)
+  const p = pcs.findIndex((x) => Math.abs(x.a - a) < 1e-6)
+  if (p < 0) return which === 'l' ? a : target
+  const { b } = pcs[p]
+  if (which === 'l') return Math.min(Math.max(target, p === 0 ? 0 : pcs[p - 1].b), b - MIN_TILE)
+  return Math.max(Math.min(target, p === pcs.length - 1 ? duration : pcs[p + 1].a), a + MIN_TILE)
+}
+
 // Moves one edge of a tile to recording time `target`, from the edit as it was when the drag
 // began. The outer edges of a clip move its trim (pulling one back out brings back everything
 // on the way); an edge next to a cut moves the cut, up to the next piece of the same clip.
@@ -157,16 +168,15 @@ export function moveTileEdge(base: EditState, a: number, which: 'l' | 'r', targe
   const p = pcs.findIndex((x) => Math.abs(x.a - a) < 1e-6)
   if (p < 0) return base
   const { b } = pcs[p]
+  const at = tileEdgeAt(base, a, which, target, duration)
   if (which === 'l') {
     const first = p === 0
-    const at = Math.min(Math.max(target, first ? 0 : pcs[p - 1].b), b - MIN_TILE)
     if (first) return trimEdge(base, 'start', at)
     if (Math.abs(at - a) < 1e-6) return base
     const cuts = at > a ? [...base.cuts, { id: newId(), start: a, end: at }] : subtractRange(base.cuts, at, a)
     return normalizeTrim({ ...base, cuts })
   }
   const last = p === pcs.length - 1
-  const at = Math.max(Math.min(target, last ? duration : pcs[p + 1].a), a + MIN_TILE)
   if (last) return trimEdge(base, 'end', at)
   if (Math.abs(at - b) < 1e-6) return base
   const cuts = at < b ? [...base.cuts, { id: newId(), start: at, end: b }] : subtractRange(base.cuts, b, at)

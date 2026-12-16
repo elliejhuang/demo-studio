@@ -69,7 +69,7 @@ A clip saved without `edit` (just added to a project) opens untrimmed, with zoom
 
 **Clicks.** `hiddenClicks` (optional) lists the recording times of clicks taken out of a clip, as the take's `events.json` gives them (matched to the millisecond). A hidden click has no ripple, no click sound and no auto zoom ("Put a zoom on every click" skips it too); its cursor movement stays. Left out, every click shows.
 
-**Pauses.** **Remove pauses** (Edit toolbar) finds the quiet stretches in the selected clip's sound, or every clip's when none is selected: quieter than -35 dB for longer than half a second (ffmpeg `silencedetect`, `GET /api/recordings/<name>/silences`). Each becomes an ordinary cut, keeping 0.1 s of quiet on each side so words don't start or stop abruptly; dead air at the very start or end of a clip becomes a trim instead. Nothing new is saved: the result is just `cuts` (and `trim`), each one visible on the timeline as a gap with its own marker, which can be put back or narrowed like any cut. The whole action is one undo step.
+**Pauses.** **Remove pauses** (Edit toolbar) finds the quiet stretches in the selected clip's sound, or every clip's when none is selected: quieter than -35 dB for longer than half a second (ffmpeg `silencedetect`, `GET /api/recordings/<name>/silences`). Each becomes an ordinary cut, keeping 0.1 s of quiet on each side so words don't start or stop abruptly; dead air at the very start or end of a clip becomes a trim instead. Nothing new is saved: the result is just `cuts` (and `trim`), each one visible on the timeline as a wider gap, whose hover card can undo it, or narrowed like any cut. The whole action is one undo step.
 
 **Markers** (`markers`, optional) are the editor's bookmarks: `{ id, t }` with `t` in project time. Press M to drop one at the playhead. A file without them has none. They follow their footage like comments do.
 
@@ -160,11 +160,11 @@ A `sound` is `builtin/<click|pop|whoosh|ding>` (files in `editor/public/sounds/`
 
 Each layer with sound (see Layers) plays its own stretch from its `start`, at its `rate`, while it shows.
 
-**Every clip and layer has its own sound level.** A clip's own sound is `clips[].edit.videoSound` (`{ on, volume }`, volume 0 to 1); a layer's is its `sound` (same shape). Both are set from the item's pop-up on the timeline (Sound on / Muted and a Volume stepper in %). Nothing is muted automatically: a layer's sound plays over the clip's unless you turn one of them down.
+**Every clip and layer has its own sound level.** A clip's own sound is `clips[].edit.videoSound` (`{ on, volume }`, volume 0 to 1); a layer's is its `sound` (same shape). Both are set from the item's settings on the timeline (double-click it) (Sound on / Muted and a Volume stepper in %). Nothing is muted automatically: a layer's sound plays over the clip's unless you turn one of them down.
 
 **Clean up voice** (`clips[].cleanVoice`, optional): the export runs that clip's sound through a gentle noise reduction (`highpass=f=80,afftdn=nr=18:nf=-50`), taking out hiss, hum and rumble. The preview plays the sound as recorded.
 
-**Loudness** (`loudness`, left out means on): the export evens the whole mix out to YouTube's level, -14 LUFS integrated with peaks kept under -1 dB. The mix is measured (EBU R128, ffmpeg `ebur128`), turned up or down by the difference through a limiter, measured again and nudged by what the limiter took off, so it lands within a few tenths of -14. `false` keeps the mix exactly as before (the same audio, sample for sample, as an export from before this setting existed). The editor shows it as **Even out loudness** beside Export. A (nearly) silent mix is left alone.
+**Loudness** (`loudness`, left out means on): the export evens the whole mix out to YouTube's level, -14 LUFS integrated with peaks kept under -1 dB. The mix is measured (EBU R128, ffmpeg `ebur128`), turned up or down by the difference through a limiter, measured again and nudged by what the limiter took off, so it lands within a few tenths of -14. `false` keeps the mix exactly as before (the same audio, sample for sample, as an export from before this setting existed). The editor shows it as **Even out loudness** in the Export MP4 panel. A (nearly) silent mix is left alone.
 
 Click sounds are placed in each clip's recording time, so they move with its cuts and speed changes; a click inside a cut or outside the trim doesn't play. Sound effects and music run in project time (sound effects follow their footage when clips change, see Two clocks). Each clip's own sound plays its kept stretches at their speeds, starting where the clip starts. The export renders one frame per 1/fps of project time, so the MP4 is as long as the plan and every sound lands on its frame. The editor turns all of this into one plan (`audioPlan` in `editor/src/audio.ts`) that both the preview and the export use. The export renders the video first, then mixes the plan under it with ffmpeg, padding with silence to the video's length. When a library track's license asks for a credit, the export writes `outputs/<name>-credits.txt` next to the MP4.
 
@@ -179,11 +179,11 @@ Library routes: `GET /api/audio` (the list), `GET`/`DELETE /api/audio/file/<file
 
 **`fades`** (optional): `{ in, out }`, seconds (0 to 5; the editor's switches use 1 s). The video fades up from black at the start and down to black at the end, sound with it. Left out or 0: no fade.
 
-Dips and fades are a black layer over everything (text and layers included); a dissolve's clip-before still is drawn under the playing clip. Both are part of the editor's picture, so the preview and the export show them the same way. Click the small marker on a join between clips on the timeline to choose. (A marker on a gap *inside* a clip is a cut, e.g. a pause taken out; its pop-up can put it back.)
+Dips and fades are a black layer over everything (text and layers included); a dissolve's clip-before still is drawn under the playing clip. Both are part of the editor's picture, so the preview and the export show them the same way. Click the small marker on a join between clips on the timeline to choose. (A wider gap *inside* a clip is a cut, e.g. a pause taken out; hovering it shows how long it was, with **Undo cut**.)
 
 ## Colour
 
-**`clips[].color`** (optional): `{ brightness, contrast, saturation, warmth }`, whole numbers -100 to 100, 0 or left out meaning unchanged. Set from the **Colour** disclosure in the clip's pop-up. Brightness, contrast and saturation are CSS filters (±100 is ×0.5 to ×1.5 for brightness and contrast, ×0 to ×2 for saturation); warmth is an SVG colour matrix that lifts red and lowers blue (or the reverse).
+**`clips[].color`** (optional): `{ brightness, contrast, saturation, warmth }`, whole numbers -100 to 100, 0 or left out meaning unchanged. Set from the **Colour** disclosure in the clip's settings. Brightness, contrast and saturation are CSS filters (±100 is ×0.5 to ×1.5 for brightness and contrast, ×0 to ×2 for saturation); warmth is an SVG colour matrix that lifts red and lowers blue (or the reverse).
 
 **`look.grade`** (optional): a look over every clip and layer: `none` (default) | `warm` | `film` (soft film) | `clean` | `cool` | `bw` (black and white). Chosen in the Style tab under **Colour and fades**. It applies after the clip's own colour. The background and text aren't graded.
 
@@ -258,7 +258,7 @@ With no cursor or clicks, an imported video gets no auto zooms, cursor, click ri
 
 | Route | What it does |
 | --- | --- |
-| `GET /api/projects` | the sidebar: `[{ name, clips }]`, every project file plus each recording with no file that isn't a clip in another project or marked as a clip |
+| `GET /api/projects` | the sidebar: `[{ name, clips, created }]`, every project file plus each recording with no file that isn't a clip in another project or marked as a clip, newest first. `created` (ms) is when the project's earliest clip recording was made (its folder's creation time, which saves and renames leave alone), so the order doesn't change while you edit |
 | `POST /api/projects` | make a version 3 project from recordings that exist, body `{ name, clips: [<recording>, …] }` (up to 200). The name is made free of other projects and recordings; replies `{ name }` |
 | `GET /api/projects/<name>` | the spec, or 404 |
 | `PUT /api/projects/<name>` | write the spec and reply `{ revision, updatedAt }`; a write that changes nothing keeps `revision`. With an `X-Base-Revision` header, the write is refused (409, with what's on disk) if someone else saved since that revision. Refused (404) when there's neither a project file nor a recording by that name. Writing version 3 over a version 1 or 2 file keeps the old file as a version first |
@@ -290,4 +290,4 @@ The editor and the review agent can both change a spec. Every editor save says w
 | `search-audio <music\|sound> <words>` | finds free CC0 and CC BY audio on Openverse |
 | `add-audio <music\|sound> <words> <n>` | adds result `n` of that search to the sound library and prints its `library/<file>` id |
 
-`node scripts/watch-reviews.mjs` watches for specs with status `changes_requested` and open comments, once the file has been unchanged for 20 seconds (so comments left in a row go together), and runs `claude -p` with the `apply-comments` skill (`.claude/skills/apply-comments/SKILL.md`), allowed only to run `scripts/review.mjs` and read and edit files. `--once` checks once and exits; `--dry-run` prints the command instead of running it.
+`node scripts/watch-reviews.mjs` watches for specs with status `changes_requested` and open comments, (the editor's Send to agent button sets that status once the comments are all in; the watcher waits 2 seconds for the save to settle), and runs `claude -p` with the `apply-comments` skill (`.claude/skills/apply-comments/SKILL.md`), allowed only to run `scripts/review.mjs` and read and edit files. `--once` checks once and exits; `--dry-run` prints the command instead of running it.

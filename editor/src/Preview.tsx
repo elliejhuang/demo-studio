@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { avatarOf, BrowserHeader, type Avatar, type AvatarKind, type Cover } from './Chrome'
-import { AudioEngine, audioPlan, clipGainAt, type AudioPlan, type LibraryItem, type SoundCue, type SoundId } from './audio'
-import { AudioPanel, type AudioEdit } from './AudioPanel'
+import { AudioEngine, audioPlan, clipGainAt, type AudioPlan, type ClickSound, type LibraryItem, type SoundCue, type SoundId } from './audio'
+import { AudioPanel, type ClicksSetting } from './AudioPanel'
 import { fmt, frameTimes, inSection, keptRuns, normalizeTrim, outputTime, rateAt, type EditState, type Section, type SpeedSection } from './edit'
 import { importFile, MEDIA_HINT, pickMedia } from './importing'
 import { BoxGrid, BoxHandles, BoxMover, dragBox, useDismiss, type BoxDrag, type Corner, type Guides } from './Layers'
@@ -17,7 +17,7 @@ import {
   type LookSettings,
 } from './look'
 import { ProjectTimeline, type ClipMeta, type LayerMedia } from './ProjectTimeline'
-import { moveTileEdge, rearrange, segsOf, splitClip, tilesOf, uniformRate, type ClipState, type Seg, type Tile } from './clipOps'
+import { moveTileEdge, rearrange, segsOf, splitClip, tileEdgeAt, tilesOf, uniformRate, type ClipState, type Seg, type Tile } from './clipOps'
 import {
   assignTracks,
   clicksIn,
@@ -38,7 +38,7 @@ import {
   zoomLimit,
   type Layout,
 } from './sequence.js'
-import { zoomOfSel, type Sel } from './Timeline'
+import { selIds, toggleSel, zoomOfSel, type Sel } from './Timeline'
 import { normalizeOverlay, overlayOpacity, TEXT_TEMPLATES, type TextOverlay } from './overlay'
 import { TextLayer } from './TextLayer'
 import {
@@ -73,7 +73,8 @@ import {
   type StudioEvent,
 } from './types'
 import { Versions } from './Versions'
-import { ColorSwatch, Slider, Toggle } from './ui'
+import { shortcutLetter, typingIn } from './keys'
+import { AlertGlyph, CheckGlyph, ColorSwatch, ContextMenu, CrossGlyph, ExportGlyph, FolderGlyph, Slider, Toggle, UndoGlyph, type MenuItem } from './ui'
 import {
   DEFAULT_ZOOM,
   activeFocus,
@@ -161,27 +162,11 @@ interface ExportState {
 }
 
 // Examples shown under Comments. Each one is something the review agent can really do.
-const COMMENT_IDEAS: { title: string; examples: string[] }[] = [
-  {
-    title: 'Zoom',
-    examples: ['Zoom in on this button when I click it', 'This zoom is too much, make it gentler', 'Hold the zoom a bit longer here', 'Pan over to the button on the right', 'Remove the zoom on this click'],
-  },
-  {
-    title: 'Pacing',
-    examples: ['Speed this part up', 'Slow this down so people can follow', 'Cut the pause here', 'Trim the start, it begins too early', 'Move this clip to the end', 'Take this clip out'],
-  },
-  {
-    title: 'Text',
-    examples: ['Add a label here saying “Upload your photo”', 'Make this caption bigger', 'Fade the title out sooner'],
-  },
-  {
-    title: 'Sound',
-    examples: ['Add soft background music', 'The music is too loud', 'Add a whoosh here', 'Turn on click sounds'],
-  },
-  {
-    title: 'Look',
-    examples: ['Make the background darker', 'More padding around the screen', 'Hide my bookmarks bar', 'Make this 9:16 for a story'],
-  },
+// Export sizes: the longest side of the MP4.
+const EXPORT_SIZES = [
+  { width: 1920, title: 'Standard' },
+  { width: 2560, title: 'Large' },
+  { width: 3840, title: '4K' },
 ]
 
 const AVATAR_KINDS: { id: AvatarKind; label: string }[] = [
@@ -231,6 +216,11 @@ function defaultCover(data: EventsFile): Cover {
     url: title ? `${title.toLowerCase().replace(/[^a-z0-9]+/g, '')}.com` : '',
   }
 }
+
+// The narrowest the columns beside the video can be (the name, Edit / Style, and icon buttons for
+// Export and the rest), and the gap between them and the video.
+const SIDE_MIN = 48
+const SIDE_GAP = 12
 
 const mediaSrc = (media: string, data: EventsFile) => `/recordings/${encodeURIComponent(media)}/${encodeURIComponent(data.video.file)}`
 
@@ -1232,20 +1222,22 @@ export function Preview({
   const [commenting, setCommenting] = useState(false)
   const [draft, setDraft] = useState<{ t: number; x: number; y: number; text: string } | null>(null)
   const [activeComment, setActiveComment] = useState<string | null>(null)
-  // An example picked under Comments: the next pin placed starts with its words.
-  const [preset, setPreset] = useState<string | null>(null)
-  const [ideasOpen, setIdeasOpen] = useState(false)
+  // A comment whose Delete was pressed once, waiting for Delete? to confirm.
+  const [deleting, setDeleting] = useState<string | null>(null)
   const { comments } = doc
   const openComments = comments.filter((c) => !c.resolved)
+  // Comments wait here until you press Send to agent: that sets Changes requested and saves
+  // straight away, so the watcher runs once on the whole batch.
+  const agentBusy = status === 'changes_requested' && openComments.length > 0
+  const sendToAgent = () => {
+    if (!openComments.length) return
+    saveSoon.current = true
+    setStatus('changes_requested')
+  }
   const startCommenting = () => {
     pause()
     setDraft(null)
-    setPreset(null)
     setCommenting(true)
-  }
-  const startFromExample = (text: string) => {
-    startCommenting()
-    setPreset(text)
   }
   const placePin = (e: React.PointerEvent) => {
     const box = zoomRef.current?.getBoundingClientRect()
@@ -1255,8 +1247,7 @@ export function Preview({
     const x = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width))
     const y = Math.min(1, Math.max(0, (e.clientY - box.top) / box.height))
     const now = projectTimeOf(pos.current.i, pos.current.r)
-    setDraft({ t: Math.min(lay.total, Math.max(0, now)), x, y, text: preset ?? '' })
-    setPreset(null)
+    setDraft({ t: Math.min(lay.total, Math.max(0, now)), x, y, text: '' })
   }
   const saveDraft = () => {
     if (!draft || !draft.text.trim()) return
@@ -1270,13 +1261,39 @@ export function Preview({
       resolved: false,
     }
     setComments((cs) => [...cs, c].sort((a, b) => a.t - b.t))
-    // A new comment asks for changes: the review agent picks it up from there.
-    setStatus('changes_requested')
     setDraft(null)
     setCommenting(false)
     setActiveComment(c.id)
   }
   const patchComment = (id: string, patch: Partial<ReviewComment>) => setComments((cs) => cs.map((c) => (c.id === id ? { ...c, ...patch } : c)))
+  const toggleDone = (c: ReviewComment) => patchComment(c.id, c.resolved ? { resolved: false } : { resolved: true, resolvedAt: new Date().toISOString() })
+  const deleteComment = (id: string) => {
+    setComments((cs) => cs.filter((x) => x.id !== id))
+    setDeleting(null)
+    setActiveComment((a) => (a === id ? null : a))
+  }
+  // Mark done / Reopen and Delete (pressed twice: Delete, then Delete?), the same in the
+  // Comments panel and in a pin's note on the video.
+  const commentActions = (c: ReviewComment) =>
+    deleting === c.id ? (
+      <div className="comment-actions">
+        <button className="reset-btn danger" autoFocus onClick={() => deleteComment(c.id)}>
+          Delete?
+        </button>
+        <button className="reset-btn" onClick={() => setDeleting(null)}>
+          Cancel
+        </button>
+      </div>
+    ) : (
+      <div className="comment-actions">
+        <button className={`reset-btn ${c.resolved ? '' : 'primary'}`} onClick={() => toggleDone(c)}>
+          {c.resolved ? 'Reopen' : 'Mark done'}
+        </button>
+        <button className="reset-btn" onClick={() => setDeleting(c.id)}>
+          Delete
+        </button>
+      </div>
+    )
   const pinEls = useRef(new Map<string, HTMLElement>())
   const pinRef = (id: string) => (el: HTMLElement | null) => {
     if (el) pinEls.current.set(id, el)
@@ -1308,8 +1325,24 @@ export function Preview({
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
   }
-  const startCommentingRef = useRef(startCommenting)
-  startCommentingRef.current = startCommenting
+  const cancelCommenting = () => {
+    setCommenting(false)
+    setDraft(null)
+  }
+  // C (and the Comment button) toggles placing a comment. A note half written isn't thrown
+  // away by it: C takes you back to its text box instead.
+  const toggleCommenting = () => {
+    if (draft?.text.trim()) {
+      document.querySelector<HTMLTextAreaElement>('.pin-form textarea')?.focus()
+      return
+    }
+    if (commenting) cancelCommenting()
+    else startCommenting()
+  }
+  const toggleCommentingRef = useRef(toggleCommenting)
+  toggleCommentingRef.current = toggleCommenting
+  const cancelCommentingRef = useRef(cancelCommenting)
+  cancelCommentingRef.current = cancelCommenting
 
   const [confirmRegen, setConfirmRegen] = useState(false)
   const regenerate = (fromTest = focus.useTest) => {
@@ -1529,28 +1562,22 @@ export function Preview({
         e.preventDefault()
         void saveNowRef.current()
       }
-      const tag = (e.target as HTMLElement).tagName
-      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
-      if (!typing && !(e.target as HTMLElement).isContentEditable && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 't') {
+      // One-key shortcuts work wherever focus is, except in a real text field (see typingIn):
+      // a checkbox, switch, select or button you clicked last doesn't swallow them.
+      const typing = typingIn(e.target)
+      const plain = !typing && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing
+      const letter = plain ? shortcutLetter(e) : ''
+      if (letter === 't' || letter === 'c' || letter === 'm') {
+        // preventDefault also keeps a focused select from jumping to an option starting with it.
         e.preventDefault()
-        addTextRef.current()
+        if (e.repeat) return
+        if (letter === 't') addTextRef.current()
+        else if (letter === 'c') toggleCommentingRef.current()
+        else addMarkerRef.current()
         return
       }
-      if (!typing && !(e.target as HTMLElement).isContentEditable && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'c') {
-        e.preventDefault()
-        startCommentingRef.current()
-        return
-      }
-      if (!typing && !(e.target as HTMLElement).isContentEditable && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'm') {
-        e.preventDefault()
-        addMarkerRef.current()
-        return
-      }
-      if (e.key === 'Escape' && !typing) {
-        setCommenting(false)
-        setDraft(null)
-      }
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && tag !== 'INPUT' && tag !== 'TEXTAREA') {
+      if (e.key === 'Escape' && !typing) cancelCommentingRef.current()
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing) {
         e.preventDefault()
         undoRef.current()
       }
@@ -1660,6 +1687,35 @@ export function Preview({
     setMarkers((ms) => [...ms, m].sort((a, b) => a.t - b.t))
     setSelected({ kind: 'marker', id: m.id })
   }
+  // Right-click on the timeline (at a moment) or on the video (at the playhead): the tools, at
+  // that moment. On the video, Comment pins the note where you clicked.
+  const [menu, setMenu] = useState<{ x: number; y: number; pin?: { x: number; y: number } } | null>(null)
+  const openMenu = (x: number, y: number, t?: number) => {
+    if (t !== undefined) seekProject(t)
+    pause()
+    let pin: { x: number; y: number } | undefined
+    const box = t === undefined ? zoomRef.current?.getBoundingClientRect() : undefined
+    if (box && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) pin = { x: (x - box.left) / box.width, y: (y - box.top) / box.height }
+    setMenu({ x, y, pin })
+  }
+  const menuItems = (pin?: { x: number; y: number }): MenuItem[] => [
+    { label: 'Zoom', onPick: addZoom },
+    { label: 'Speed', onPick: addSpeed },
+    { label: 'Sound', onPick: () => addSound() },
+    { label: 'Text', keys: 'T', onPick: () => addText() },
+    { label: 'Split', keys: '⌘B', onPick: splitAtPlayhead },
+    {
+      label: pin ? 'Comment here' : 'Comment',
+      keys: 'C',
+      onPick: () => {
+        if (!pin) return startCommenting()
+        startCommenting()
+        const now = projectTimeOf(pos.current.i, pos.current.r)
+        setDraft({ t: Math.min(lay.total, Math.max(0, now)), x: pin.x, y: pin.y, text: '' })
+      },
+    },
+    { label: 'Marker', keys: 'M', onPick: addMarker },
+  ]
   const addMarkerRef = useRef(addMarker)
   addMarkerRef.current = addMarker
   const patchText = (id: string, patch: Partial<TextOverlay>) =>
@@ -1681,8 +1737,10 @@ export function Preview({
     if (findingPauses) return
     pause()
     const sel = live.current.selected
-    const selId = sel?.kind === 'clip' ? sel.id.split('#')[0] : null
-    const targets = live.current.doc.clips.filter((c) => !selId || c.id === selId)
+    // The selected clips (one or several), or every clip when none is selected.
+    const selClipIds = new Set(selIds(sel, 'clip').map((k) => k.split('#')[0]))
+    const selId = selClipIds.size ? [...selClipIds][0] : null
+    const targets = live.current.doc.clips.filter((c) => !selClipIds.size || selClipIds.has(c.id))
     const withSound = targets.filter((c) => infoOf(c.media).data.video.hasAudio)
     if (!withSound.length) {
       showToast(selId ? 'This clip has no sound to find pauses in' : 'No clip has sound to find pauses in')
@@ -1781,6 +1839,47 @@ export function Preview({
     setClips(() => rearrange(segs, live.current.zoom), { commit: true })
     landOn(to)
   }
+  // Several selected tiles dragged together: they go, in their order, to place `to` among the
+  // rest, and stay selected.
+  const moveTiles = (keys: string[], to: number) => {
+    const all = tilesNow()
+    const group = all.filter((x) => keys.includes(x.key))
+    if (!group.length) return
+    const segs: Seg[] = segsOf(all.filter((x) => !keys.includes(x.key)))
+    segs.splice(to, 0, ...segsOf(group))
+    const next = rearrange(segs, live.current.zoom)
+    // The moved tiles as they'll be (a piece of a clip can become a clip of its own, with a new key).
+    const ts = tilesOf(next, layout(next)).slice(to, to + group.length)
+    lastChangeAt.current = 0 // its own undo step
+    setClips(() => next, { commit: true })
+    if (!ts.length) return
+    setFocusId(ts[0].clip.id)
+    setSelected(ts.length > 1 ? { kind: 'clip', id: ts[0].key, ids: ts.map((t) => t.key) } : { kind: 'clip', id: ts[0].key })
+    afterRender.current = () => {
+      const i = live.current.doc.clips.findIndex((c) => c.id === ts[0].clip.id)
+      if (i >= 0) seekClip(i, ts[0].a)
+    }
+  }
+  // Delete with several tiles selected takes them all out in one step.
+  const deleteTiles = (keys: string[]) => {
+    const all = tilesNow()
+    const rest = all.filter((x) => !keys.includes(x.key))
+    if (!rest.length) {
+      setNotice('A video needs at least one clip. To remove the whole project, delete it in the sidebar.')
+      return
+    }
+    if (rest.length === all.length) return
+    const k = all.findIndex((x) => keys.includes(x.key))
+    lastChangeAt.current = 0
+    setClips(() => rearrange(segsOf(rest), live.current.zoom), { commit: true })
+    setSelected(null)
+    landOn(k, false)
+  }
+  // A change to several clips at once (the settings card with several selected): one undo step.
+  const patchClips = (ids: string[], f: (c: ClipState) => ClipState) => {
+    lastChangeAt.current = 0
+    setClips((cs) => cs.map((c) => (ids.includes(c.id) ? f(c) : c)))
+  }
   // Delete on a tile takes it out (the clip, or that piece of it); the rest closes up.
   const deleteTile = (t: Tile) => {
     const all = tilesNow()
@@ -1795,31 +1894,56 @@ export function Preview({
     landOn(k, false)
   }
   // Dragging a tile's edge bars (dt is seconds on screen; inside a sped-up stretch a second on
-  // screen is more of the recording, so the edge stays under the pointer).
-  const trimBase = useRef<{ key: string; edit: EditState; a: number; b: number } | null>(null)
-  const trimTile = (t: Tile, which: 'l' | 'r', phase: 'start' | 'move' | 'end', dt: number) => {
+  // screen is more of the recording, so the edge stays under the pointer). Like iMovie, dragging
+  // an edge in cuts nothing until you let go: the timeline greys out what will go, and the video
+  // shows the frame at the new edge. Dragging it out past where it was brings trimmed footage
+  // back as you go. One undo step either way; Esc ('cancel') leaves the clip as it was.
+  const trimBase = useRef<{ key: string; edit: EditState; a: number; b: number; target: number | null } | null>(null)
+  const trimTile = (t: Tile, which: 'l' | 'r', phase: 'start' | 'move' | 'end' | 'cancel', dt: number): number | null => {
     const i = live.current.doc.clips.findIndex((c) => c.id === t.clip.id)
     const c = live.current.doc.clips[i]
-    if (!c) return
+    if (!c) return null
     if (phase === 'start') {
-      trimBase.current = { key: t.key, edit: c.edit, a: t.a, b: t.b }
-      return
+      trimBase.current = { key: t.key, edit: c.edit, a: t.a, b: t.b, target: null }
+      return null
     }
     const base = trimBase.current
-    if (!base || base.key !== t.key) return
+    if (!base || base.key !== t.key) return null
+    const { duration } = infoOf(c.media).data.video
+    // Back to the frame at the edge, once the tile is as it will stay.
+    const settle = () => {
+      afterRender.current = () => {
+        const n = live.current.doc.clips.findIndex((x) => x.id === t.clip.id)
+        const piece = tilesNow().find((x) => x.key === t.key)
+        if (n >= 0 && piece) seekClip(n, which === 'l' ? piece.a : Math.max(piece.a, piece.b - 0.04))
+      }
+    }
+    if (phase === 'cancel') {
+      trimBase.current = null
+      if (c.edit !== base.edit) setClipEdit(c.id, () => base.edit)
+      else seekClip(i, which === 'l' ? base.a : Math.max(base.a, base.b - 0.04))
+      settle()
+      return null
+    }
     if (phase === 'end') {
       trimBase.current = null
-      const piece = tilesNow().find((x) => x.key === t.key)
-      if (piece) seekClip(i, which === 'l' ? piece.a : Math.max(piece.a, piece.b - 0.04))
-      return
+      const at = base.target
+      const inward = at !== null && (which === 'l' ? at > base.a + 1e-6 : at < base.b - 1e-6)
+      if (inward) setClipEdit(c.id, () => moveTileEdge(base.edit, base.a, which, at, duration))
+      settle()
+      return null
     }
-    const { duration } = infoOf(c.media).data.video
     const edge = which === 'l' ? base.a : base.b
     const growing = which === 'l' ? dt < 0 : dt > 0
     const rate = rateAt(base.edit, edge + (growing === (which === 'r') ? 1e-3 : -1e-3))
-    const target = Math.min(Math.max(edge + dt * rate, 0), duration)
-    setClipEdit(c.id, () => moveTileEdge(base.edit, base.a, which, target, duration))
-    seekClip(i, target, true)
+    const at = tileEdgeAt(base.edit, base.a, which, Math.min(Math.max(edge + dt * rate, 0), duration), duration)
+    base.target = at
+    const inward = which === 'l' ? at > base.a + 1e-6 : at < base.b - 1e-6
+    // In: the clip stays as it was until you let go. Out: it grows now.
+    const want = inward ? base.edit : moveTileEdge(base.edit, base.a, which, at, duration)
+    if (live.current.doc.clips[i].edit !== want) setClipEdit(c.id, () => want)
+    seekClip(i, at, true)
+    return at
   }
   // Dragging a tile up onto an overlay track: it leaves the main row (which closes up) and
   // plays on top of the video from `start`, in the bottom-right corner to begin with.
@@ -2007,6 +2131,10 @@ export function Preview({
   // MP4 export runs on the dev server; this just starts it and follows progress.
   const [exp, setExp] = useState<ExportState>({ state: 'idle' })
   const [exportWidth, setExportWidth] = useState(1920)
+  // Export MP4 opens a small panel with the size and loudness, and the Export button.
+  const [exportOpen, setExportOpen] = useState(false)
+  const closeExport = useCallback(() => setExportOpen(false), [])
+  useDismiss(exportOpen, '.export-anchor', closeExport)
   // Asks the server once on open (an export may already be running), then follows a running
   // one. Only polling while running keeps a message set here, like a failed save, on screen.
   const [expChecked, setExpChecked] = useState(false)
@@ -2224,17 +2352,20 @@ export function Preview({
     return { box: clips[activeIdx]?.box ?? FULL }
   }
   // The pictures on the video at the playhead, to snap a dragged box to.
-  const boxesNow = (except?: string): Box[] => {
+  const boxesNow = (except?: string | string[]): Box[] => {
     const out: Box[] = []
+    const skip = new Set(Array.isArray(except) ? except : except ? [except] : [])
     const m = mainBoxNow().box
-    if (except !== 'main' && (m.w < 0.999 || m.h < 0.999)) out.push(fitInBox(m, screenAspect, screenAspect, 'fit'))
+    if (!skip.has('main') && (m.w < 0.999 || m.h < 0.999)) out.push(fitInBox(m, screenAspect, screenAspect, 'fit'))
     for (const l of doc.layers) {
       const data = mediaMap[l.media]
-      if (l.id === except || !data || !layerShowsNow(l)) continue
+      if (skip.has(l.id) || !data || !layerShowsNow(l)) continue
       out.push(fitInBox(l.box, screenAspect, data.video.width / data.video.height, l.fit))
     }
     return out
   }
+  // Several layers picked: each shows an outline on the video.
+  const pickedLayers = selIds(selected, 'layer')
   const layerCardsEl = drawOrder(doc.layers).map((l) => {
     const data = mediaMap[l.media]
     if (!data) return null
@@ -2242,7 +2373,7 @@ export function Preview({
     return (
       <div
         key={l.id}
-        className="layer-card"
+        className={`layer-card ${pickedLayers.length > 1 && pickedLayers.includes(l.id) ? 'picked' : ''}`}
         data-id={l.id}
         ref={(el) => {
           if (el) layerCards.current.set(l.id, el)
@@ -2257,15 +2388,7 @@ export function Preview({
           boxShadow: shadowCss(l.shadow),
           ...(l.opacity < 1 ? { opacity: l.opacity } : {}),
         }}
-        onPointerDown={
-          exportMode || commenting
-            ? undefined
-            : (e) => {
-                setSelected({ kind: 'layer', id: l.id })
-                pause()
-                startBoxDrag(e, { box: l.box, mode: 'move', others: boxesNow(l.id), onChange: (box) => patchLayer(l.id, { box }) })
-              }
-        }
+        onPointerDown={exportMode || commenting ? undefined : (e) => pressOnVideo(e, 'layer', l.id)}
       >
         <video
           ref={(el) => {
@@ -2303,8 +2426,72 @@ export function Preview({
               onChange: (box) => (mainNow.layer ? patchLayer(mainNow.layer, { mainBox: box }) : patchClip(selClipId, { box })),
             }
           : null
-  const dragSel = (mode: 'move' | Corner) => (e: React.PointerEvent) =>
-    boxSel && startBoxDrag(e, { box: boxSel.box, mode, others: boxesNow(boxSel.except), onChange: boxSel.onChange })
+  const dragSel = (mode: 'move' | Corner) => (e: React.PointerEvent) => {
+    if (mode === 'move' && selLayer) return pressOnVideo(e, 'layer', selLayer.id)
+    if (mode === 'move' && boxSel?.except === 'main') return pressOnVideo(e, 'clip')
+    if (boxSel) startBoxDrag(e, { box: boxSel.box, mode, others: boxesNow(boxSel.except), onChange: boxSel.onChange })
+  }
+  // Pressing a picture on the video picks it, like clicking it on the timeline: the main video
+  // picks the clip on screen, a layer picks that layer. Shift- or ⌘-click adds it to what's
+  // picked (or takes it out). Dragging moves its box in the frame, and every other picked layer
+  // on screen with it; a double-click opens its settings. (A clip and a layer can't be picked
+  // together, as on the timeline.)
+  const videoTap = useRef<{ id: string; at: number } | null>(null)
+  const cardApi = useRef<((card: string) => void) | null>(null)
+  const pressOnVideo = (e: React.PointerEvent, kind: 'clip' | 'layer', layerId?: string) => {
+    if (e.button !== 0) return
+    const ts = tilesOf(clips, lay)
+    const tile = ts.find((t) => time < t.end - 1e-6) ?? ts[ts.length - 1]
+    const id = kind === 'layer' ? layerId! : tile?.key
+    if (!id) return
+    if (e.shiftKey || e.metaKey) {
+      e.preventDefault()
+      e.stopPropagation()
+      setSelected(toggleSel(selected, kind, id))
+      return
+    }
+    pause()
+    const group = selIds(selected, kind)
+    const together = group.length > 1 && group.includes(id) ? group : [id]
+    if (together.length === 1) setSelected(kind === 'clip' ? { kind: 'clip', id } : { kind: 'layer', id })
+    const onClick = () => {
+      // A click on one of several picks just that one; two clicks open its settings.
+      const now = Date.now()
+      const prev = videoTap.current
+      videoTap.current = { id, at: now }
+      if (prev && prev.id === id && now - prev.at < 400) {
+        videoTap.current = null
+        setSelected(kind === 'clip' ? { kind: 'clip', id } : { kind: 'layer', id })
+        cardApi.current?.(`${kind}:${id}`)
+      } else if (together.length > 1) setSelected(kind === 'clip' ? { kind: 'clip', id } : { kind: 'layer', id })
+    }
+    if (kind === 'clip') {
+      const main = mainBoxNow()
+      const onChange = (box: Box) => (main.layer ? patchLayer(main.layer, { mainBox: box }) : patchClip(tile.clip.id, { box }))
+      return dragBox(e, { box: main.box, mode: 'move', others: boxesNow('main'), area: screenBox, frame: layoutFrame.area, onGuides: setGuides, onStart: beginGesture, onEnd: endGesture, onChange, onClick })
+    }
+    const me = doc.layers.find((x) => x.id === id)
+    if (!me) return
+    // The other picked layers showing now move by as much as this one.
+    const others0 = new Map(doc.layers.filter((x) => x.id !== id && together.includes(x.id) && layerShowsNow(x)).map((x) => [x.id, x.box]))
+    const onChange = (box: Box) => {
+      const dx = box.x - me.box.x
+      const dy = box.y - me.box.y
+      setLayers((ls) => ls.map((x) => (x.id === id ? { ...x, box } : others0.has(x.id) ? { ...x, box: { ...others0.get(x.id)!, x: others0.get(x.id)!.x + dx, y: others0.get(x.id)!.y + dy } } : x)))
+    }
+    dragBox(e, {
+      box: me.box,
+      mode: 'move',
+      others: boxesNow([id, ...others0.keys()]),
+      area: screenBox,
+      frame: layoutFrame.area,
+      onGuides: setGuides,
+      onStart: beginGesture,
+      onEnd: endGesture,
+      onChange,
+      onClick,
+    })
+  }
   const boxMoverEl = boxSel && <BoxMover box={boxSel.box} label={boxSel.label} onPointerDown={dragSel('move')} />
   function layerShowsNow(l: Layer) {
     return layerShows(l, time, lay.total) || (Math.abs(time - lay.total) < 1e-3 && l.end >= lay.total && l.start < lay.total)
@@ -2337,7 +2524,7 @@ export function Preview({
         <div className="main-box" ref={mainRef}>
         <div className="zoom" ref={zoomRef}>
           <canvas ref={fillRef} className="fill" width={fillW} height={Math.max(1, Math.round(fillW / screenAspect))} style={{ display: 'none' }} />
-          <div className="content" ref={contentRef} onClick={toggle}>
+          <div className="content" ref={contentRef} onPointerDown={exportMode || commenting ? undefined : (e) => pressOnVideo(e, 'clip')}>
             {Array.from({ length: POOL }, (_, k) => (
               <video
                 key={k}
@@ -2390,7 +2577,7 @@ export function Preview({
                       () => setActiveComment(c.id === activeComment ? null : c.id),
                     )}
                   >
-                    {comments.indexOf(c) + 1}
+                    {c.resolved ? <DoneGlyph /> : comments.indexOf(c) + 1}
                   </button>
                 ))}
               {draft && (
@@ -2399,10 +2586,9 @@ export function Preview({
                   ref={pinRef('draft')}
                   style={{ left: `${draft.x * 100}%`, top: `${draft.y * 100}%` }}
                   title="Drag to move"
+                  aria-hidden
                   onPointerDown={dragPin((x, y) => setDraft((d) => (d ? { ...d, x, y } : d)))}
-                >
-                  +
-                </div>
+                />
               )}
               {draft && (
                 <FloatingCard anchor={() => pinEls.current.get('draft')} deps={[draft.x, draft.y]}>
@@ -2411,7 +2597,7 @@ export function Preview({
                       autoFocus
                       onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
                       rows={3}
-                      placeholder="What should change here?"
+                      placeholder="e.g. Zoom in on the button here"
                       value={draft.text}
                       onChange={(e) => setDraft({ ...draft, text: e.target.value })}
                       onKeyDown={(e) => {
@@ -2449,9 +2635,10 @@ export function Preview({
                   return (
                     c && (
                       <FloatingCard anchor={() => pinEls.current.get(c.id)} deps={[c.x, c.y, time]}>
-                        <div className="pin-note">
-                          {c.text}
+                        <div className={`pin-note ${c.resolved ? 'done' : ''}`}>
+                          <p>{c.text}</p>
                           {c.reply && <em>Agent: {c.reply}</em>}
+                          {commentActions(c)}
                         </div>
                       </FloatingCard>
                     )
@@ -2489,6 +2676,27 @@ export function Preview({
     </div>
   )
 
+  // Is there room beside the video for the top bar's controls? The video keeps its size (the
+  // width it can have, and no taller than 70% of the window), so this is about the space left
+  // either side of it: a wide 16:9 frame in a small window has none, and keeps the bar on top.
+  const previewRef = useRef<HTMLDivElement>(null)
+  const [room, setRoom] = useState({ w: 0, vh: window.innerHeight })
+  useEffect(() => {
+    const el = previewRef.current
+    if (!el) return
+    const measure = () => setRoom((r) => (r.w === el.clientWidth && r.vh === window.innerHeight ? r : { w: el.clientWidth, vh: window.innerHeight }))
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    window.addEventListener('resize', measure)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [])
+  const stageW = Math.min(room.w, 0.7 * room.vh * layoutFrame.aspect)
+  const sides = room.w > 0 && (room.w - stageW) / 2 - SIDE_GAP >= SIDE_MIN
+
   if (exportMode) return stageEl
 
   // The stage, with a layer over it for the selected box's outline and corner handles and the
@@ -2498,6 +2706,11 @@ export function Preview({
   const stageWrapEl = (
     <div
       className="stage-wrap"
+      onContextMenu={(e) => {
+        if (typingIn(e.target) || (e.target as Element).closest('.pin-form, .layer-card')) return
+        e.preventDefault()
+        openMenu(e.clientX, e.clientY)
+      }}
       // Tall frames (a 9:16 shape, or a portrait video imported from a phone) would run off the
       // screen, so cap them by height.
       style={{ width: `min(100%, ${70 * layoutFrame.aspect}vh)` }}
@@ -2528,78 +2741,253 @@ export function Preview({
       image: info.data.source.kind === 'image',
     }
   }
-  const audioEdit: AudioEdit = { ...focus.edit, ...doc.edit }
-  const setAudioEdit = (f: (e: AudioEdit) => AudioEdit) => {
-    const next = f({ ...focus.edit, ...doc.edit })
-    if (next.clickSound !== focus.edit.clickSound || next.videoSound !== focus.edit.videoSound)
-      setClipEdit(focus.id, (e) => ({ ...e, clickSound: next.clickSound, videoSound: next.videoSound }))
-    if (next.music !== doc.edit.music || next.sounds !== doc.edit.sounds || next.overlays !== doc.edit.overlays)
-      setProject((p) => ({ ...p, music: next.music, sounds: next.sounds, overlays: next.overlays }))
+  // Click sounds are one setting for the whole video in the Audio panel, saved on every clip that
+  // has clicks (the file keeps one per clip, so older projects and the review tool read the same).
+  const clickClips = clips.filter((c) => clicksOf(c).length > 0)
+  const clicksSetting: ClicksSetting | null = (() => {
+    if (!clickClips.length) return null
+    const list = clickClips.map((c) => c.edit.clickSound)
+    const lead = list.find((x) => x.on) ?? list[0]
+    return {
+      on: list.every((x) => x.on),
+      onMixed: list.some((x) => x.on) && !list.every((x) => x.on),
+      sound: lead.sound,
+      soundMixed: list.some((x) => x.sound !== lead.sound),
+      volume: lead.volume,
+      volumeMixed: list.some((x) => Math.abs(x.volume - lead.volume) > 1e-6),
+      sounds: [...new Set(list.map((x) => x.sound))],
+    }
+  })()
+  const setClicks = (patch: Partial<ClickSound>) => {
+    const ids = new Set(clickClips.map((c) => c.id))
+    lastChangeAt.current = 0 // its own undo step
+    setClips((cs) => cs.map((c) => (ids.has(c.id) ? { ...c, edit: { ...c.edit, clickSound: { ...c.edit.clickSound, ...patch } } } : c)))
   }
 
-  return (
-    <div className="preview">
-      <div className="mode-bar">
-        {title}
-        <div className="top-actions">
-          <div className="export-bar">
-            {exp.state === 'running' ? (
+  // Play / pause: at the top of the timeline box in Edit, beside the scrubber in Style.
+  const playBtn = (
+    <button className="icon-btn" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause (Space)' : 'Play (Space)'}>
+      {playing ? (
+        <svg viewBox="0 0 24 24" fill="currentColor">
+          <rect x="6" y="5" width="4.2" height="14" rx="1.2" />
+          <rect x="13.8" y="5" width="4.2" height="14" rx="1.2" />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 24 24" fill="currentColor">
+          <path d="M8 5.6v12.8a1 1 0 0 0 1.5.86l10.4-6.4a1 1 0 0 0 0-1.72L9.5 4.74A1 1 0 0 0 8 5.6z" />
+        </svg>
+      )}
+    </button>
+  )
+
+  // The project's name and Edit / Style, and the save and export controls: beside the video when
+  // there's room either side of it (so the timeline gets the height of a top bar), otherwise in a
+  // slim bar above it.
+  const headLeft = (
+    <>
+      {title}
+      <div className={`tabs mode-tabs${sides ? ' vertical' : ''}`} role="tablist" aria-label="Edit or style" aria-orientation={sides ? 'vertical' : undefined}>
+        <button role="tab" aria-selected={mode === 'edit'} className={mode === 'edit' ? 'on' : ''} onClick={() => setMode('edit')}>
+          Edit
+        </button>
+        <button role="tab" aria-selected={mode === 'style'} className={mode === 'style' ? 'on' : ''} onClick={() => setMode('style')}>
+          Style
+        </button>
+      </div>
+    </>
+  )
+  const headRight = (
+    <div className="top-actions">
+      <div className="controls-right">
+        <Versions
+          compact={sides}
+          name={name}
+          status={status}
+          onStatus={setStatus}
+          beforeSnapshot={saveNow}
+          onRestore={async (n) => {
+            // Writes the snapshot back as the current edit and loads it in place (a page
+            // reload would jump back to the first project in the sidebar).
+            const snap = await fetch(`/api/projects/${encodeURIComponent(name)}/versions/${n}`)
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null)
+            // The review status stays as it is now: restoring "Before agent changes" would
+            // otherwise bring back Changes requested and send the watcher straight back in.
+            const res = snap?.spec ? await write(JSON.stringify({ ...snap.spec, status }), false, true).catch(() => null) : null
+            const disk = res?.ok ? migrate(await fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null)) : null
+            if (!disk) {
+              setNotice(`Couldn't restore v${n}. Try again.`)
+              return false
+            }
+            await applyExternal(disk)
+            setNotice(`Restored v${n}. Undo steps back to what you had.`)
+            return true
+          }}
+        />
+        {sides ? (
+          <button className="side-icon undo-btn" disabled={!canUndo} onClick={undo} aria-label="Undo" title="Undo the last change (⌘Z)">
+            <UndoGlyph />
+          </button>
+        ) : (
+          <button className="btn" disabled={!canUndo} onClick={undo} title="Undo the last change (⌘Z)">
+            Undo
+          </button>
+        )}
+        {/* A quiet label: edits save by themselves a few seconds after you stop (⌘S saves now).
+            Beside the video it's only a mark: a tick when saved, a dot while not yet. */}
+        {sides ? (
+          saveState === 'error' ? (
+            <button className="side-icon quiet save-mark bad" onClick={() => void saveNow()} aria-label="Not saved. Retry" title="Couldn't save. Click to try again (⌘S)">
+              <AlertGlyph />
+            </button>
+          ) : (
+            <span
+              className={`side-icon quiet save-mark ${saveState}`}
+              role="status"
+              aria-label={saveState === 'saving' ? 'Saving' : saveState === 'saved' ? 'Saved' : 'Unsaved'}
+              title={saveState === 'saved' ? 'Saved' : saveState === 'saving' ? 'Saving…' : 'Unsaved. Changes save by themselves after a few quiet seconds, or now with ⌘S'}
+            >
+              {saveState === 'saved' ? <CheckGlyph /> : <span className="save-dot" aria-hidden />}
+            </span>
+          )
+        ) : saveState === 'error' ? (
+          <button className="save-label bad" onClick={() => void saveNow()} title="Couldn't save. Click to try again (⌘S)">
+            Not saved · Retry
+          </button>
+        ) : (
+          <span
+            className={`save-label ${saveState}`}
+            role="status"
+            title={saveState === 'saved' ? 'All changes are saved' : 'Changes save by themselves after a few quiet seconds, or now with ⌘S'}
+          >
+            {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : 'Unsaved'}
+          </span>
+        )}
+      </div>
+      <div className="export-bar">
+        {exp.state === 'running' && sides ? (
+          <>
+            <span className="muted small" title={exp.phase === 'audio' ? 'Adding audio' : `Exporting ${exp.name}`}>
+              {exp.phase === 'audio' ? 'Audio' : `${exp.total ? Math.round(((exp.done ?? 0) / exp.total) * 100) : 0}%`}
+            </span>
+            <span className="progress">
+              <span style={{ width: `${exp.total ? ((exp.done ?? 0) / exp.total) * 100 : 0}%` }} />
+            </span>
+            <button className="side-icon" onClick={() => fetch('/api/export', { method: 'DELETE' })} aria-label="Cancel export" title="Cancel export">
+              <CrossGlyph />
+            </button>
+          </>
+        ) : exp.state === 'running' ? (
+          <>
+            <span className="muted small">
+              {exp.phase === 'audio'
+                ? 'Adding audio…'
+                : `${exp.name === name ? 'Exporting' : `Exporting ${exp.name}`} ${exp.total ? Math.round(((exp.done ?? 0) / exp.total) * 100) : 0}%`}
+            </span>
+            <span className="progress">
+              <span style={{ width: `${exp.total ? ((exp.done ?? 0) / exp.total) * 100 : 0}%` }} />
+            </span>
+            <button className="btn" onClick={() => fetch('/api/export', { method: 'DELETE' })}>
+              Cancel
+            </button>
+          </>
+        ) : (
+          <>
+            {exp.state === 'done' && exp.file && sides && (
+              <button
+                className="side-icon"
+                onClick={() => fetch(`/api/export/reveal?file=${encodeURIComponent(exp.file!)}`, { method: 'POST' })}
+                aria-label="Show in Finder"
+                title={exp.credits?.length ? `Show in Finder\nCredits saved next to it:\n${exp.credits.join('\n')}` : 'Show in Finder'}
+              >
+                <FolderGlyph />
+              </button>
+            )}
+            {exp.state === 'done' && exp.file && !sides && (
               <>
-                <span className="muted small">
-                  {exp.phase === 'audio'
-                    ? 'Adding audio…'
-                    : `${exp.name === name ? 'Exporting' : `Exporting ${exp.name}`} ${exp.total ? Math.round(((exp.done ?? 0) / exp.total) * 100) : 0}%`}
-                </span>
-                <span className="progress">
-                  <span style={{ width: `${exp.total ? ((exp.done ?? 0) / exp.total) * 100 : 0}%` }} />
-                </span>
-                <button className="btn" onClick={() => fetch('/api/export', { method: 'DELETE' })}>
-                  Cancel
+                <button className="btn" onClick={() => fetch(`/api/export/reveal?file=${encodeURIComponent(exp.file!)}`, { method: 'POST' })}>
+                  Show in Finder
                 </button>
-              </>
-            ) : (
-              <>
-                {exp.state === 'done' && exp.file && (
-                  <>
-                    <button className="btn" onClick={() => fetch(`/api/export/reveal?file=${encodeURIComponent(exp.file!)}`, { method: 'POST' })}>
-                      Show in Finder
-                    </button>
-                    <a className="btn" href={`/outputs/${encodeURIComponent(exp.file)}`} target="_blank" rel="noreferrer">
-                      Open
-                    </a>
-                    {exp.credits && exp.credits.length > 0 && (
-                      <span className="muted small" title={exp.credits.join('\n')}>
-                        Credits saved next to it
-                      </span>
-                    )}
-                  </>
+                {exp.credits && exp.credits.length > 0 && (
+                  <span className="muted small" title={exp.credits.join('\n')}>
+                    Credits saved next to it
+                  </span>
                 )}
-                {exp.state === 'error' && <span className="small bad">{exp.error}</span>}
-                {exp.state === 'cancelled' && <span className="muted small">Export cancelled</span>}
-                <label
-                  className="check loud-check"
-                  title="Evens out the sound of the export to YouTube's loudness (-14 LUFS), so it plays as loud as other videos. Preview plays your sound as it is."
-                >
-                  <input
-                    type="checkbox"
-                    checked={doc.loudness !== false}
-                    onChange={(e) => setDocState((d) => ({ ...d, loudness: e.target.checked ? undefined : false }))}
-                  />
-                  Even out loudness
-                </label>
-                <select className="btn" value={exportWidth} onChange={(e) => setExportWidth(Number(e.target.value))} aria-label="Export size (longest side)" title="Longest side">
-                  <option value={1920}>Standard · 1920 px</option>
-                  <option value={2560}>Large · 2560 px</option>
-                  <option value={3840}>4K · 3840 px</option>
-                </select>
-                <button className="btn primary" onClick={() => void startExport()}>
-                  Export MP4
-                </button>
               </>
             )}
-          </div>
-        </div>
+            {exp.state === 'error' &&
+              (sides ? (
+                <span className="side-icon quiet bad" role="img" aria-label={`Export failed: ${exp.error}`} title={`Export failed: ${exp.error}`}>
+                  <AlertGlyph />
+                </span>
+              ) : (
+                <span className="small bad">{exp.error}</span>
+              ))}
+            {exp.state === 'cancelled' && !sides && <span className="muted small">Export cancelled</span>}
+            <span className="export-anchor">
+              {sides ? (
+                <button
+                  className="side-icon primary export-btn"
+                  onClick={() => setExportOpen((o) => !o)}
+                  aria-haspopup="dialog"
+                  aria-expanded={exportOpen}
+                  aria-label="Export MP4"
+                  title="Export MP4"
+                >
+                  <ExportGlyph />
+                </button>
+              ) : (
+                <button className="btn primary export-btn" onClick={() => setExportOpen((o) => !o)} aria-haspopup="dialog" aria-expanded={exportOpen}>
+                  Export MP4
+                </button>
+              )}
+              {exportOpen && (
+                <div className="export-panel" role="dialog" aria-label="Export settings">
+                  <div className="export-field">
+                    <span className="export-label" id="export-size">
+                      Size <span className="muted">(longest side)</span>
+                    </span>
+                    <div className="chips" role="group" aria-labelledby="export-size">
+                      {EXPORT_SIZES.map((x) => (
+                        <button key={x.width} className={exportWidth === x.width ? 'on' : ''} aria-pressed={exportWidth === x.width} onClick={() => setExportWidth(x.width)}>
+                          {x.title}
+                          <span className="chip-sub">{x.width}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="export-field">
+                    <Toggle on={doc.loudness !== false} onChange={(on) => setDocState((d) => ({ ...d, loudness: on ? undefined : false }))} label="Even out loudness" />
+                    <span className="muted small export-hint" title="-14 LUFS. Preview plays your sound as it is.">
+                      Brings the sound to YouTube's level
+                    </span>
+                  </div>
+                  <button
+                    className="btn primary export-go"
+                    onClick={() => {
+                      setExportOpen(false)
+                      void startExport()
+                    }}
+                  >
+                    Export
+                  </button>
+                </div>
+              )}
+            </span>
+          </>
+        )}
       </div>
+    </div>
+  )
+
+  return (
+    <div className={`preview ${sides ? 'sides' : ''}`} ref={previewRef}>
+      {!sides && (
+        <div className="mode-bar">
+          {headLeft}
+          {headRight}
+        </div>
+      )}
       {conflict && (
         <div className="notice warn">
           <span>This video was changed outside the editor (revision {conflict.revision}) while you had unsaved changes here. Which version do you want?</span>
@@ -2631,146 +3019,92 @@ export function Preview({
           </button>
         </div>
       )}
-      {stageWrapEl}
+      <div className="stage-row">
+        {sides && <div className="side-col left">{headLeft}</div>}
+        {stageWrapEl}
+        {sides && <div className="side-col right">{headRight}</div>}
+      </div>
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.pin)} onClose={() => setMenu(null)} label="Add at the playhead" />}
       {toast && (
         <div className="toast" role="status">
           {toast}
         </div>
       )}
 
-      <div className="controls">
-        <button className="icon-btn" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause (Space)' : 'Play (Space)'}>
-          {playing ? (
-            <svg viewBox="0 0 24 24" fill="currentColor">
-              <rect x="6" y="5" width="4.2" height="14" rx="1.2" />
-              <rect x="13.8" y="5" width="4.2" height="14" rx="1.2" />
-            </svg>
-          ) : (
-            <svg viewBox="0 0 24 24" fill="currentColor">
-              <path d="M8 5.6v12.8a1 1 0 0 0 1.5.86l10.4-6.4a1 1 0 0 0 0-1.72L9.5 4.74A1 1 0 0 0 8 5.6z" />
-            </svg>
-          )}
-        </button>
-        <div className="tabs">
-          <button className={mode === 'edit' ? 'on' : ''} onClick={() => setMode('edit')}>
-            Edit
-          </button>
-          <button className={mode === 'style' ? 'on' : ''} onClick={() => setMode('style')}>
-            Style
-          </button>
-        </div>
-
-        {mode === 'edit' && (
-          <div className="tl-toolbar">
-            <button onClick={addZoom} title="Zoom in at the playhead">
-              Zoom
-            </button>
-            <button onClick={addSpeed} title="Speed up or slow down a stretch at the playhead">
-              Speed
-            </button>
-            <button onClick={() => addSound()} title="Put a sound effect at the playhead">
-              Sound
-            </button>
-            <button
-              ref={textBtn}
-              className={`text-btn ${textMenu ? 'on' : ''}`}
-              onClick={() => {
-                pause()
-                setTextMenu((o) => !o)
-              }}
-              aria-haspopup="menu"
-              aria-expanded={textMenu}
-              title="Put text or a ready-made title on the video at the playhead (T adds plain text)"
-            >
-              Text <kbd>T</kbd>
-            </button>
-            {textMenu && (
-              <FloatingCard anchor={() => textBtn.current ?? undefined} deps={[textMenu]}>
-                <div className="text-menu" role="menu" aria-label="Add text">
-                  {TEXT_TEMPLATES.map((t) => (
-                    <button key={t.id} role="menuitem" onClick={() => addText(t)}>
-                      <span className={`tpl-icon tpl-${t.id}`} aria-hidden>
-                        <span />
-                        {t.id === 'lower-third' && <span />}
-                      </span>
-                      <span className="tpl-text">
-                        <strong>{t.title}</strong>
-                        <span className="muted small">{t.note}</span>
-                      </span>
-                      {t.id === 'plain' && <kbd>T</kbd>}
-                    </button>
-                  ))}
-                </div>
-              </FloatingCard>
-            )}
-            <button onClick={splitAtPlayhead} title="Split the clip at the playhead into two clips (⌘B)">
-              Split <kbd>⌘B</kbd>
-            </button>
-            <button
-              className={commenting ? 'on' : ''}
-              onClick={() => (commenting ? (setCommenting(false), setDraft(null)) : startCommenting())}
-              title="Pause and click a spot in the video to leave a comment (C)"
-            >
-              {commenting ? 'Click the video…' : 'Comment'} <kbd>C</kbd>
-            </button>
-            <button
-              disabled={findingPauses}
-              onClick={() => void removePauses()}
-              title={`Cut out the pauses (quiet for over half a second) in ${selected?.kind === 'clip' ? 'the selected clip' : 'every clip'}. Each becomes a cut you can drag back or put back. Undo takes them all back.`}
-            >
-              {findingPauses ? 'Finding pauses…' : 'Remove pauses'}
-            </button>
-            {(adding || addingLayer) && <span className="muted small">{adding ?? addingLayer}</span>}
-          </div>
-        )}
-        <div className="controls-right">
-          <Versions
-            name={name}
-            status={status}
-            onStatus={setStatus}
-            beforeSnapshot={saveNow}
-            onRestore={async (n) => {
-              // Writes the snapshot back as the current edit and loads it in place (a page
-              // reload would jump back to the first project in the sidebar).
-              const snap = await fetch(`/api/projects/${encodeURIComponent(name)}/versions/${n}`)
-                .then((r) => (r.ok ? r.json() : null))
-                .catch(() => null)
-              // The review status stays as it is now: restoring "Before agent changes" would
-              // otherwise bring back Changes requested and send the watcher straight back in.
-              const res = snap?.spec ? await write(JSON.stringify({ ...snap.spec, status }), false, true).catch(() => null) : null
-              const disk = res?.ok ? migrate(await fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null)) : null
-              if (!disk) {
-                setNotice(`Couldn't restore v${n}. Try again.`)
-                return false
-              }
-              await applyExternal(disk)
-              setNotice(`Restored v${n}. Undo steps back to what you had.`)
-              return true
-            }}
-          />
-          <button className="btn primary" disabled={!canUndo} onClick={undo} title="Undo the last change (⌘Z)">
-            Undo
-          </button>
-          {/* A quiet label: edits save by themselves a few seconds after you stop (⌘S saves now). */}
-          {saveState === 'error' ? (
-            <button className="save-label bad" onClick={() => void saveNow()} title="Couldn't save. Click to try again (⌘S)">
-              Not saved · Retry
-            </button>
-          ) : (
-            <span
-              className={`save-label ${saveState}`}
-              role="status"
-              title={saveState === 'saved' ? 'All changes are saved' : 'Changes save by themselves after a few quiet seconds, or now with ⌘S'}
-            >
-              {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : 'Unsaved'}
-            </span>
-          )}
-        </div>
-      </div>
-
       {mode === 'edit' && (
         <>
           <ProjectTimeline
+            header={
+              <>
+                {playBtn}
+                <span className="ptl-clock" aria-label="Playhead">
+                  {fmt(time)}
+                  <span> / {fmt(lay.total)}</span>
+                </span>
+                <div className="tl-toolbar">
+                  <button onClick={addZoom} title="Zoom in at the playhead">
+                    Zoom
+                  </button>
+                  <button onClick={addSpeed} title="Speed up or slow down a stretch at the playhead">
+                    Speed
+                  </button>
+                  <button onClick={() => addSound()} title="Put a sound effect at the playhead">
+                    Sound
+                  </button>
+                  <button
+                    ref={textBtn}
+                    className={`text-btn ${textMenu ? 'on' : ''}`}
+                    onClick={() => {
+                      pause()
+                      setTextMenu((o) => !o)
+                    }}
+                    aria-haspopup="menu"
+                    aria-expanded={textMenu}
+                    title="Put text or a ready-made title on the video at the playhead (T adds plain text)"
+                  >
+                    Text <kbd>T</kbd>
+                  </button>
+                  {textMenu && (
+                    <FloatingCard anchor={() => textBtn.current ?? undefined} deps={[textMenu]}>
+                      <div className="text-menu" role="menu" aria-label="Add text">
+                        {TEXT_TEMPLATES.map((t) => (
+                          <button key={t.id} role="menuitem" onClick={() => addText(t)}>
+                            <span className={`tpl-icon tpl-${t.id}`} aria-hidden>
+                              <span />
+                              {t.id === 'lower-third' && <span />}
+                            </span>
+                            <span className="tpl-text">
+                              <strong>{t.title}</strong>
+                              <span className="muted small">{t.note}</span>
+                            </span>
+                            {t.id === 'plain' && <kbd>T</kbd>}
+                          </button>
+                        ))}
+                      </div>
+                    </FloatingCard>
+                  )}
+                  <button onClick={splitAtPlayhead} title="Split the clip at the playhead into two clips (⌘B)">
+                    Split <kbd>⌘B</kbd>
+                  </button>
+                  <button
+                    className={commenting ? 'on' : ''}
+                    aria-pressed={commenting}
+                    onClick={toggleCommenting}
+                    title={commenting ? 'Click a spot in the video to pin your comment. C or Esc stops.' : 'Pause and click a spot in the video to leave a comment (C)'}
+                  >
+                    Comment <kbd>C</kbd>
+                  </button>
+                  <button
+                    disabled={findingPauses}
+                    onClick={() => void removePauses()}
+                    title={`Cut out the pauses (quiet for over half a second) in ${selected?.kind === 'clip' ? 'the selected clip' : 'every clip'}. Each becomes a cut you can drag back or put back. Undo takes them all back.`}
+                  >
+                    {findingPauses ? 'Finding pauses…' : 'Remove pauses'}
+                  </button>
+                </div>
+                {(adding || addingLayer) && <span className="ptl-busy">{adding ?? addingLayer}</span>}
+              </>
+            }
             total={lay.total}
             time={time}
             playing={playing}
@@ -2781,6 +3115,8 @@ export function Preview({
             project={doc.edit}
             setProject={setProject}
             setClipEdit={setClipEdit}
+            onNotice={showToast}
+            cardApi={cardApi}
             patchClip={patchClip}
             commentMarks={openComments.map((c) => c.t)}
             markers={doc.markers}
@@ -2793,10 +3129,14 @@ export function Preview({
             onSplit={splitAtPlayhead}
             onDeleteTile={deleteTile}
             onMoveTile={moveTile}
+            onDeleteTiles={deleteTiles}
+            onMoveTiles={moveTiles}
+            patchClips={patchClips}
             onTrimTile={trimTile}
             onTileToLayer={tileToLayer}
             onGesture={(on) => (on ? beginGesture() : endGesture())}
             onLayerToClip={layerToClip}
+            onMenu={(x, y, t) => openMenu(x, y, t)}
             onHideClick={hideClick}
             onAddFiles={(files, to) => void addFiles(files, to)}
             onAddLayerFiles={(files, at, track) => void addLayerFile(files, at, track)}
@@ -2817,19 +3157,30 @@ export function Preview({
                 Comments
                 {openComments.length > 0 && <span className="count">{openComments.length} open</span>}
               </h3>
+              {openComments.length > 0 &&
+                (agentBusy ? (
+                  <span className="agent-busy" role="status">
+                    <span className="status-dot" aria-hidden />
+                    Agent working…
+                  </span>
+                ) : (
+                  <button className="btn primary send-agent" onClick={sendToAgent} title="Hand every open comment to the review agent in one go">
+                    Send to agent ({openComments.length})
+                  </button>
+                ))}
             </div>
-            {status === 'changes_requested' && openComments.length > 0 && (
+            {agentBusy && (
               <p className="muted small waiting">
-                Waiting for the review agent. If it isn't running, start it with <code>node scripts/watch-reviews.mjs</code>, or run <code>/apply-comments</code> in Claude Code.
+                The agent picks this up within a few seconds. If nothing happens, start it with <code>node scripts/watch-reviews.mjs</code>, or run <code>/apply-comments</code> in Claude Code.
               </p>
             )}
             {comments.length === 0 ? (
-              <p className="muted small">Press Comment (C) and click the spot you want changed. A comment asks for changes, and the review agent makes them for you.</p>
+              <p className="muted small">Press Comment (C), then click the spot you want changed.</p>
             ) : (
               <ol className="comment-list">
                 {comments.map((c, i) => (
                   <li key={c.id} className={`${c.resolved ? 'done' : ''} ${c.id === activeComment ? 'on' : ''}`}>
-                    <span className="comment-n">{i + 1}</span>
+                    <span className="comment-n">{c.resolved ? <DoneGlyph /> : i + 1}</span>
                     <button
                       className="comment-time"
                       onClick={() => {
@@ -2843,77 +3194,29 @@ export function Preview({
                       <p>{c.text}</p>
                       {c.reply && <p className="comment-reply">Agent: {c.reply}</p>}
                     </div>
-                    <div className="comment-actions">
-                      <button className="reset-btn" onClick={() => patchComment(c.id, c.resolved ? { resolved: false } : { resolved: true, resolvedAt: new Date().toISOString() })}>
-                        {c.resolved ? 'Reopen' : 'Resolve'}
-                      </button>
-                      <button className="reset-btn" aria-label="Delete comment" onClick={() => setComments((cs) => cs.filter((x) => x.id !== c.id))}>
-                        Delete
-                      </button>
-                    </div>
+                    {commentActions(c)}
                   </li>
                 ))}
               </ol>
             )}
             {commenting && !draft && (
               <p className="comment-placing">
-                <span>
-                  {preset ? (
-                    <>
-                      Now click the spot in the video for <q>{preset}</q>
-                    </>
-                  ) : (
-                    'Now click the spot in the video you want changed.'
-                  )}
-                </span>
-                <button
-                  className="reset-btn"
-                  onClick={() => {
-                    setCommenting(false)
-                    setPreset(null)
-                  }}
-                >
+                <span>Now click the spot in the video you want changed.</span>
+                <button className="reset-btn" onClick={() => setCommenting(false)}>
                   Cancel
                 </button>
               </p>
             )}
-            <div className={`ideas ${ideasOpen ? 'open' : ''}`}>
-              <button type="button" className="ideas-toggle" aria-expanded={ideasOpen} aria-controls="comment-ideas" onClick={() => setIdeasOpen((o) => !o)}>
-                <svg className="caret" viewBox="0 0 12 12" aria-hidden>
-                  <path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-                <span>Example comments</span>
-                <span className="ideas-hint">{ideasOpen ? 'Pick one to start a comment with it' : 'Things the agent can do'}</span>
-              </button>
-              <div className="ideas-reveal" id="comment-ideas" inert={!ideasOpen}>
-                <div className="ideas-inner">
-                  {COMMENT_IDEAS.map((g) => (
-                    <div className="idea-group" key={g.title}>
-                      <h4>{g.title}</h4>
-                      <div className="idea-chips">
-                        {g.examples.map((e) => (
-                          <button key={e} type="button" className="idea-chip" onClick={() => startFromExample(e)} title="Start a comment with this, then click the spot in the video">
-                            {e}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                  <p className="muted small">Say what you want; the agent picks the timing from where you pin it, and tells you if something is outside what the editor can do.</p>
-                </div>
-              </div>
-            </div>
           </section>
 
           <AudioPanel
-            edit={audioEdit}
-            setEdit={setAudioEdit}
-            clipLabel={multi ? clipLabel : undefined}
+            edit={doc.edit}
+            setEdit={setProject}
+            clicks={clicksSetting}
+            setClicks={setClicks}
             library={library}
             refreshLibrary={refreshLibrary}
             engine={engine.current!}
-            hasClicks={focusClicks.length > 0}
-            hasSound={!!focusInfo.data.video.hasAudio}
             onSelectMusic={() => setSelected({ kind: 'music', id: 'music' })}
             onPlaceSound={addSound}
           />
@@ -2985,17 +3288,20 @@ export function Preview({
 
       {mode === 'style' && (
         <>
-          <input
-            className="scrub"
-            type="range"
-            min={0}
-            max={lay.total}
-            step={0.01}
-            value={Math.min(Math.max(time, 0), lay.total)}
-            onChange={(e) => seekProject(Number(e.target.value))}
-            aria-label="Move through the video"
-            style={{ ['--pos' as string]: `${(time / Math.max(lay.total, 0.01)) * 100}%` }}
-          />
+          <div className="controls style-play">
+            {playBtn}
+            <input
+              className="scrub"
+              type="range"
+              min={0}
+              max={lay.total}
+              step={0.01}
+              value={Math.min(Math.max(time, 0), lay.total)}
+              onChange={(e) => seekProject(Number(e.target.value))}
+              aria-label="Move through the video"
+              style={{ ['--pos' as string]: `${(time / Math.max(lay.total, 0.01)) * 100}%` }}
+            />
+          </div>
           <section className="panel">
             <div className="panel-head">
               <h3>Shape</h3>
@@ -3242,5 +3548,14 @@ function FloatingCard({ anchor, deps, children }: { anchor: () => HTMLElement | 
       {children}
     </div>,
     document.body,
+  )
+}
+
+// A done comment's mark, in place of its number.
+function DoneGlyph() {
+  return (
+    <svg viewBox="0 0 12 12" width="12" height="12" aria-label="Done" role="img" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2.75 6.25 5 8.5l4.25-5" />
+    </svg>
   )
 }

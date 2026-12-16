@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { STATUS_LABEL, type ReviewStatus, type VersionInfo } from './types'
+import { HistoryGlyph } from './ui'
 
 
 function ago(iso: string) {
@@ -17,12 +18,15 @@ export function Versions({
   onStatus,
   beforeSnapshot,
   onRestore,
+  compact = false,
 }: {
   name: string
   status: ReviewStatus
   onStatus: (s: ReviewStatus) => void
   beforeSnapshot: () => Promise<boolean>
   onRestore: (n: number) => Promise<boolean>
+  // In the slim column beside the video: the status is just its dot, Versions just a clock.
+  compact?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [list, setList] = useState<VersionInfo[] | null>(null)
@@ -124,12 +128,19 @@ export function Versions({
 
   return (
     <span className="versions" ref={root}>
-      {/* The review status, quietly. Leaving a comment sets Changes requested by itself and the
+      {/* The review status, quietly. Send to agent (in Comments) sets Changes requested and the
           agent sets In review; this is where you mark a video Approved. */}
       <span className="status-quiet" ref={statusRoot}>
-        <button className={`status-btn ${status}`} onClick={() => setStatusOpen((o) => !o)} aria-haspopup="menu" aria-expanded={statusOpen} title="Review status">
+        <button
+          className={`status-btn ${status}${compact ? ' side-icon quiet' : ''}`}
+          onClick={() => setStatusOpen((o) => !o)}
+          aria-haspopup="menu"
+          aria-expanded={statusOpen}
+          aria-label={compact ? `Review status: ${STATUS_LABEL[status]}` : undefined}
+          title={compact ? `Review status: ${STATUS_LABEL[status]}` : 'Review status'}
+        >
           <span className="status-dot" aria-hidden />
-          {STATUS_LABEL[status]}
+          {!compact && STATUS_LABEL[status]}
         </button>
         {statusOpen && (
           <div className="status-pop" role="menu" aria-label="Review status">
@@ -151,9 +162,15 @@ export function Versions({
           </div>
         )}
       </span>
-      <button className="btn" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        Versions
-      </button>
+      {compact ? (
+        <button className="side-icon" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label="Versions" title="Versions">
+          <HistoryGlyph />
+        </button>
+      ) : (
+        <button className="btn" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+          Versions
+        </button>
+      )}
       {open && (
         <div className="versions-pop" role="dialog" aria-label="Version history">
           {naming === null ? (

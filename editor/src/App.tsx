@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { importFile, MEDIA_ACCEPT, MEDIA_HINT, pickMedia } from './importing'
+import { HelpGlyph, HelpSheet } from './HelpSheet'
 import { Preview } from './Preview'
 import { migrateProject, type EventsFile, type ProjectFile } from './types'
 import './App.css'
@@ -46,6 +47,18 @@ function ExportView({ name }: { name: string }) {
   return state ? <Preview name={name} media={state.media} saved={state.saved} exportMode /> : null
 }
 
+const SIDEBAR_KEY = 'demo-studio:sidebar'
+
+// The sidebar's fold button: a panel with its left column, as in most Mac apps.
+function SidebarIcon() {
+  return (
+    <svg viewBox="0 0 20 20" aria-hidden>
+      <rect x="2.75" y="4.25" width="14.5" height="11.5" rx="2.5" />
+      <path d="M7.75 4.5v11" />
+    </svg>
+  )
+}
+
 interface ProjectEntry {
   name: string
   clips: number
@@ -77,6 +90,24 @@ function Studio() {
   const [importing, setImporting] = useState<string | null>(null)
   const [dropping, setDropping] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
+  // The project list folds away to a slim rail, so the editor gets the room. Remembered.
+  const [help, setHelp] = useState(false)
+  const [sideOpen, setSideOpen] = useState(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_KEY) !== 'closed'
+    } catch {
+      return true
+    }
+  })
+  const toggleSide = () =>
+    setSideOpen((o) => {
+      try {
+        localStorage.setItem(SIDEBAR_KEY, o ? 'closed' : 'open')
+      } catch {
+        /* private mode: it just isn't remembered */
+      }
+      return !o
+    })
 
   const refresh = () =>
     fetch('/api/projects')
@@ -222,9 +253,20 @@ function Studio() {
   }, [selected])
 
   return (
-    <div className="app">
+    <div className={`app ${sideOpen ? '' : 'side-closed'}`}>
+      {!sideOpen && (
+        <div className="side-rail">
+          <button className="side-toggle" onClick={toggleSide} aria-label="Show the project list" aria-expanded={false} title="Show projects">
+            <SidebarIcon />
+          </button>
+          <button className="side-toggle help-btn" onClick={() => setHelp(true)} aria-label="How it works" aria-haspopup="dialog" title="How it works">
+            <HelpGlyph />
+          </button>
+        </div>
+      )}
       <aside
         className={dropping ? 'dropping' : ''}
+        hidden={!sideOpen}
         onDragOver={(e) => {
           if (![...e.dataTransfer.types].includes('Files')) return
           e.preventDefault()
@@ -239,7 +281,12 @@ function Studio() {
           if (e.dataTransfer.files.length && !importing) void importVideos(e.dataTransfer.files)
         }}
       >
-        <h1>Demo Studio</h1>
+        <div className="side-head">
+          <h1>Demo Studio</h1>
+          <button className="side-toggle" onClick={toggleSide} aria-label="Hide the project list" aria-expanded title="Hide projects">
+            <SidebarIcon />
+          </button>
+        </div>
         <button
           className="import-btn"
           disabled={!!importing}
@@ -321,6 +368,12 @@ function Studio() {
           ))}
         </ul>
         {renameError && <p className="side-error">{renameError}</p>}
+        <div className="side-foot">
+          <button className="help-link" onClick={() => setHelp(true)} aria-haspopup="dialog">
+            <HelpGlyph />
+            How it works
+          </button>
+        </div>
         {menu && (
           <div
             ref={menuRef}
@@ -359,6 +412,7 @@ function Studio() {
           </div>
         )}
       </aside>
+      {help && <HelpSheet onClose={() => setHelp(false)} />}
       <main>
         {error && <p className="error">{error}</p>}
         {loaded && selected && loadedFor === selected && (
@@ -387,7 +441,7 @@ function Studio() {
                 ) : (
                   <button
                     className="title-btn"
-                    title="Click to rename"
+                    title={`${selected}. Click to rename`}
                     onClick={() => {
                       setTitleDraft(selected)
                       setTitleEditing(true)

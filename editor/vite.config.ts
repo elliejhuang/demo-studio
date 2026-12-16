@@ -183,6 +183,29 @@ const allMediaOf = (name: string, spec = readSpec(name)) => [...new Set([...medi
 function projectFiles(): string[] {
   return fs.existsSync(PROJECTS) ? fs.readdirSync(PROJECTS).filter((f) => f.endsWith('.json') && !f.startsWith('.')).map((f) => f.slice(0, -5)) : []
 }
+// When a project was made, for the sidebar's order: when its first recording was recorded or
+// imported (a folder's creation time, which renames and saves leave alone, so the list doesn't
+// reshuffle while you edit). The project file's own time is the fallback; it changes on every
+// save, so it is only used when none of the recordings can be found.
+function createdAt(name: string, media: string[]): number {
+  let t = Infinity
+  for (const m of media) {
+    if (badName(m)) continue
+    try {
+      const st = fs.statSync(path.join(RECORDINGS, m))
+      t = Math.min(t, st.birthtimeMs || st.mtimeMs)
+    } catch {
+      /* a missing recording doesn't count */
+    }
+  }
+  if (Number.isFinite(t)) return t
+  try {
+    const st = fs.statSync(path.join(PROJECTS, `${name}.json`))
+    return st.birthtimeMs || st.mtimeMs
+  } catch {
+    return 0
+  }
+}
 // Projects other than `except` that use recording m.
 function usersOf(m: string, except: string): string[] {
   return projectFiles().filter((n) => n !== except && allMediaOf(n).includes(m))
@@ -388,21 +411,21 @@ function recordingsPlugin(): Plugin {
           res.end(JSON.stringify(body))
         }
         // The sidebar: every project file, plus each recording that has no file yet, isn't a
-        // clip in some other project, and wasn't brought in as a clip.
+        // clip in some other project, and wasn't brought in as a clip. Newest first.
         if (url.pathname === '/api/projects' && req.method === 'GET') {
           const files = projectFiles()
           const used = new Set<string>()
-          const list: { name: string; clips: number }[] = []
+          const list: { name: string; clips: number; created: number }[] = []
           for (const n of files) {
             const spec = readSpec(n)
             if (isV3(spec)) {
               for (const c of spec.clips) used.add(String(c.media))
-              list.push({ name: n, clips: spec.clips.length })
-            } else if (hasRecording(n)) list.push({ name: n, clips: 1 })
+              list.push({ name: n, clips: spec.clips.length, created: createdAt(n, spec.clips.map((c) => String(c.media))) })
+            } else if (hasRecording(n)) list.push({ name: n, clips: 1, created: createdAt(n, [n]) })
           }
           const recs = fs.existsSync(RECORDINGS) ? fs.readdirSync(RECORDINGS).filter(hasRecording) : []
-          for (const r of recs) if (!files.includes(r) && !used.has(r) && !importedAsClip(r)) list.push({ name: r, clips: 1 })
-          return sendJson(200, list.sort((a, b) => (a.name < b.name ? 1 : a.name > b.name ? -1 : 0)))
+          for (const r of recs) if (!files.includes(r) && !used.has(r) && !importedAsClip(r)) list.push({ name: r, clips: 1, created: createdAt(r, [r]) })
+          return sendJson(200, list.sort((a, b) => b.created - a.created || (a.name < b.name ? 1 : a.name > b.name ? -1 : 0)))
         }
         // A new project made of recordings that already exist (several files imported at once).
         if (url.pathname === '/api/projects' && req.method === 'POST') {

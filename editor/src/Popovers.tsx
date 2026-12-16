@@ -221,7 +221,6 @@ export function LayerPopover(props: {
         {!info?.image && <Slider label="Speed" value={l.rate} min={0.25} max={4} step={0.25} unit="×" onChange={props.onRate} />}
       </div>
       <div className="pop-foot">
-        <p className="muted small pop-hint">Drag it on the video to move it, or a corner to resize. Drag the block's edges to choose when it shows.</p>
         <button className="reset-btn" onClick={props.onRemove} title="Take this overlay out (Delete). Undo brings it back.">
           Remove
         </button>

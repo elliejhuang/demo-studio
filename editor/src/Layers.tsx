@@ -58,32 +58,29 @@ export type Guides = { x: number | null; y: number | null }
 export const GRID_ROWS = 8
 export const gridCols = (aspect: number) => Math.max(2, Math.round(GRID_ROWS * aspect))
 const MARGIN = 0.04
-const ACQUIRE = 6 // px on screen: an edge this close to a line snaps onto it
-const RELEASE = 10 // px: and stays on it until the pointer pulls it this far away
+const ACQUIRE = 5 // px on screen: an edge this close to a line snaps onto it
+const RELEASE = 7 // px: and stays on it until the pointer pulls it this far away
 const MIN_PX = 24 // the smallest a box gets, on screen
 
 // Boxes are fractions of the recording area, but they can go anywhere in the output frame,
 // padding included: these are the frame's edges in the area's fractions (past 0 and 1).
 export const frameEdges = (f: FrameArea) => ({ x0: -f.x / f.w, x1: (1 - f.x) / f.w, y0: -f.y / f.h, y1: (1 - f.y) / f.h })
 
-// Where edges like to land, in the area's fractions: the frame's grid, margins, edges and centre
-// lines, the recording area's edges and margins, and the edges of the other pictures on the
-// video (and a margin's width outside them, for an even gap between two).
-function snapLines(f: FrameArea, others: Box[]) {
+// Where edges like to land, in the area's fractions: the frame's edges and centre lines, the
+// recording area's edges, and the edges of the other pictures on the video. Moving a box also
+// lands on the frame's margins (where the layouts put a corner picture). Resizing snaps to
+// nothing else, so every size in between can be reached.
+function snapLines(f: FrameArea, others: Box[], margins: boolean) {
   const ax = (fx: number) => (fx - f.x) / f.w
   const ay = (fy: number) => (fy - f.y) / f.h
-  const cols = gridCols(f.aspect)
   const mfx = MARGIN / f.aspect // the frame's margin, as a fraction of its width
-  const areaAspect = (f.w * f.aspect) / f.h
-  const gx = mfx / f.w // that margin in the area's fractions
-  const gy = MARGIN / f.h
-  const xs = [0, mfx, 0.5, 1 - mfx, 1, ...Array.from({ length: cols - 1 }, (_, k) => (k + 1) / cols)].map(ax)
-  const ys = [0, MARGIN, 0.5, 1 - MARGIN, 1, ...Array.from({ length: GRID_ROWS - 1 }, (_, k) => (k + 1) / GRID_ROWS)].map(ay)
-  xs.push(0, 1, MARGIN / areaAspect, 1 - MARGIN / areaAspect)
-  ys.push(0, 1, MARGIN, 1 - MARGIN)
+  const xs = [0, 0.5, 1, ...(margins ? [mfx, 1 - mfx] : [])].map(ax)
+  const ys = [0, 0.5, 1, ...(margins ? [MARGIN, 1 - MARGIN] : [])].map(ay)
+  xs.push(0, 1)
+  ys.push(0, 1)
   for (const o of others) {
-    xs.push(o.x, o.x + o.w, o.x - gx, o.x + o.w + gx)
-    ys.push(o.y, o.y + o.h, o.y - gy, o.y + o.h + gy)
+    xs.push(o.x, o.x + o.w)
+    ys.push(o.y, o.y + o.h)
   }
   const e = frameEdges(f)
   return { xs: xs.filter((v) => v >= e.x0 - 1e-6 && v <= e.x1 + 1e-6), ys: ys.filter((v) => v >= e.y0 - 1e-6 && v <= e.y1 + 1e-6) }
@@ -130,8 +127,9 @@ export type BoxDrag = {
 
 // Drags a box on the video (a layer, or the main video). 'move' slides it; a corner resizes it
 // from the opposite corner, keeping its shape unless Shift is held. The box can go anywhere in
-// the output frame. Edges snap to the grid, the margins, the centre lines and the other
-// pictures' edges (Option / Alt turns that off; Escape puts the box back). onGuides gets the
+// the output frame. Edges snap (within a few pixels) to the frame's edges and centre lines and
+// the other pictures' edges, and when moving to the margins too (Option or ⌘ turns that off;
+// Escape puts the box back). onGuides gets the
 // snapped lines while dragging (an empty pair means "dragging, nothing snapped", for the
 // grid) and null at the end.
 //
@@ -156,13 +154,13 @@ export function dragBox(e: React.PointerEvent, o: BoxDrag) {
   const W = Math.max(r0.width, 1) // screen pixels in one unit of the area, fixed for the drag
   const H = Math.max(r0.height, 1)
   const E = frameEdges(o.frame)
-  const { xs, ys } = snapLines(o.frame, o.others)
+  const { xs, ys } = snapLines(o.frame, o.others, o.mode === 'move')
   const minW = Math.min(Math.max(0.02, MIN_PX / W), b0.w)
   const minH = Math.min(Math.max(0.02, MIN_PX / H), b0.h)
   let lockX: Lock = null
   let lockY: Lock = null
   let lockR: { axis: 'x' | 'y'; t: number } | null = null
-  let last = { x: x0, y: y0, shift: e.shiftKey, alt: e.altKey }
+  let last = { x: x0, y: y0, shift: e.shiftKey, alt: e.altKey || e.metaKey }
   let moved = false
   let raf = 0
   let sent = ''
@@ -291,7 +289,7 @@ export function dragBox(e: React.PointerEvent, o: BoxDrag) {
   }
   const move = (ev: PointerEvent) => {
     if (ev.pointerId !== id) return
-    last = { x: ev.clientX, y: ev.clientY, shift: ev.shiftKey, alt: ev.altKey }
+    last = { x: ev.clientX, y: ev.clientY, shift: ev.shiftKey, alt: ev.altKey || ev.metaKey }
     if (!moved) {
       if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return
       begin()
@@ -331,8 +329,8 @@ export function dragBox(e: React.PointerEvent, o: BoxDrag) {
       ev.stopPropagation()
       return finish(true)
     }
-    if (ev.key !== 'Shift' && ev.key !== 'Alt') return
-    last = { ...last, shift: ev.shiftKey, alt: ev.altKey }
+    if (ev.key !== 'Shift' && ev.key !== 'Alt' && ev.key !== 'Meta') return
+    last = { ...last, shift: ev.shiftKey, alt: ev.altKey || ev.metaKey }
     if (moved) schedule()
   }
   window.addEventListener('pointermove', move)
@@ -352,7 +350,7 @@ export function BoxMover(props: { box: Box; onPointerDown: (e: React.PointerEven
       className="box-mover"
       style={place(props.box)}
       onPointerDown={props.onPointerDown}
-      title={`${props.label ? `${props.label}. ` : ''}Drag to move it anywhere in the frame. Drag a corner to resize (Shift changes its shape, Option stops snapping).`}
+      title={`${props.label ? `${props.label}. ` : ''}Drag to move it anywhere in the frame. Drag a corner to resize (Shift changes its shape, Option or ⌘ stops snapping).`}
     />
   )
 }
@@ -364,7 +362,7 @@ export function BoxHandles(props: { box: Box; onCorner: (c: Corner) => (e: React
   return (
     <div className="box-outline" style={place(props.box)}>
       {(['tl', 'tr', 'bl', 'br'] as const).map((c) => (
-        <span key={c} className={`box-handle ${c}`} onPointerDown={props.onCorner(c)} title="Drag to resize (Shift changes its shape, Option stops snapping)" />
+        <span key={c} className={`box-handle ${c}`} onPointerDown={props.onCorner(c)} title="Drag to resize (Shift changes its shape, Option or ⌘ stops snapping)" />
       ))}
     </div>
   )
