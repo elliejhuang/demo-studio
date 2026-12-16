@@ -44,6 +44,12 @@ const TEXT = {
   colors: { '#ffffff': 'white', '#1a1a1f': 'black', '#5b5bf0': 'purple', '#ff8a3d': 'orange', '#38b6ff': 'blue' },
   // shadow: false takes away the soft shadow under plain text or around a label (left out: it has one).
   shadow: 'false for none, or leave it out',
+  // caption: true marks an auto caption (the editor's Captions button, from the clip's speech).
+  // lowercase: true shows the words in lowercase. Captions share one look: clean (preset plain,
+  // size 3.4), boxed (preset dark, size 3) or bold (preset plain, size 5), all weight bold.
+  caption: 'true on auto captions (made from the speech); keep it on a caption you edit',
+  lowercase: 'true shows the text in lowercase, or leave it out',
+  captionLooks: { clean: { preset: 'plain', size: 3.4, weight: 'bold' }, boxed: { preset: 'dark', size: 3, weight: 'bold' }, bold: { preset: 'plain', size: 5, weight: 'bold' } },
 }
 // Vlog tools (editor/src/vlog.ts): transitions on the join before a clip, colour, looks, fades.
 const TRANSITIONS = ['dissolve', 'dip']
@@ -133,7 +139,8 @@ function load(name) {
   if (!spec.clips.length) die(`"${name}" has no clips.`)
   spec.clips = spec.clips.map((c) => {
     const { useTest, edit } = openClip(c, media[c.media])
-    return { ...c, edit, useTest, fit: CLIP_FITS.includes(c.fit) ? c.fit : 'blur' }
+    // A clip without its own fit follows the project's (look.fill, left out: blur).
+    return { ...c, edit, useTest, fit: CLIP_FITS.includes(c.fit) ? c.fit : CLIP_FITS.includes(spec.look?.fill) ? spec.look.fill : 'blur' }
   })
   if (typeof spec.revision !== 'number') spec.revision = 0
   return { raw, spec, media }
@@ -232,6 +239,7 @@ function problems(spec, current, media) {
         if (typeof s.id !== 'string' || !inRange(s.start, 0, duration) || !inRange(s.end, 0, duration) || s.end <= s.start)
           out.push(`${at}.edit.${key}[${k}] needs an id and start < end inside the recording`)
         if (key === 'speeds' && !inRange(s.rate, 0.1, 16)) out.push(`${at}.edit.speeds[${k}].rate must be between 0.1 and 16`)
+        if (key === 'speeds' && s.mute !== undefined && typeof s.mute !== 'boolean') out.push(`${at}.edit.speeds[${k}].mute must be true (its sound off, a time-lapse) or left out`)
       })
     }
     if (!Array.isArray(e.zooms)) out.push(`${at}.edit.zooms must be a list`)
@@ -267,6 +275,13 @@ function problems(spec, current, media) {
       const v = e.videoSound
       if (typeof v?.on !== 'boolean' || !inRange(v.volume, 0, 1)) out.push(`${at}.edit.videoSound must be {on: true/false, volume 0 to 1}`)
     }
+    // A recorder take's mic.wav and system.wav, and the shortcuts taken out (no pill).
+    for (const k of ['micSound', 'systemSound']) {
+      const v = e[k]
+      if (v !== undefined && (typeof v?.on !== 'boolean' || !inRange(v.volume, 0, 1))) out.push(`${at}.edit.${k} must be {on: true/false, volume 0 to 1}`)
+    }
+    if (e.hiddenKeys !== undefined && (!Array.isArray(e.hiddenKeys) || e.hiddenKeys.some((t) => !inRange(t, 0, duration))))
+      out.push(`${at}.edit.hiddenKeys must be a list of shortcut times inside the recording`)
     // Noise reduction on the clip's sound in the export.
     if (c.cleanVoice !== undefined && typeof c.cleanVoice !== 'boolean') out.push(`${at}.cleanVoice must be true or false`)
     // Its colour: whole numbers -100 to 100, 0 (or left out) changes nothing.
@@ -280,9 +295,13 @@ function problems(spec, current, media) {
     if (c.transition !== undefined) {
       const t = c.transition
       if (i === 0) out.push(`${at}.transition: the first clip has no join before it (use fades for the start of the video)`)
-      else if (!t || !TRANSITIONS.includes(t.kind) || !inRange(t.duration, 0.1, 3))
-        out.push(`${at}.transition must be {kind: ${TRANSITIONS.join(' or ')}, duration 0.1 to 3 seconds}, or left out for a straight cut`)
+      else if (!t || !(t.kind === 'cut' || (TRANSITIONS.includes(t.kind) && inRange(t.duration, 0.1, 3))))
+        out.push(`${at}.transition must be {kind: ${TRANSITIONS.join(' or ')}, duration 0.1 to 3 seconds} or {kind: "cut"} (with sound shifts), or left out for a straight cut`)
+      // J- and L-cuts: the sound of the clip after starts early / of the clip before runs on.
+      for (const k of ['soundEarly', 'soundLate']) if (t?.[k] !== undefined && !inRange(t[k], 0, 2)) out.push(`${at}.transition.${k} must be 0 to 2 seconds`)
+      if (t?.kind === 'cut' && !(t.soundEarly > 0 || t.soundLate > 0)) out.push(`${at}.transition: a "cut" needs soundEarly or soundLate (or leave the transition out)`)
     }
+    if (c.endScreen !== undefined && typeof c.endScreen !== 'boolean') out.push(`${at}.endScreen must be true or left out`)
   })
   if (spec.fades !== undefined) {
     const f = spec.fades
@@ -291,6 +310,10 @@ function problems(spec, current, media) {
   }
   if (spec.loudness !== undefined && typeof spec.loudness !== 'boolean') out.push('loudness must be true or false (left out: true)')
   if (spec.look?.grade !== undefined && !LOOKS.includes(spec.look.grade)) out.push(`look.grade must be one of ${LOOKS.join(', ')}`)
+  if (spec.look?.gradeStrength !== undefined && !inRange(spec.look.gradeStrength, 0, 100)) out.push('look.gradeStrength must be 0 to 100 (percent; left out: 100)')
+  if (spec.look?.grain !== undefined && typeof spec.look.grain !== 'boolean') out.push('look.grain must be true or false')
+  if (spec.look?.fill !== undefined && !CLIP_FITS.includes(spec.look.fill)) out.push(`look.fill must be one of ${CLIP_FITS.join(', ')} (left out: blur)`)
+  if (spec.look?.endColor !== undefined && !(typeof spec.look.endColor === 'string' && /^#[0-9a-f]{6}$/i.test(spec.look.endColor))) out.push('look.endColor must be a colour like "#f4c9cf"')
   // The drawn cursor (editor/src/cursor.ts) and the zoom defaults (editor/src/zoom.ts).
   const cur = spec.look?.cursor
   if (cur !== undefined) {
@@ -301,6 +324,17 @@ function problems(spec, current, media) {
       if (cur.smoothing !== undefined && !CURSOR_SMOOTHINGS.includes(cur.smoothing)) out.push(`look.cursor.smoothing must be one of ${CURSOR_SMOOTHINGS.join(', ')}`)
       if (cur.size !== undefined && !inRange(cur.size, 0.5, 3)) out.push('look.cursor.size must be between 0.5 and 3')
       for (const f of ['hideIdle', 'press']) if (cur[f] !== undefined && typeof cur[f] !== 'boolean') out.push(`look.cursor.${f} must be true or false`)
+    }
+  }
+  // Shortcut pills (editor/src/recorder.ts).
+  const keys = spec.look?.keys
+  if (keys !== undefined) {
+    if (!keys || typeof keys !== 'object' || Array.isArray(keys)) out.push('look.keys must be { show, size }')
+    else {
+      const extra = Object.keys(keys).filter((k) => !['show', 'size'].includes(k))
+      if (extra.length) out.push(`look.keys has unknown fields: ${extra.join(', ')}`)
+      if (keys.show !== undefined && typeof keys.show !== 'boolean') out.push('look.keys.show must be true or false')
+      if (keys.size !== undefined && !inRange(keys.size, 0.5, 2)) out.push('look.keys.size must be between 0.5 and 2')
     }
   }
   if (spec.zoom !== undefined) {
@@ -328,11 +362,21 @@ function problems(spec, current, media) {
       if (!soundOk(c.sound)) out.push(`edit.sounds[${i}].sound must be one of the sounds listed by show`)
       if (!inRange(c.volume, 0, 2)) out.push(`edit.sounds[${i}].volume must be between 0 and 2`)
     })
-  if (e.music !== undefined && e.music !== null) {
-    const m = e.music
-    if (!soundOk(m.sound)) out.push('edit.music.sound must be one of the sounds listed by show')
-    if (!inRange(m.volume, 0, 2)) out.push('edit.music.volume must be between 0 and 2')
-    for (const k of ['fadeIn', 'fadeOut', 'offset']) if (!inRange(m[k], 0, 3600)) out.push(`edit.music.${k} must be 0 or more seconds`)
+  // Music: a list of tracks in project time, each from `start` to `end` (left out: the end).
+  if (e.music !== undefined && !Array.isArray(e.music)) out.push('edit.music must be a list of tracks ([] for none)')
+  else {
+    const seen = new Set()
+    ;(e.music ?? []).forEach((m, i) => {
+      const at = `edit.music[${i}]`
+      if (!m || typeof m !== 'object') return out.push(`${at} must be an object`)
+      if (typeof m.id !== 'string' || !m.id || seen.has(m.id)) out.push(`${at} needs its own id`)
+      seen.add(m.id)
+      if (!soundOk(m.sound)) out.push(`${at}.sound must be one of the sounds listed by show`)
+      if (!inRange(m.start, 0, total)) out.push(`${at}.start must be inside the video (0 to ${total.toFixed(2)})`)
+      if (m.end !== undefined && !(inRange(m.end, 0, total + 1e-3) && m.end > m.start)) out.push(`${at}.end must be after its start and at most ${total.toFixed(2)}, or left out (to the end)`)
+      if (!inRange(m.volume, 0, 2)) out.push(`${at}.volume must be between 0 and 2`)
+      for (const k of ['fadeIn', 'fadeOut', 'offset']) if (!inRange(m[k], 0, 3600)) out.push(`${at}.${k} must be 0 or more seconds`)
+    })
   }
   if (!Array.isArray(e.overlays)) out.push('edit.overlays must be a list')
   else {
@@ -355,6 +399,8 @@ function problems(spec, current, media) {
       if (o.template !== undefined && !(o.template in TEXT.templates)) out.push(`${at}.template must be one of ${Object.keys(TEXT.templates).join(', ')}, or left out`)
       if (o.color !== undefined && !(typeof o.color === 'string' && /^#[0-9a-f]{6}$/i.test(o.color))) out.push(`${at}.color must be a colour like "#ffffff", or left out`)
       if (o.shadow !== undefined && o.shadow !== false) out.push(`${at}.shadow must be false (no shadow), or left out (a shadow)`)
+      if (o.caption !== undefined && o.caption !== true) out.push(`${at}.caption must be true (an auto caption), or left out`)
+      if (o.lowercase !== undefined && o.lowercase !== true) out.push(`${at}.lowercase must be true (shown in lowercase), or left out`)
     })
   }
   // Blur and spotlight boxes (editor/src/masks.ts): project time, and a box on the clip's picture.
@@ -406,6 +452,9 @@ function problems(spec, current, media) {
         if (l.opacity !== undefined && !inRange(l.opacity, 0, 1)) out.push(`${at}.opacity must be 0 to 1`)
         if (l.sound !== undefined && (typeof l.sound !== 'object' || typeof l.sound.on !== 'boolean' || !inRange(l.sound.volume, 0, 1)))
           out.push(`${at}.sound must be {on: true/false, volume 0 to 1}`)
+        // A camera bubble plays in step with a take that's one of the clips.
+        if (l.follow !== undefined && (!l.follow || typeof l.follow !== 'object' || !spec.clips.some((c) => c.media === l.follow.media) || !inRange(l.follow.start, 0, 3600)))
+          out.push(`${at}.follow must be {media: one of the clips' recordings, start: 0 or more seconds}, or left out`)
       })
     }
   }
@@ -437,7 +486,7 @@ function onClip(spec, media, lay, c) {
   if (!clip) return {}
   const first = media[spec.clips[0].media].video
   const v = media[clip.media].video
-  const rect = clipRect(first.width / first.height, v.width / v.height, clip.fit)
+  const rect = clipRect(first.width / first.height, v.width / v.height, clip.fit ?? spec.look?.fill)
   const round = (n) => Math.round(n * 1000) / 1000
   const x = (c.x - rect.x) / rect.w
   const y = (c.y - rect.y) / rect.h
@@ -494,7 +543,16 @@ if (cmd === 'list') {
               imported: rec.recorder === 'import',
               image: rec.source?.kind === 'image',
               hasSound: !!rec.video.hasAudio,
+              // A recorder take's extras (docs/recorder-events.md): its sound files, camera and shortcuts.
+              ...(Array.isArray(rec.audio) && rec.audio.length ? { soundFiles: rec.audio.map((a) => ({ source: a.source, start: a.start, duration: a.duration })) } : {}),
+              ...(rec.camera ? { camera: { start: rec.camera.start, duration: rec.camera.duration } } : {}),
             },
+            ...(Array.isArray(rec.audio) && rec.audio.length
+              ? { takeSound: Object.fromEntries(rec.audio.map((a) => [a.source, c.edit[a.source === 'mic' ? 'micSound' : 'systemSound'] ?? { on: true, volume: 1 }])) }
+              : {}),
+            ...(Array.isArray(rec.keys) && rec.keys.length
+              ? { shortcuts: rec.keys.map((k) => ({ t: k.t, label: k.label, ...((c.edit.hiddenKeys ?? []).some((x) => Math.round(x * 1000) === Math.round(k.t * 1000)) ? { hidden: true } : {}) })) }
+              : {}),
             clicks: rec.events
               .filter((e) => e.type === 'down')
               .map((e) => ({ t: e.t, x: e.x, y: e.y, ...(isHiddenClick(c.edit, e.t) ? { hidden: true } : {}) })),
@@ -512,6 +570,8 @@ if (cmd === 'list') {
           ...(o.template ? { template: o.template } : {}),
           ...(o.color ? { color: o.color } : {}),
           ...(o.shadow === false ? { shadow: false } : {}),
+          ...(o.caption === true ? { caption: true } : {}),
+          ...(o.lowercase === true ? { lowercase: true } : {}),
           ...(o.start >= lay.total ? { note: 'never shows: it starts after the video ends' } : {}),
         })),
         textStyles: TEXT,
@@ -636,7 +696,7 @@ if (cmd === 'list') {
   // When clips are trimmed, cut, sped up, reordered or removed, the text, sounds and comments
   // the draft didn't touch stay on the footage they were on. Ones it changed are taken as written.
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
-  const before = { overlay: current.edit.overlays, sound: current.edit.sounds, layer: current.layers ?? [], box: current.edit.boxes ?? [] }
+  const before = { overlay: current.edit.overlays, sound: current.edit.sounds, music: current.edit.music ?? [], layer: current.layers ?? [], box: current.edit.boxes ?? [] }
   const moved = followFootage(current, next, { keep: (kind, item) => !same(item, before[kind].find((x) => x.id === item.id)) })
   next.edit = moved.edit
   next.comments = moved.comments

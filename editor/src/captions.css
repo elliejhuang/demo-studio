@@ -1,0 +1,45 @@
+/* A caption's pop-up (CaptionsPanel.tsx): the look of all captions, and find a word. */
+.caption-pop .caption-look {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+}
+.caption-pop .caption-look .chips {
+  margin: 0;
+}
+.caption-pop .caption-find {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.caption-pop .caption-find input {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: #f1f1f3;
+  color: #1a1a1f;
+  font: inherit;
+  font-size: 13px;
+}
+.caption-pop .caption-find input:focus {
+  outline: 2px solid #5b5bf0;
+  outline-offset: -2px;
+  background: #fff;
+}
+.caption-pop .caption-find .small {
+  margin: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.caption-pop .caption-actions {
+  margin-top: 8px;
+}
+.caption-pop .caption-actions .small {
+  margin: 0 auto 0 0;
+}

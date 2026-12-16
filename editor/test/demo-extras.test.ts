@@ -159,6 +159,10 @@ test('new projects start with the saved default; fields it leaves out get the bu
   const d = defaultFrom({ ...DEFAULT_LOOK, padding: 11 }, { enabled: true, height: 9, theme: 'dark', label: 'x', url: 'x.com' }, { kind: 'iphone', color: 'light' })
   assert.equal(newProjectLook(JSON.parse(JSON.stringify(d))).padding, 11)
   assert.deepEqual(d.cover, { theme: 'dark', height: 9 })
+  // The vlog look fields (colour look strength, grain, fill, end screen colour, shortcut pills) carry over too.
+  const vlog = { ...DEFAULT_LOOK, grade: 'warm' as const, gradeStrength: 40, grain: true, fill: 'bars' as const, endColor: '#223344', keys: { show: false, size: 1.5 } }
+  const next = newProjectLook(JSON.parse(JSON.stringify(defaultFrom(vlog, { enabled: false, height: 9, theme: 'light', label: '', url: '' }, undefined))))
+  assert.deepEqual([next.grade, next.gradeStrength, next.grain, next.fill, next.endColor, next.keys], ['warm', 40, true, 'bars', '#223344', { show: false, size: 1.5 }])
 })
 
 test("a new clip gets the default header style, and the device only where it fits", () => {

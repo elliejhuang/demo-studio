@@ -9,7 +9,7 @@ import { MIN_GLIDE, resolveZoom, type PanPoint, type Zoom, type ZoomSettings } f
 // two tiles (id: the key of the tile after it). Clips and layers can be picked several at a time
 // (Shift- or ⌘-click): `ids` lists them all, `id` is the one pressed last.
 export type Sel = {
-  kind: 'zoom' | 'pan' | 'speed' | 'click' | 'sound' | 'music' | 'text' | 'clip' | 'marker' | 'layer' | 'join' | 'mask'
+  kind: 'zoom' | 'pan' | 'speed' | 'click' | 'key' | 'sound' | 'music' | 'text' | 'clip' | 'marker' | 'layer' | 'join' | 'mask'
   id: string
   clip?: string
   ids?: string[]
@@ -155,8 +155,13 @@ export function ZoomPopover(props: {
 
 const SPEED_CHIPS = [0.25, 0.5, 2, 4, 8]
 
-export function SpeedPopover(props: { rate: number; style: React.CSSProperties; onChange: (rate: number) => void }) {
+export const TIME_LAPSE_RATE = 8
+
+// `mute`: the clip's own sound is off in this section (a time-lapse). Time-lapse sets 8× and
+// mutes it; the Sound switch turns it back on.
+export function SpeedPopover(props: { rate: number; mute?: boolean; style: React.CSSProperties; onChange: (rate: number) => void; onMute?: (mute: boolean) => void }) {
   const ref = useReveal()
+  const lapse = props.rate === TIME_LAPSE_RATE && !!props.mute
   return (
     <div className="tl-pop" style={props.style} ref={ref}>
       <div className="pop-head">
@@ -170,7 +175,20 @@ export function SpeedPopover(props: { rate: number; style: React.CSSProperties; 
             {x}×
           </button>
         ))}
+        {props.onMute && (
+          <button
+            className={lapse ? 'on' : ''}
+            title={`${TIME_LAPSE_RATE}× with its sound muted`}
+            onClick={() => {
+              props.onChange(TIME_LAPSE_RATE)
+              props.onMute!(true)
+            }}
+          >
+            Time-lapse
+          </button>
+        )}
       </div>
+      {props.mute && props.onMute && <Toggle on={false} onChange={() => props.onMute!(false)} label="Sound (muted here)" />}
       <p className="muted small pop-hint">Drag the block's edges to choose where it starts and ends.</p>
     </div>
   )

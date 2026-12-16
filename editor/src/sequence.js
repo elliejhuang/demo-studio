@@ -121,7 +121,17 @@ export function fillClipEdit(edit, duration, clicks = []) {
     clickSound: { ...DEFAULT_CLICK_SOUND, ...(e.clickSound ?? {}) },
     videoSound: { ...DEFAULT_VIDEO_SOUND, ...(e.videoSound ?? {}) },
     ...(Array.isArray(e.hiddenClicks) && e.hiddenClicks.length ? { hiddenClicks: e.hiddenClicks } : {}),
+    ...takeExtras(e),
   }
+}
+
+// A recorder take's optional settings: its mic and computer sound (on, volume) and the
+// shortcuts taken out. Kept only when there.
+function takeExtras(e) {
+  const out = {}
+  for (const k of ['micSound', 'systemSound']) if (e[k] && typeof e[k] === 'object') out[k] = { on: e[k].on !== false, volume: typeof e[k].volume === 'number' ? e[k].volume : 1 }
+  if (Array.isArray(e.hiddenKeys) && e.hiddenKeys.length) out.hiddenKeys = e.hiddenKeys
+  return out
 }
 
 // Clicks you took out (Delete on a click's tick): recording times, matched to the millisecond.
@@ -173,6 +183,7 @@ export function openClip(clip, events) {
       clickSound: e.clickSound,
       videoSound: e.videoSound,
       ...(Array.isArray(e.hiddenClicks) && e.hiddenClicks.length ? { hiddenClicks: e.hiddenClicks } : {}),
+      ...takeExtras(e),
     },
   }
 }
@@ -220,6 +231,32 @@ export function clipRect(screenAspect, clipAspect, fit) {
 }
 
 const STATUSES = ['draft', 'in_review', 'changes_requested', 'approved']
+
+// ---- Music -------------------------------------------------------------------------------
+// `edit.music` is a list of tracks placed in project time: each plays from `start` to `end`
+// (left out: the end of the video), looping if the file is shorter, fading in and out at its
+// own ends. Older files have one track (or null) under the whole video: it becomes one item at 0.
+export const MUSIC_DEFAULTS = { volume: 0.35, fadeIn: 1, fadeOut: 2, offset: 0 }
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v)
+export function normalizeMusic(raw) {
+  const list = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? [{ id: 'm1', start: 0, ...raw }] : []
+  const out = []
+  list.forEach((m, i) => {
+    if (!m || typeof m !== 'object' || typeof m.sound !== 'string' || !m.sound) return
+    const item = {
+      id: typeof m.id === 'string' && m.id ? m.id : `m${i + 1}`,
+      sound: m.sound,
+      start: isNum(m.start) ? Math.max(0, m.start) : 0,
+      volume: isNum(m.volume) ? m.volume : MUSIC_DEFAULTS.volume,
+      fadeIn: isNum(m.fadeIn) ? Math.max(0, m.fadeIn) : MUSIC_DEFAULTS.fadeIn,
+      fadeOut: isNum(m.fadeOut) ? Math.max(0, m.fadeOut) : MUSIC_DEFAULTS.fadeOut,
+      offset: isNum(m.offset) ? Math.max(0, m.offset) : 0,
+    }
+    if (isNum(m.end) && m.end > item.start) item.end = m.end
+    out.push(item)
+  })
+  return out.sort((a, b) => a.start - b.start)
+}
 export const CLIP_FITS = ['blur', 'bars', 'crop']
 const round6 = (v) => Math.round(v * 1e6) / 1e6
 const round4 = (v) => Math.round(v * 1e4) / 1e4
@@ -349,6 +386,7 @@ export function normalizeLayer(raw, clips = []) {
   if (preset) out.layout = preset
   if (isBox(raw.mainBox)) out.mainBox = raw.mainBox
   if (Number.isInteger(raw.track) && raw.track >= 0) out.track = Math.min(raw.track, 50)
+  if (raw.follow && typeof raw.follow.media === 'string') out.follow = { media: raw.follow.media, start: Math.max(0, num(raw.follow.start, 0)) }
   return out
 }
 
@@ -444,7 +482,7 @@ export function migrateProject(raw, name, duration) {
       ...(markers ? { markers } : {}),
       ...(layers ? { layers } : {}),
       clips,
-      edit: { overlays: Array.isArray(e.overlays) ? e.overlays : [], sounds: Array.isArray(e.sounds) ? e.sounds : [], music: e.music ?? null, ...(Array.isArray(e.boxes) ? { boxes: e.boxes } : {}) },
+      edit: { overlays: Array.isArray(e.overlays) ? e.overlays : [], sounds: Array.isArray(e.sounds) ? e.sounds : [], music: normalizeMusic(e.music), ...(Array.isArray(e.boxes) ? { boxes: e.boxes } : {}) },
     }
   }
   if (raw.version !== 1 && raw.version !== 2) return null
@@ -477,7 +515,7 @@ export function migrateProject(raw, name, duration) {
     version: 3,
     status,
     clips: [clip],
-    edit: { overlays, sounds, music: old.music ?? null },
+    edit: { overlays, sounds, music: normalizeMusic(old.music) },
     zoom: raw.zoom,
     look: raw.look,
     comments: moved,
@@ -551,7 +589,18 @@ export function followFootage(from, to, opts = {}) {
     const was = from.comments.find((x) => x.id === c.id) ?? c
     return { ...c, t: map(was.t) }
   })
-  const out = { edit: { ...to.edit, overlays, sounds, ...(Array.isArray(to.edit.boxes) ? { boxes: to.edit.boxes.map(followSpan('box', from.edit.boxes)) } : {}) }, comments }
+  // Music tracks follow the moment they start on and keep their length (one at 0 stays at 0).
+  const fromMusic = Array.isArray(from.edit.music) ? from.edit.music : []
+  const music = Array.isArray(to.edit.music)
+    ? to.edit.music.map((m) => {
+        if (keep('music', m)) return m
+        const was = fromMusic.find((x) => x.id === m.id) ?? m
+        const start = was.start > 0 ? map(was.start) : was.start
+        if (start === m.start && (was.end === undefined || round6(start + was.end - was.start) === m.end)) return m
+        return { ...m, start, ...(was.end !== undefined ? { end: round6(start + was.end - was.start) } : {}) }
+      })
+    : to.edit.music
+  const out = { edit: { ...to.edit, overlays, sounds, music, ...(Array.isArray(to.edit.boxes) ? { boxes: to.edit.boxes.map(followSpan('box', from.edit.boxes)) } : {}) }, comments }
   // Layers follow the moment they start on and keep their length, inside the video.
   if (Array.isArray(to.layers)) {
     const fromLayers = Array.isArray(from.layers) ? from.layers : []

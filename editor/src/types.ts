@@ -12,9 +12,14 @@ export interface EventsFile {
   source: { kind: string; app?: string; title?: string }
   stats: { clicks: number; cursorSamples: number; clickSource: string; droppedFrames: number }
   events: StudioEvent[]
+  // What newer recorder takes add (docs/recorder-events.md); all optional.
+  audio?: { file: string; source: 'mic' | 'system'; start: number; duration: number; sampleRate?: number; channels?: number; device?: string }[]
+  camera?: { file: string; start: number; duration: number; width: number; height: number; device?: string }
+  cursorTypes?: { t: number; type: string }[]
+  keys?: { t: number; label: string }[]
 }
 
-import type { MusicTrack, SoundCue } from './audio'
+import type { MusicItem, SoundCue } from './audio'
 import type { EditState } from './edit'
 import type { Cover } from './Chrome'
 import type { LookSettings } from './look'
@@ -59,13 +64,16 @@ export interface Clip {
   transition?: Transition
   // Drawn inside an iPhone or iPad instead of filling the frame (left out: no device).
   device?: DeviceFrame
+  // A still card made by "Add end screen": the editor shows YouTube's end-screen guides on it.
+  endScreen?: boolean
 }
 
 // What spans the whole project, in project time (seconds into the finished video).
 export interface ProjectEdit {
   overlays: TextOverlay[]
   sounds: SoundCue[]
-  music: MusicTrack | null
+  // Music tracks placed in project time (older files: one track or null, read as a list).
+  music: MusicItem[]
   // Blur and spotlight boxes, pinned to the recording (see masks.ts). Left out: none.
   boxes?: MaskBox[]
 }
@@ -104,6 +112,9 @@ export interface Layer {
   mainBox?: Box
   // Which overlay track it sits on: 0 is just above the main video; higher is drawn on top.
   track?: number
+  // Plays in step with recording `media` (a camera bubble): while a clip of it plays at
+  // recording time r, it shows its own time r - start. Hidden while other recordings play.
+  follow?: { media: string; start: number }
 }
 
 // The edit spec: everything about a project, saved to projects/<name>.json.
@@ -133,6 +144,7 @@ export interface ProjectFile {
 export interface Marker {
   id: string
   t: number // project time, seconds
+  label?: string // its name, used for YouTube chapters
 }
 
 export interface ReviewComment {

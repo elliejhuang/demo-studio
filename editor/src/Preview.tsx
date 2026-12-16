@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { avatarOf, BrowserHeader, type Avatar, type AvatarKind, type Cover } from './Chrome'
-import { AudioEngine, audioPlan, clipGainAt, type AudioPlan, type ClickSound, type LibraryItem, type SoundCue, type SoundId } from './audio'
+import { AudioEngine, audioPlan, clipGainAt, normalizeMusic, OverhangPlayer, type AudioPlan, type ClickSound, type LibraryItem, type SoundCue, type SoundId } from './audio'
 import { AudioPanel, type ClicksSetting } from './AudioPanel'
 import { fmt, frameTimes, inSection, keptRuns, normalizeTrim, outputTime, rateAt, type EditState, type Section, type SpeedSection } from './edit'
 import { importFile, MEDIA_HINT, pickMedia } from './importing'
@@ -43,8 +43,15 @@ import {
 import { selIds, toggleSel, zoomOfSel, type Sel } from './Timeline'
 import { normalizeOverlay, overlayOpacity, TEXT_TEMPLATES, type TextOverlay } from './overlay'
 import { TextLayer } from './TextLayer'
-import { PAUSE_DB, QUIET_MIN, talkPauses, type Quiet } from './pauses'
+import { PAUSE_DB, QUIET_MIN, readPauseMode, savePauseMode, talkPauses, type PauseMode, type Quiet } from './pauses'
+import { paintGrain, GRAIN_STYLE } from './grain'
+import { EndScreenGuides } from './EndScreen'
+import { FillChoice, LookExtras, PresetRow } from './VlogTools'
+import { applyPreset, appliedPreset, withFill, type PresetId, type PresetState } from './presets'
+import { chapters } from './chapters'
+import { END_SCREEN_SECONDS, endScreenImage } from './EndScreen'
 import { SCENE_LEVELS, SCENE_NORMAL, sceneCuts, type SceneScore } from './scenes'
+import { useCaptions } from './CaptionsPanel'
 import {
   DEFAULT_FADE_SECONDS,
   LOOKS,
@@ -52,9 +59,9 @@ import {
   blackAt,
   ghostAt,
   ghostSoon,
-  isTransition,
   masterGainAt,
   normalizeColor,
+  normalizeTransition,
   pictureFilter,
   type FrameStats,
   transitionWindows,
@@ -68,6 +75,7 @@ import {
   migrateProject,
   type Box,
   type Clip,
+  type ClipFit,
   type EventsFile,
   type Layer,
   type LayerLayout,
@@ -103,7 +111,25 @@ import {
   type ZoomSettings,
   zoomSettingsOf,
 } from './zoom'
-import { PLAIN_CURSOR, SIZE_MAX, SIZE_MIN, SMOOTHINGS, cursorPos, cursorState, drawCursor, type CursorSettings } from './cursor'
+import { PLAIN_CURSOR, SIZE_MAX, SIZE_MIN, SMOOTHINGS, cursorPos, cursorState, cursorTypeAt, drawCursor, type CursorSettings } from './cursor'
+import {
+  KEY_SIZE_MAX,
+  KEY_SIZE_MIN,
+  RecorderAudio,
+  bubbleLayer,
+  bubbleOrigin,
+  bubbleScale,
+  followTime,
+  hideKey,
+  keyCaps,
+  keyPillAt,
+  keySettingsOf,
+  keysOf,
+  recTracks,
+  trackSound,
+  type KeySettings,
+} from './recorder'
+import './recorder.css'
 
 const RIPPLE_SECONDS = 0.6
 
@@ -372,6 +398,10 @@ export function Preview({
   const ghostVidRef = useRef<HTMLVideoElement>(null)
   const ghostFillRef = useRef<HTMLCanvasElement>(null)
   const blackRef = useRef<HTMLDivElement>(null)
+  const grainRef = useRef<HTMLCanvasElement>(null)
+  // A J- or L-cut's sound outside its own clip's picture plays from here (see audio.ts).
+  const overhang = useRef<OverhangPlayer | null>(null)
+  if (!overhang.current) overhang.current = new OverhangPlayer()
   const [ghostIdx, setGhostIdx] = useState<number | null>(null)
   const ghostIdxRef = useRef<number | null>(null)
   // Every recording the project uses (events.json), by folder name. The ref is the
@@ -417,25 +447,27 @@ export function Preview({
       id: c.id,
       media: c.media,
       edit,
-      fit: c.fit && ['blur', 'bars', 'crop'].includes(c.fit) ? c.fit : 'blur',
+      // Left out, a clip follows the project's fill (Style).
+      fit: c.fit && ['blur', 'bars', 'crop'].includes(c.fit) ? c.fit : (look.fill ?? 'blur'),
       useTest,
       cover: { ...defaultCover(info.data), ...fresh?.cover, ...c.cover },
       ...(device ? { device } : {}),
       ...(isBox(c.box) ? { box: c.box } : {}),
       ...(c.cleanVoice === true ? { cleanVoice: true } : {}),
       ...(normalizeColor(c.color) ? { color: normalizeColor(c.color) } : {}),
-      ...(isTransition(c.transition) ? { transition: { kind: c.transition.kind, duration: c.transition.duration } } : {}),
+      ...(normalizeTransition(c.transition) ? { transition: normalizeTransition(c.transition) } : {}),
+      ...(c.endScreen === true ? { endScreen: true } : {}),
     }
   }
   const loadDoc = (f: ProjectFile | null): Doc => {
-    if (!f || !f.clips.length) return { clips: [loadClip({ id: 'c1', media: name })], edit: { overlays: [], sounds: [], music: null }, comments: [], markers: [], layers: [] }
+    if (!f || !f.clips.length) return { clips: [loadClip({ id: 'c1', media: name })], edit: { overlays: [], sounds: [], music: [] }, comments: [], markers: [], layers: [] }
     return {
       clips: f.clips.map(loadClip),
       edit: {
         // Hand-written files may leave the style of a text out.
         overlays: (f.edit.overlays ?? []).map(normalizeOverlay),
         sounds: f.edit.sounds ?? [],
-        music: f.edit.music ?? null,
+        music: normalizeMusic(f.edit.music),
         ...(Array.isArray(f.edit.boxes) ? { boxes: f.edit.boxes.map(normalizeMask).filter((m): m is MaskBox => !!m) } : {}),
       },
       comments: f.comments ?? [],
@@ -730,7 +762,7 @@ export function Preview({
     pos.current = { i: j, r }
     applyClipLayout(j)
     applySound(el, c)
-    setFilter(el, pictureFilter(c.color, live.current.look.grade))
+    setFilter(el, pictureFilter(c.color, live.current.look.grade, live.current.look.gradeStrength))
     if (Math.abs(el.currentTime - r) > 1e-3) el.currentTime = r
     el.playbackRate = play ? rateAt(c.edit, r) * playMul() : 1
     setActiveIdx(j)
@@ -787,6 +819,8 @@ export function Preview({
         hasSound: !!infoOf(c.media).data.video.hasAudio,
         duration: infoOf(c.media).data.video.duration,
         cleanVoice: c.cleanVoice,
+        transition: c.transition,
+        tracks: recTracks(infoOf(c.media).data),
       })),
       d.edit,
       l,
@@ -844,7 +878,9 @@ export function Preview({
   // nudged back toward T (a little faster or slower), or put straight back when it's far
   // out; paused, it is put exactly on T. The export seeks them itself (renderFrame).
   // `clipBox` is where the clip playing has been put on the video (its own size), if anywhere.
-  const paintLayers = (T: number, clipBox?: Box) => {
+  // `playing`: the clip playing, its recording time and its camera's scale (for layers that follow
+  // a take, like its camera bubble, which also shrinks while the clip is zoomed in).
+  const paintLayers = (T: number, clipBox?: Box, playing?: { i: number; r: number; scale: number }) => {
     const { doc, lay, look } = live.current
     const total = lay.total
     const shown = drawOrder(doc.layers.filter((l) => mediaRef.current[l.media]))
@@ -894,11 +930,20 @@ export function Preview({
       const el = layerEls.current.get(l.id)
       if (!card || !el) continue
       const data = infoOf(l.media).data
-      const on = layerShows(l, T, total)
+      const ft = playing ? followTime(l, doc.clips[playing.i]?.media, playing.r) : l.follow ? null : undefined
+      const on = layerShows(l, T, total) && ft !== null
       card.style.visibility = on ? 'visible' : 'hidden'
+      if (l.follow) {
+        const k = bubbleScale(playing?.scale ?? 1, live.current.zoom.level)
+        const tf = k < 0.999 ? `scale(${Math.round(k * 1000) / 1000})` : ''
+        if (card.style.transform !== tf) {
+          card.style.transformOrigin = bubbleOrigin(l.box)
+          card.style.transform = tf
+        }
+      }
       el.muted = exportMode || !data.video.hasAudio || !l.sound.on
       el.volume = clamp(l.sound.volume * masterGainAt(T, doc.fades, total), 0, 1)
-      setFilter(el, pictureFilter(undefined, look.grade))
+      setFilter(el, pictureFilter(undefined, look.grade, look.gradeStrength))
       if (exportMode) continue
       const still = data.source.kind === 'image'
       const dur = data.video.duration
@@ -908,19 +953,21 @@ export function Preview({
         if (T < l.start && l.start - T < 2 && Math.abs(el.currentTime - l.offset) > 0.05 && !el.seeking) el.currentTime = Math.min(l.offset, dur)
         continue
       }
-      const want = still ? Math.min(l.offset, Math.max(0, dur - 0.05)) : layerSourceTime(l, T, dur)
+      const want = still ? Math.min(l.offset, Math.max(0, dur - 0.05)) : ft != null ? clamp(ft, 0, Math.max(0, dur - 0.02)) : layerSourceTime(l, T, dur)
+      // A layer following the take plays at the take's speed.
+      const lrate = ft != null ? (activeEl.current?.playbackRate ?? 1) : l.rate
       if (playingRef.current && !still && want < dur - 0.05) {
         const err = el.currentTime - want
         if (el.paused) {
           if (Math.abs(err) > 0.04) el.currentTime = want
-          el.playbackRate = l.rate
+          el.playbackRate = lrate
           el.play().catch(() => {})
         } else if (Math.abs(err) > 0.25) el.currentTime = want
         else {
           // Up to a quarter faster or slower to catch up after starting (or a stall in the
           // main video); gentler once it's close.
           const k = Math.abs(err) > 0.05 ? 0.25 : 0.08
-          const rate = l.rate * (1 - clamp(err * 3, -k, k))
+          const rate = lrate * (1 - clamp(err * 3, -k, k))
           if (Math.abs(el.playbackRate - rate) > 0.003) el.playbackRate = rate
         }
       } else {
@@ -988,7 +1035,7 @@ export function Preview({
     content.style.overflow = gc.device ? 'hidden' : ''
     const zooms = rect.full ? gc.edit.zooms : gc.edit.zooms.map((z) => zoomOnFrame(z, rect))
     box.style.transform = cameraTransform(cameraAt(zooms, r, zoom, zoomLimit(doc.clips, g.clip), camCursor(gc)))
-    const pf = pictureFilter(gc.color, look.grade)
+    const pf = pictureFilter(gc.color, look.grade, look.gradeStrength)
     setFilter(v, pf)
     const gf = ghostFillRef.current
     if (gf) {
@@ -1001,6 +1048,45 @@ export function Preview({
       ghostIdxRef.current = g.clip
       setGhostIdx(g.clip)
     }
+  }
+
+  // ---- Recorder extras (recorder.ts) -------------------------------------------------------
+  // The take's mic.wav and system.wav in the preview: one <audio> each, with the clip's setting
+  // for it and the same fades as its plan in the export.
+  const recAudio = useRef(new RecorderAudio())
+  useEffect(() => () => recAudio.current.stop(), [])
+  const takeSoundsAt = (i: number, T: number) => {
+    const c = live.current.doc.clips[i]
+    if (!c) return []
+    return recTracks(infoOf(c.media).data).map((tr) => {
+      const ts = trackSound(c.edit, tr.source)
+      return {
+        url: `/recordings/${encodeURIComponent(c.media)}/${encodeURIComponent(tr.file)}`,
+        start: tr.start,
+        duration: tr.duration,
+        volume: ts.on ? ts.volume * clipGainAt(planRef.current, i, T, tr.source) : 0,
+      }
+    })
+  }
+  // The shortcut on screen: a key-cap pill at the bottom of the frame (see keyPillAt).
+  const keyPillRef = useRef<HTMLDivElement>(null)
+  const paintKeyPill = (c: ClipState, r: number) => {
+    const el = keyPillRef.current
+    if (!el) return
+    const ks = keySettingsOf(live.current.look.keys)
+    const p = ks.show ? keyPillAt(keysOf(infoOf(c.media).data), r, c.edit.hiddenKeys) : null
+    if (!p || p.alpha < 0.002) {
+      if (el.style.visibility !== 'hidden') el.style.visibility = 'hidden'
+      return
+    }
+    if (el.dataset.label !== p.label) {
+      el.dataset.label = p.label
+      el.replaceChildren(...keyCaps(p.label).map((k) => Object.assign(document.createElement('kbd'), { textContent: k })))
+    }
+    el.style.visibility = 'visible'
+    el.style.opacity = String(Math.round(p.alpha * 1000) / 1000)
+    el.style.setProperty('--key-size', String(ks.size))
+    el.style.transform = `translateX(-50%) scale(${Math.round(p.scale * 1000) / 1000})`
   }
 
   // Draws the camera, the text, the layers and the cursor layer for clip i at recording time
@@ -1029,7 +1115,7 @@ export function Preview({
     // Text overlays show between their start and end and fade at the edges. The one you
     // are working on shows fully while paused, so you can see what you're changing.
     const T = (lay.slots[i]?.start ?? 0) + outputTime(edit, r)
-    paintLayers(at ?? T, c.box)
+    paintLayers(at ?? T, c.box, { i, r, scale: cam.scale })
     for (const o of doc.edit.overlays) {
       const el = textEls.current.get(o.id)
       if (!el) continue
@@ -1046,11 +1132,13 @@ export function Preview({
     if (fill && !rect.full && c.fit === 'blur' && !c.device && v) drawFill(fill, v)
 
     // Colour: the clip's own, then the project's look.
-    const pf = pictureFilter(c.color, look.grade)
+    const pf = pictureFilter(c.color, look.grade, look.gradeStrength)
     if (v) setFilter(v, pf)
     if (fill) setFilter(fill, pf ? `blur(4cqw) brightness(0.85) ${pf}` : '')
     // Its sound: its volume, with the fades at transitions and at the ends of the video.
     if (!exportMode && v) v.volume = clamp(c.edit.videoSound.volume * clipGainAt(planRef.current, i, at ?? T), 0, 1)
+    // A recorder take's mic and computer sound play along, kept on its picture's moment and speed.
+    if (!exportMode) recAudio.current.sync(takeSoundsAt(i, at ?? T), r, v && !v.paused ? v.playbackRate : 1, playingRef.current)
 
     // Transitions and fades: the other clip's still during a dissolve, and black for a dip
     // or a fade from or to black, over everything.
@@ -1062,6 +1150,19 @@ export function Preview({
       if (black.style.opacity !== s) black.style.opacity = s
     }
     paintGhost(exportMode ? ghostAt(at ?? T, wins) : ghostSoon(at ?? T, wins))
+    paintGrain(grainRef.current, at ?? T, !!look.grain)
+    if (!exportMode)
+      overhang.current!.update(
+        planRef.current,
+        T,
+        playingRef.current,
+        (o) => (o.file ? `/recordings/${encodeURIComponent(o.media)}/${encodeURIComponent(o.file)}` : mediaSrc(o.media, infoOf(o.media).data)),
+        (o, t) => {
+          const e = doc.clips[o.clip]?.edit
+          const v = !e ? 1 : o.track ? trackSound(e, o.track).volume : e.videoSound.volume
+          return v * clipGainAt(planRef.current, o.clip, t, o.track)
+        },
+      )
 
     const ctx = canvas.getContext('2d')!
     ctx.clearRect(0, 0, canvas.width, canvas.height)
@@ -1077,7 +1178,8 @@ export function Preview({
       }
     }
     const p = cursorState(info.pointer, clicksOf(c).map((k) => k.t), r, look.cursor ?? PLAIN_CURSOR)
-    if (p) drawCursor(ctx, p.x * canvas.width, p.y * canvas.height, (canvas.width / 1600) * p.scale, p.alpha)
+    if (p) drawCursor(ctx, p.x * canvas.width, p.y * canvas.height, (canvas.width / 1600) * p.scale, p.alpha, cursorTypeAt(info.data.cursorTypes, r))
+    paintKeyPill(c, r)
   }
   const paintRef = useRef(paint)
   paintRef.current = paint
@@ -1245,10 +1347,11 @@ export function Preview({
       const { doc, lay } = live.current
       for (const l of doc.layers) {
         const lv = layerEls.current.get(l.id)
-        if (!lv || !mediaRef.current[l.media] || !layerShows(l, T, lay.total)) continue
+        const ft = followTime(l, doc.clips[f.c]?.media, f.t)
+        if (!lv || !mediaRef.current[l.media] || !layerShows(l, T, lay.total) || ft === null) continue
         const data = infoOf(l.media).data
         const dur = data.video.duration
-        const want = data.source.kind === 'image' ? Math.min(l.offset, Math.max(0, dur - 0.05)) : layerSourceTime(l, T, dur)
+        const want = data.source.kind === 'image' ? Math.min(l.offset, Math.max(0, dur - 0.05)) : ft !== undefined ? clamp(ft, 0, Math.max(0, dur - 0.02)) : layerSourceTime(l, T, dur)
         await loaded(lv)
         if (Math.abs(lv.currentTime - want) > 1e-4) {
           await new Promise<void>((resolve) => {
@@ -1535,7 +1638,8 @@ export function Preview({
         id: c.id,
         media: c.media,
         edit: c.edit,
-        fit: c.fit,
+        // A clip on the project's fill follows it, so it isn't saved.
+        ...(c.fit !== (s.look.fill ?? 'blur') ? { fit: c.fit } : {}),
         useTest: c.useTest,
         cover: c.cover,
         ...(c.device ? { device: c.device } : {}),
@@ -1543,6 +1647,7 @@ export function Preview({
         ...(c.cleanVoice ? { cleanVoice: true } : {}),
         ...(c.color ? { color: c.color } : {}),
         ...(c.transition ? { transition: c.transition } : {}),
+        ...(c.endScreen ? { endScreen: true } : {}),
       })),
       edit: s.doc.edit,
       zoom: s.zoom,
@@ -1601,6 +1706,42 @@ export function Preview({
   const ensureLayerMedia = async (names: string[]) => {
     for (const m of [...new Set(names)]) if (!mediaRef.current[m]) await ensureMedia([m])
   }
+
+  // A recorder take with a camera gets its bubble, an ordinary layer, the first time it's opened
+  // in a project: with no project file yet, or as a clip saved without an edit (just added). It
+  // is saved then, so a bubble you delete stays gone.
+  useEffect(() => {
+    if (exportMode) return
+    const fresh = new Set((saved ? saved.clips.filter((c) => !c.edit) : [{ media: name }]).map((c) => c.media))
+    const want = [...fresh].filter((m) => mediaRef.current[m]?.camera && !live.current.doc.layers.some((l) => l.follow?.media === m))
+    if (!want.length) return
+    let stop = false
+    void (async () => {
+      const made: Layer[] = []
+      for (const m of want) {
+        const res = (await fetch(`/api/recordings/${encodeURIComponent(m)}/camera`, { method: 'POST' })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null)) as { name?: string } | null
+        if (stop || !res?.name || !(await ensureMedia([res.name]))) continue
+        const { doc, lay } = live.current
+        const slots = lay.slots.filter((sl) => doc.clips[sl.index]?.media === m)
+        if (!slots.length) continue
+        const start = Math.min(...slots.map((sl) => sl.start))
+        const end = Math.max(...slots.map((sl) => sl.end))
+        made.push(bubbleLayer(newId(), res.name, m, mediaRef.current[m].camera!.start, start, end, screenAspect))
+      }
+      if (stop || !made.length) return
+      saveSoon.current = true
+      setLayers((ls) => {
+        const add = made.filter((b) => !ls.some((l) => l.follow?.media === b.follow?.media))
+        return [...ls, ...add.map((b) => ({ ...b, track: freeTrack(ls, b.start, b.end) }))]
+      })
+    })()
+    return () => {
+      stop = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exportMode])
 
   // Loads a spec someone else saved (usually the review agent) into the editor.
   const applyExternal = async (f: ProjectFile) => {
@@ -1933,6 +2074,7 @@ export function Preview({
     { label: 'Trim start to here', keys: '⌥[', onPick: () => trimToHere('start') },
     { label: 'Trim end to here', keys: '⌥]', onPick: () => trimToHere('end') },
     ...(range ? [{ label: `Delete range (${(range.b - range.a).toFixed(1)}s)`, keys: '⌫', onPick: deleteRange }] : []),
+    ...captions.menuItems(sel),
     {
       label: pin ? 'Comment here' : 'Comment',
       keys: 'C',
@@ -1944,11 +2086,61 @@ export function Preview({
       },
     },
     { label: 'Marker', keys: 'M', onPick: addMarker },
+    ...(doc.markers.length ? [{ label: 'Copy chapters', onPick: copyChapters }] : []),
+    { label: makingEnd ? 'Making end screen…' : 'Add end screen', disabled: makingEnd, onPick: () => void addEndScreen() },
+    { label: 'Add end screen on last frame', disabled: makingEnd, onPick: () => void addEndScreen(true) },
     { label: 'Copy', keys: '⌘C', disabled: !copyOf(sel), onPick: () => copySel(sel) },
     { label: 'Paste', keys: '⌘V', disabled: !hasCopy, onPick: () => pasteCopy() },
     { label: 'Duplicate', keys: '⌘D', disabled: !copyOf(sel), onPick: () => duplicateSel(sel) },
     { label: savingFrame ? 'Saving frame…' : 'Save frame as PNG', disabled: savingFrame, onPick: () => void saveFramePng() },
   ]
+  }
+  // YouTube chapters from the markers, onto the clipboard; what YouTube would refuse, said.
+  const copyChapters = () => {
+    const ch = chapters(live.current.doc.markers, live.current.lay.total)
+    void navigator.clipboard.writeText(ch.text).then(
+      () => showToast(ch.problems.length ? `Chapters copied. ${ch.problems[0]}` : 'Chapters copied for the description'),
+      () => showToast("Couldn't copy the chapters"),
+    )
+  }
+
+  // ---- End screen ---------------------------------------------------------------------
+  // A 15-second still card after the last clip (the end-screen colour, or the last frame
+  // blurred) with a title on it, for YouTube's end-screen elements. It's a still-image clip.
+  const [makingEnd, setMakingEnd] = useState(false)
+  const addEndScreen = async (blurred = false) => {
+    if (makingEnd) return
+    pause()
+    setTextMenu(false)
+    setMakingEnd(true)
+    const { doc, look: lk, lay: l0 } = live.current
+    const last = doc.clips[doc.clips.length - 1]
+    try {
+      const w = 1920
+      const blob = await endScreenImage({
+        width: w,
+        height: Math.round(w / screenAspect / 2) * 2,
+        color: lk.endColor,
+        frame: blurred ? { src: mediaSrc(last.media, infoOf(last.media).data), t: last.edit.trim.end - 0.05 } : undefined,
+      })
+      const r = await importFile(new File([blob], 'End screen.png', { type: 'image/png' }), true, END_SCREEN_SECONDS)
+      if ('error' in r) return setNotice(r.error)
+      if (!(await ensureMedia([r.name]))) return setNotice("Couldn't read the end screen after making it.")
+      const clip: ClipState = { ...loadClip({ id: newId(), media: r.name }), endScreen: true }
+      const start = l0.total
+      lastChangeAt.current = 0
+      setClips((cs) => [...cs, clip], { commit: true })
+      const tpl = TEXT_TEMPLATES.find((t) => t.id === 'title') ?? TEXT_TEMPLATES[0]
+      const o: TextOverlay = normalizeOverlay({ ...tpl.make, id: newId(), start, end: start + END_SCREEN_SECONDS, text: 'Thanks for watching', y: 0.17 })
+      setProject((e) => ({ ...e, overlays: [...e.overlays, o] }))
+      setMode('edit')
+      setSelected({ kind: 'text', id: o.id })
+      afterRender.current = () => seekProject(start)
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err))
+    } finally {
+      setMakingEnd(false)
+    }
   }
   const addMarkerRef = useRef(addMarker)
   addMarkerRef.current = addMarker
@@ -2352,7 +2544,25 @@ export function Preview({
     window.clearTimeout(toastTimer.current)
     if (!stay) toastTimer.current = window.setTimeout(() => setToast(null), actions?.length ? 8000 : 4500)
   }
+  // Auto captions (CaptionsPanel.tsx): the menu items, the clip card's button, a caption's pop-up, the .srt.
+  const captions = useCaptions({
+    overlays: doc.edit.overlays,
+    live,
+    setProject,
+    showToast,
+    pause,
+    seek: seekProject,
+    selectText: (id) => setSelected({ kind: 'text', id }),
+    newStep: () => (lastChangeAt.current = 0),
+    isImage: (m) => infoOf(m).data.source.kind === 'image',
+  })
   const [findingPauses, setFindingPauses] = useState(false)
+  // Gentle or Tight (see pauses.ts); the last choice is kept on this Mac.
+  const [pauseMode, setPauseMode] = useState<PauseMode>(readPauseMode)
+  const choosePauseMode = (m: PauseMode) => {
+    setPauseMode(m)
+    savePauseMode(m)
+  }
   const removePauses = async () => {
     if (findingPauses) return
     pause()
@@ -2361,7 +2571,8 @@ export function Preview({
     const selClipIds = new Set(selIds(sel, 'clip').map((k) => k.split('#')[0]))
     const selId = selClipIds.size ? [...selClipIds][0] : null
     const targets = live.current.doc.clips.filter((c) => !selClipIds.size || selClipIds.has(c.id))
-    const withSound = targets.filter((c) => infoOf(c.media).data.video.hasAudio)
+    // A recorder take's talking is in its mic.wav (the server reads that one when it's there).
+    const withSound = targets.filter((c) => infoOf(c.media).data.video.hasAudio || recTracks(infoOf(c.media).data).some((t) => t.source === 'mic'))
     if (!withSound.length) {
       showToast(selId ? 'No talking found in this clip (it has no sound)' : 'No talking found: no clip has sound')
       return
@@ -2386,7 +2597,7 @@ export function Preview({
       if (!ids.has(c.id)) return c
       const e = c.edit
       // Only short pauses inside talking (see pauses.ts); a clip with no talking is left alone.
-      const pauses = talkPauses(found.get(c.media) ?? [], e.trim.start, e.trim.end)
+      const pauses = talkPauses(found.get(c.media) ?? [], e.trim.start, e.trim.end, pauseMode)
       if (!pauses) {
         quietClips++
         return c
@@ -2680,6 +2891,8 @@ export function Preview({
     setClips(() => rearrange(segs, live.current.zoom), { commit: true, layers: (ls) => ls.filter((x) => x.id !== id) })
     landOn(to)
   }
+  // Takes a shortcut's pill out, or brings it back (like a click).
+  const hideShortcut = (clipId: string, t: number, hide: boolean) => setClipEdit(clipId, (e) => hideKey(e, t, hide))
   // Takes a click out (no ripple, click sound or auto zoom), or brings it back.
   const hideClick = (clipId: string, t: number, hide: boolean) => {
     const ms = Math.round(t * 1000)
@@ -2786,6 +2999,9 @@ export function Preview({
   const cursor: CursorSettings = look.cursor ?? PLAIN_CURSOR
   const setCursor = (c: CursorSettings) => setLook((l) => ({ ...l, cursor: c }))
   const hasCursor = doc.clips.some((c) => infoOf(c.media).pointer.length > 0)
+  const hasKeys = doc.clips.some((c) => keysOf(infoOf(c.media).data).length > 0)
+  const keySet = keySettingsOf(look.keys)
+  const setKeys = (k: KeySettings) => setLook((l) => ({ ...l, keys: k }))
 
   // ---- Demo extras: device frames, blur and spotlight boxes, quiet parts, default look ------
   const aspectOf = (c: ClipState) => {
@@ -2828,7 +3044,8 @@ export function Preview({
     const rect = rectOf(c)
     const x = pin ? clamp((pin.x - rect.x) / rect.w, 0, 1) : 0.5
     const y = pin ? clamp((pin.y - rect.y) / rect.h, 0, 1) : 0.5
-    const start = r3(clamp(nowT(), 0, Math.max(0, lay.total - 0.5)))
+    // Rounded down, so the box is already on at the playhead it was added at.
+    const start = Math.floor(clamp(nowT(), 0, Math.max(0, lay.total - 0.5)) * 1000) / 1000
     const m = maskAt(kind, newId(), start, r3(Math.min(start + MASK_SECONDS, lay.total)), x, y, aspectOf(c))
     setProject((e) => ({ ...e, boxes: [...(e.boxes ?? []), m] }))
     setMode('edit')
@@ -2926,6 +3143,41 @@ export function Preview({
       return { ...d, fades: fades.in || fades.out ? fades : undefined }
     })
 
+  // How clips of another shape fill the frame: clips on the project's fill follow it.
+  const presetState = (): PresetState => ({
+    look: live.current.look,
+    clips: live.current.doc.clips,
+    overlays: live.current.doc.edit.overlays,
+    music: live.current.doc.edit.music,
+    pauseMode,
+  })
+  const setFill = (fill: ClipFit) => {
+    const n = withFill(presetState(), fill)
+    setLook(n.look)
+    setDocState((d) => ({ ...d, clips: d.clips.map((c, i) => (n.clips[i] && n.clips[i].fit !== c.fit ? { ...c, fit: n.clips[i].fit } : c)) }))
+  }
+  // A style preset: sets only existing controls, in one undo step.
+  const applyStylePreset = (id: PresetId) => {
+    const n = applyPreset(id, presetState())
+    lastChangeAt.current = 0
+    setLook(n.look)
+    setDocState((d) => {
+      const clips = d.clips.map((c, i) => {
+        const x = n.clips[i]
+        if (!x || (x.fit === c.fit && x.transition === c.transition)) return c
+        const t = normalizeTransition(x.transition)
+        const out: ClipState = { ...c, fit: x.fit }
+        if (t) out.transition = t
+        else delete out.transition
+        return out
+      })
+      const next = { ...d, clips, edit: { ...d.edit, overlays: n.overlays as TextOverlay[], music: n.music } }
+      anchor.current = next
+      return next
+    })
+    if (n.pauseMode !== pauseMode) choosePauseMode(n.pauseMode)
+  }
+
   // ---- Export -------------------------------------------------------------------------
   // MP4 export runs on the dev server; this just starts it and follows progress.
   const [exp, setExp] = useState<ExportState>({ state: 'idle' })
@@ -2993,7 +3245,7 @@ export function Preview({
     const outWidth = layoutFrame.aspect >= 1 || exportGif ? exportWidth : Math.round((exportWidth * layoutFrame.aspect) / 2) * 2
     try {
       const fps = exportFps === 'match' ? sourceFps : exportFps
-      const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${outWidth}&fps=${fps}${exportGif ? '&format=gif' : motionBlur ? '&blur=1' : ''}`, { method: 'POST' })
+      const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${outWidth}&fps=${fps}${exportGif ? '&format=gif' : `${motionBlur ? '&blur=1' : ''}${captions.srtParam}`}`, { method: 'POST' })
       if (res.ok) setExp({ state: 'running', name, done: 0, total: 0 })
       else setExp({ state: 'error', name, error: ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not start the export.' })
     } catch {
@@ -3359,7 +3611,7 @@ export function Preview({
   const active = clips[activeIdx] ?? clips[0]
   const ghostClip = ghostIdx !== null ? clips[ghostIdx] : undefined
   // The warmth filters the clips' colour and the look refer to.
-  const warmths = warmthsInUse(clips.map((c) => c.color), look.grade)
+  const warmths = warmthsInUse(clips.map((c) => c.color), look.grade, look.gradeStrength)
   const fillW = 96
   // A box that reaches out past the recording area into the frame's padding: the area stops
   // clipping what's on it (see .screen.spill). Projects without one draw exactly as before.
@@ -3422,6 +3674,9 @@ export function Preview({
         </div>
         </div>
         {layerCardsEl}
+        <canvas ref={grainRef} className="grain" style={GRAIN_STYLE} aria-hidden />
+        {!exportMode && active.endScreen && <EndScreenGuides aspect={screenAspect} />}
+        <div className="key-pill" ref={keyPillRef} aria-hidden />
         {!exportMode && (
           <div className="pins-box" ref={pinsBoxRef}>
           <div className="pins-zoom" ref={pinsZoomRef}>
@@ -3593,6 +3848,11 @@ export function Preview({
   )
 
   const multi = clips.length > 1
+  // Some clip has another shape than the first (so how they fill the frame matters).
+  const mixedShapes = clips.some((c) => {
+    const v = infoOf(c.media).data.video
+    return Math.abs(v.width / v.height / screenAspect - 1) > 0.01
+  })
   const clipLabel = `Clip ${focusIdx + 1}`
   const clipMeta = (c: ClipState): ClipMeta => {
     const info = infoOf(c.media)
@@ -3603,6 +3863,8 @@ export function Preview({
       clicks: allClicksOf(c),
       needsFit: !rectOf(c).full,
       hasSound: !!info.data.video.hasAudio,
+      tracks: recTracks(info.data).map((t) => t.source),
+      keys: keysOf(info.data),
       image: info.data.source.kind === 'image',
       camera: info.data.source.kind === 'import' || info.data.source.kind === 'image',
     }
@@ -3878,6 +4140,7 @@ export function Preview({
                       Softens fast zooms and cursor moves
                     </span>
                   </div>
+                  {captions.exportField}
                   </>)}
                   <div className="export-go-row">
                     <button
@@ -4027,6 +4290,15 @@ export function Preview({
                             {t.id === 'plain' && <kbd>T</kbd>}
                           </button>
                         ))}
+                        <button role="menuitem" disabled={makingEnd} onClick={() => void addEndScreen()}>
+                          <span className="tpl-icon tpl-end" aria-hidden>
+                            <span />
+                          </span>
+                          <span className="tpl-text">
+                            <strong>End screen</strong>
+                            <span className="muted small">A 15 s card to finish on</span>
+                          </span>
+                        </button>
                       </div>
                     </FloatingCard>
                   )}
@@ -4041,13 +4313,19 @@ export function Preview({
                   >
                     Comment <kbd>C</kbd>
                   </button>
-                  <button
-                    disabled={findingPauses}
-                    onClick={() => void removePauses()}
-                    title={`Cut out the pauses (quiet for over half a second) in ${selected?.kind === 'clip' ? 'the selected clip' : 'every clip'}. Each becomes a cut you can drag back or put back. Undo takes them all back.`}
-                  >
-                    {findingPauses ? 'Finding pauses…' : 'Remove pauses'}
-                  </button>
+                  <span className="pause-tool">
+                    <button
+                      disabled={findingPauses}
+                      onClick={() => void removePauses()}
+                      title={`Cut out the pauses in the talking (${pauseMode === 'tight' ? 'up to 3 s, leaving 0.15 s' : 'half a second to a second'}) in ${selected?.kind === 'clip' ? 'the selected clip' : 'every clip'}. Each becomes a cut you can drag back or put back. Undo takes them all back.`}
+                    >
+                      {findingPauses ? 'Finding pauses…' : 'Remove pauses'}
+                    </button>
+                    <select className="select pause-mode" aria-label="How many pauses to remove" value={pauseMode} onChange={(e) => choosePauseMode(e.target.value as PauseMode)}>
+                      <option value="gentle">Gentle</option>
+                      <option value="tight">Tight</option>
+                    </select>
+                  </span>
                   <button
                     disabled={findingQuiet}
                     onClick={() => void speedUpQuiet()}
@@ -4093,7 +4371,9 @@ export function Preview({
             onMenu={(x, y, t, sel) => openMenu(x, y, t, sel)}
             onSplitScenes={(id) => void splitScenes(id)}
             findingScenes={findingScenes}
+            captions={captions}
             onHideClick={hideClick}
+            onHideKey={hideShortcut}
             onAddFiles={(files, to) => void addFiles(files, to)}
             onAddLayerFiles={(files, at, track) => void addLayerFile(files, at, track)}
             hoverSave={hoverSave}
@@ -4177,7 +4457,12 @@ export function Preview({
             library={library}
             refreshLibrary={refreshLibrary}
             engine={engine.current!}
-            onSelectMusic={() => setSelected({ kind: 'music', id: 'music' })}
+            time={time}
+            total={lay.total}
+            onSelectMusic={(id) => {
+              setMode('edit')
+              setSelected({ kind: 'music', id })
+            }}
             onPlaceSound={addSound}
           />
 
@@ -4267,8 +4552,9 @@ export function Preview({
               style={{ ['--pos' as string]: `${(time / Math.max(lay.total, 0.01)) * 100}%` }}
             />
           </div>
+          <PresetRow applied={appliedPreset(presetState())} onApply={applyStylePreset} />
           <div className="row-actions default-look">
-            <button className="reset-btn" onClick={() => void saveAsDefault()} title="New projects start with this background, shape, cursor and frame">
+            <button className="reset-btn" onClick={() => void saveAsDefault()} title="New projects start with this background, shape, colour look, grain, fill, cursor and frame">
               Save as default
             </button>
             <button className="reset-btn" disabled={!hasDefault} onClick={() => void resetDefault()} title="New projects start with the built-in look">
@@ -4293,6 +4579,7 @@ export function Preview({
                 </button>
               ))}
             </div>
+            {mixedShapes && <FillChoice fill={look.fill ?? 'blur'} onFill={setFill} />}
           </section>
 
           <section className="panel">
@@ -4366,11 +4653,13 @@ export function Preview({
               <h3>Colour and fades</h3>
               <button
                 className="reset-btn"
-                disabled={!look.grade && !doc.fades}
+                disabled={!look.grade && !doc.fades && !look.grain}
                 onClick={() => {
                   setLook((l) => {
                     const n = { ...l }
                     delete n.grade
+                    delete n.gradeStrength
+                    delete n.grain
                     return n
                   })
                   setFades(() => undefined)
@@ -4392,6 +4681,7 @@ export function Preview({
                 </button>
               ))}
             </div>
+            <LookExtras look={look} setLook={setLook} />
             <div className="row-actions fade-row">
               <Toggle on={(doc.fades?.in ?? 0) > 0} onChange={(on) => setFades((f) => ({ ...f, in: on ? DEFAULT_FADE_SECONDS : 0 }))} label="Fade in from black" />
               <Toggle on={(doc.fades?.out ?? 0) > 0} onChange={(on) => setFades((f) => ({ ...f, out: on ? DEFAULT_FADE_SECONDS : 0 }))} label="Fade out to black" />
@@ -4425,6 +4715,19 @@ export function Preview({
                 <Toggle on={cursor.press} onChange={(on) => setCursor({ ...cursor, press: on })} label="Press on click" />
               </div>
               <p className="muted small">Smoothing takes the shake out of your mouse; clicks still land on the exact spot. Hide when still fades the cursor out after 1.5 s without moving.</p>
+            </section>
+          )}
+
+          {hasKeys && (
+            <section className="panel">
+              <div className="panel-head">
+                <h3>Shortcuts</h3>
+                <Toggle on={keySet.show} onChange={(on) => setKeys({ ...keySet, show: on })} label="Show shortcuts" />
+              </div>
+              <div className="fields" data-disabled={!keySet.show}>
+                <Slider label="Size" value={keySet.size} min={KEY_SIZE_MIN} max={KEY_SIZE_MAX} step={0.25} unit="×" onChange={(v) => setKeys({ ...keySet, size: v })} />
+              </div>
+              <p className="muted small">Each ⌘, ⌃ or ⌥ shortcut you pressed shows at the bottom of the video for a moment. To take one out, select its mark on the clip (Edit) and press Delete.</p>
             </section>
           )}
 

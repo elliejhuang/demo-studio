@@ -211,14 +211,43 @@ export function cursorState(s: Sample[], clickTimes: number[], t: number, c: Cur
   return { x: p.x, y: p.y, scale: c.size * (c.press ? pressScale(clickTimes, t) : 1), alpha }
 }
 
-// The arrow, its tip at (x, y) in canvas pixels; `unit` is canvas pixels per arrow unit.
-export function drawCursor(ctx: CanvasRenderingContext2D, x: number, y: number, unit: number, alpha: number) {
+// ---- Shape ----------------------------------------------------------------------------------
+// The recorder logs the system cursor's look when it changes (events.json cursorTypes). A link
+// or button shows the pointing hand, text the I-beam; everything else stays the arrow.
+export type CursorShape = 'arrow' | 'hand' | 'ibeam'
+
+export function cursorTypeAt(types: { t: number; type: string }[] | undefined, t: number): CursorShape {
+  if (!types?.length) return 'arrow'
+  let lo = 0
+  let hi = types.length - 1
+  if (t < types[0].t) return shapeOf(types[0].type)
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1
+    if (types[mid].t <= t) lo = mid
+    else hi = mid - 1
+  }
+  return shapeOf(types[lo].type)
+}
+const shapeOf = (type: string): CursorShape => (type === 'pointingHand' ? 'hand' : type === 'iBeam' ? 'ibeam' : 'arrow')
+
+// The cursor, its hot spot at (x, y) in canvas pixels; `unit` is canvas pixels per arrow unit.
+// All three shapes share the arrow's outline weight and soft shadow, and scale (size, press)
+// around the hot spot.
+export function drawCursor(ctx: CanvasRenderingContext2D, x: number, y: number, unit: number, alpha: number, shape: CursorShape = 'arrow') {
   ctx.save()
   ctx.globalAlpha = alpha
   ctx.translate(x, y)
   ctx.scale(unit, unit)
   ctx.shadowColor = 'rgba(0,0,0,0.4)'
   ctx.shadowBlur = 8
+  ctx.lineJoin = 'round'
+  if (shape === 'hand') drawHand(ctx)
+  else if (shape === 'ibeam') drawIBeam(ctx)
+  else drawArrow(ctx)
+  ctx.restore()
+}
+
+function drawArrow(ctx: CanvasRenderingContext2D) {
   ctx.beginPath()
   ctx.moveTo(0, 0)
   ctx.lineTo(0, 30)
@@ -233,5 +262,65 @@ export function drawCursor(ctx: CanvasRenderingContext2D, x: number, y: number, 
   ctx.lineWidth = 2.5
   ctx.strokeStyle = '#fff'
   ctx.stroke()
-  ctx.restore()
+}
+
+// The pointing hand, the tip of its finger on the hot spot: white with a dark outline, as macOS draws it.
+function drawHand(ctx: CanvasRenderingContext2D) {
+  ctx.beginPath()
+  ctx.moveTo(-3.2, 3)
+  ctx.arc(0, 3, 3.2, Math.PI, 0)
+  ctx.lineTo(3.2, 12.5)
+  ctx.arc(5.8, 12.5, 2.6, Math.PI, 0)
+  ctx.lineTo(8.4, 14)
+  ctx.arc(11, 14, 2.6, Math.PI, 0)
+  ctx.lineTo(13.6, 15.8)
+  ctx.arc(16, 15.8, 2.4, Math.PI, 0)
+  ctx.lineTo(18.4, 23)
+  ctx.quadraticCurveTo(18.4, 31.5, 11, 32)
+  ctx.lineTo(2.5, 32)
+  ctx.quadraticCurveTo(-1.5, 32, -3.8, 28)
+  ctx.lineTo(-9.5, 20.5)
+  ctx.quadraticCurveTo(-11, 17.6, -8.4, 16.8)
+  ctx.quadraticCurveTo(-6.3, 16.2, -3.2, 19.6)
+  ctx.closePath()
+  ctx.fillStyle = '#fff'
+  ctx.fill()
+  ctx.lineWidth = 1.8
+  ctx.strokeStyle = '#111'
+  ctx.stroke()
+  // The gaps between the fingers.
+  ctx.shadowColor = 'transparent'
+  ctx.beginPath()
+  for (const fx of [3.2, 8.4, 13.6]) {
+    ctx.moveTo(fx, fx === 3.2 ? 13 : fx === 8.4 ? 14.5 : 16.3)
+    ctx.lineTo(fx, 19.5)
+  }
+  ctx.lineWidth = 1.2
+  ctx.lineCap = 'round'
+  ctx.stroke()
+}
+
+// The I-beam, its middle on the hot spot: a dark bar with a white edge, like the arrow.
+function drawIBeam(ctx: CanvasRenderingContext2D) {
+  const path = () => {
+    ctx.beginPath()
+    ctx.moveTo(-4.5, -12)
+    ctx.quadraticCurveTo(0, -12, 0, -9)
+    ctx.quadraticCurveTo(0, -12, 4.5, -12)
+    ctx.moveTo(0, -9)
+    ctx.lineTo(0, 9)
+    ctx.moveTo(-4.5, 12)
+    ctx.quadraticCurveTo(0, 12, 0, 9)
+    ctx.quadraticCurveTo(0, 12, 4.5, 12)
+  }
+  ctx.lineCap = 'round'
+  path()
+  ctx.lineWidth = 5
+  ctx.strokeStyle = '#fff'
+  ctx.stroke()
+  ctx.shadowColor = 'transparent'
+  path()
+  ctx.lineWidth = 2
+  ctx.strokeStyle = '#111'
+  ctx.stroke()
 }

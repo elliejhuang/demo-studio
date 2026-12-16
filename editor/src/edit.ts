@@ -13,6 +13,8 @@ export interface Section {
 
 export interface SpeedSection extends Section {
   rate: number
+  // The clip's own sound is silent in this section (a time-lapse).
+  mute?: boolean
 }
 
 // One clip's own edit. Everything is in that clip's recording time (seconds into its
@@ -32,6 +34,11 @@ export interface EditState {
   videoSound: VideoSound
   // Clicks taken out (recording times): no ripple, click sound or auto zoom for them.
   hiddenClicks?: number[]
+  // The take's mic.wav and system.wav (left out: on, full volume). See recorder.ts.
+  micSound?: VideoSound
+  systemSound?: VideoSound
+  // Shortcuts taken out (recording times): no pill for them.
+  hiddenKeys?: number[]
 }
 
 export interface VideoSound {

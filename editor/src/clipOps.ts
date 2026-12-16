@@ -26,6 +26,7 @@ export interface ClipState {
   color?: ClipColor
   transition?: Transition // how it comes in after the clip before it
   device?: DeviceFrame // drawn inside an iPhone or iPad
+  endScreen?: boolean // a card made by Add end screen
 }
 
 export interface Tile {

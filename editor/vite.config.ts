@@ -8,6 +8,8 @@ import { chromium } from 'playwright-core'
 import { defineConfig, type Plugin } from 'vite'
 import { extrasPlugin, makeGif } from './extras.server.ts'
 import { GIF_FPS, gifWidth } from './src/gif.ts'
+import { cameraRecording, takeFile, voiceOf } from './server/takes.ts'
+import { captionsPlugin, writeCaptionsSrt } from './server/captions.ts'
 
 const HERE = import.meta.dirname
 const RECORDINGS = path.resolve(HERE, '../recordings')
@@ -62,12 +64,12 @@ function writeEvents(dir: string, source: { kind: string; title: string; file: s
 
 // An image as a still recording: recordings/<name>/recording.mp4, STILL_SECONDS long at 30 fps,
 // at most 3840 px on its long side, with an events.json saying it's an image.
-async function makeStill(image: string, name: string, source: { kind: string; title: string; file: string; clip?: boolean }) {
+async function makeStill(image: string, name: string, source: { kind: string; title: string; file: string; clip?: boolean }, seconds = STILL_SECONDS) {
   const dir = path.join(RECORDINGS, name)
   fs.mkdirSync(dir)
   const out = path.join(dir, 'recording.mp4')
   try {
-    await run('ffmpeg', ['-y', '-v', 'error', '-loop', '1', '-framerate', '30', '-t', String(STILL_SECONDS), '-i', image,
+    await run('ffmpeg', ['-y', '-v', 'error', '-loop', '1', '-framerate', '30', '-t', String(seconds), '-i', image,
       '-vf', 'scale=w=min(iw\\,3840):h=min(ih\\,3840):force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p',
       '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'stillimage', '-crf', '16', '-movflags', '+faststart', out])
   } catch {
@@ -76,7 +78,7 @@ async function makeStill(image: string, name: string, source: { kind: string; ti
   }
   const done = JSON.parse(await run('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', out])) as Probe
   const dv = done.streams.find((st) => st.codec_type === 'video')!
-  writeEvents(dir, source, dv.width!, dv.height!, 30, STILL_SECONDS, false)
+  writeEvents(dir, source, dv.width!, dv.height!, 30, seconds, false)
 }
 
 // A free recording name starting with `base`.
@@ -125,7 +127,7 @@ async function colorStats(media: string, from: number, to: number) {
 // Saves an uploaded video (or an image, as a still clip) as a new recording: recordings/<name>/recording.mp4 plus an
 // events.json with no cursor or clicks. Anything the browser and the export can't rely on
 // (not H.264, not 4:2:0, rotated phone video) is converted; the sound becomes AAC.
-async function importVideo(req: import('node:http').IncomingMessage, original: string, asClip = false) {
+async function importVideo(req: import('node:http').IncomingMessage, original: string, asClip = false, stillSeconds = STILL_SECONDS) {
   const ext = path.extname(original).toLowerCase()
   const isImage = IMAGE_EXT.includes(ext)
   if (!VIDEO_EXT.includes(ext) && !isImage) throw new Error(`Use a video (${VIDEO_EXT.join(', ')}) or an image (${IMAGE_EXT.join(', ')}).`)
@@ -152,7 +154,7 @@ async function importVideo(req: import('node:http').IncomingMessage, original: s
           throw new Error("That image couldn't be read.")
         })
       }
-      await makeStill(still, name, { kind: 'image', title: base, file: path.basename(original), ...(asClip ? { clip: true } : {}) })
+      await makeStill(still, name, { kind: 'image', title: base, file: path.basename(original), ...(asClip ? { clip: true } : {}) }, stillSeconds)
       return name
     }
     const probe = JSON.parse(await run('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', src]).catch(() => {
@@ -529,7 +531,9 @@ function recordingsPlugin(): Plugin {
         const url = new URL(req.url ?? '/', 'http://localhost')
         // A video file brought in from outside the recorder. Body is the raw file.
         if (url.pathname === '/api/recordings/import' && req.method === 'POST') {
-          importVideo(req, url.searchParams.get('name') ?? 'video.mp4', url.searchParams.get('clip') === '1').then(
+          // `seconds` (1 to 60): how long an image's still clip is (left out: 10).
+          const secs = Number(url.searchParams.get('seconds'))
+          importVideo(req, url.searchParams.get('name') ?? 'video.mp4', url.searchParams.get('clip') === '1', secs >= 1 && secs <= 60 ? secs : STILL_SECONDS).then(
             (name) => {
               res.setHeader('Content-Type', 'application/json')
               res.end(JSON.stringify({ name }))
@@ -561,6 +565,18 @@ function recordingsPlugin(): Plugin {
           )
           return
         }
+        // A recorder take's camera.mp4 as a recording a layer can show (see server/takes.ts).
+        const cm = url.pathname.match(/^\/api\/recordings\/([^/]+)\/camera$/)
+        if (cm && req.method === 'POST') {
+          res.setHeader('Content-Type', 'application/json')
+          try {
+            res.end(JSON.stringify({ name: cameraRecording(RECORDINGS, decodeURIComponent(cm[1])) }))
+          } catch (e) {
+            res.statusCode = 404
+            res.end(JSON.stringify({ error: (e as Error).message }))
+          }
+          return
+        }
         // A recording's waveform, pauses and scene changes (see "Sound analysis" above).
         const an = url.pathname.match(/^\/api\/recordings\/([^/]+)\/(peaks|silences|scenes)$/)
         if (an && req.method === 'GET') {
@@ -578,11 +594,17 @@ function recordingsPlugin(): Plugin {
             )
             return
           }
-          const file = soundFileOf(decodeURIComponent(an[1]))
+          // A recorder take's mic.wav when it has one (moved to recording time), else the video's sound.
+          const voice = voiceOf(RECORDINGS, decodeURIComponent(an[1]))
+          const file = voice?.file ?? soundFileOf(decodeURIComponent(an[1]))
+          const lag = voice?.start ?? 0
           if (!file) return reply(200, an[2] === 'peaks' ? { rate: PEAKS_PER_SECOND, peaks: [] } : [])
           const noise = Math.min(-10, Math.max(-90, Number(url.searchParams.get('noise')) || -35))
           const min = Math.min(10, Math.max(0.1, Number(url.searchParams.get('min')) || 0.5))
-          ;(an[2] === 'peaks' ? peaksOf(file) : silencesOf(file, noise, min, url.searchParams.get('band') === 'voice')).then(
+          ;(an[2] === 'peaks'
+            ? peaksOf(file).then((p) => (lag ? { ...p, peaks: [...new Array(Math.round(lag * PEAKS_PER_SECOND)).fill(0), ...p.peaks] } : p))
+            : silencesOf(file, noise, min, url.searchParams.get('band') === 'voice').then((l) => (lag ? l.map((q) => ({ start: q.start + lag, end: q.end + lag })) : l))
+          ).then(
             (v) => reply(200, v),
             (e: Error) => reply(500, { error: e.message }),
           )
@@ -897,7 +919,7 @@ function recordingsPlugin(): Plugin {
           return
         }
         const size = fs.statSync(file).size
-        const type = file.endsWith('.mp4') ? 'video/mp4' : 'application/json'
+        const type = file.endsWith('.mp4') ? 'video/mp4' : file.endsWith('.wav') ? 'audio/wav' : 'application/json'
         const range = req.headers.range?.match(/bytes=(\d*)-(\d*)/)
         res.setHeader('Content-Type', type)
         res.setHeader('Accept-Ranges', 'bytes')
@@ -1173,6 +1195,8 @@ interface ExportJob {
   phase?: 'audio' | 'gif'
   credits?: string[]
   blurred?: number // frames rendered with motion blur
+  srt?: boolean // also write the captions as <name>.srt (server/captions.ts)
+  srtFile?: string
 }
 let job: ExportJob | null = null
 
@@ -1186,14 +1210,30 @@ function uniqueOutput(name: string, ext = 'mp4') {
 // What the editor says plays in the finished video (see editor/src/audio.ts).
 interface AudioPlan {
   total: number
-  tracks: { sound: string; at: number; volume: number; offset?: number; loop?: boolean; fadeIn?: number; fadeOut?: number }[]
+  tracks: { sound: string; at: number; volume: number; offset?: number; loop?: boolean; fadeIn?: number; fadeOut?: number; until?: number }[]
   // Each clip's own sound: the kept stretches of its recording, starting `at` seconds in,
   // with fades at transitions and, for "Clean up voice", noise reduction.
   sources?: (MixSource & { media: string })[]
   fades?: { in?: number; out?: number } // fades of the whole mix (from and to black)
   loudness?: boolean // normalise to -14 LUFS
 }
-type MixSource = { at: number; volume: number; runs: { a: number; b: number; rate: number }[]; fadeIn?: number; fadeOut?: number; clean?: boolean }
+type MixSource = { at: number; volume: number; runs: { a: number; b: number; rate: number }[]; fadeIn?: number; fadeOut?: number; clean?: boolean; ducks?: Duck[]; file?: string; start?: number }
+// A stretch (project time) where a clip's sound is turned down: J- and L-cuts, time-lapses.
+type Duck = { from: number; to: number; level: number; fade: number }
+
+// The ducks as one ffmpeg volume expression in the source's own time (0 = `at`), the same
+// shape as duckGain in editor/src/audio.ts: down to `level` inside, ramping just outside.
+function duckExpr(ducks: Duck[], at: number) {
+  const n = (v: number) => v.toFixed(4)
+  const one = (d: Duck) => {
+    const F = d.from - at
+    const T = d.to - at
+    const f = Math.max(0.001, d.fade)
+    const L = d.level
+    return `if(lt(t,${n(F - f)}),1,if(lt(t,${n(F)}),1-${n(1 - L)}*(t-${n(F - f)})/${n(f)},if(lte(t,${n(T)}),${n(L)},if(lt(t,${n(T + f)}),${n(L)}+${n(1 - L)}*(t-${n(T)})/${n(f)},1))))`
+  }
+  return ducks.map(one).reduce((a, b) => `min(${a},${b})`)
+}
 
 // ffmpeg's atempo takes 0.5 to 100 per step, so slower speeds are chained.
 function tempo(rate: number) {
@@ -1221,11 +1261,15 @@ function mixAudio(video: string, out: string, plan: AudioPlan, total: number, so
     const n = inputs.filter((x) => x === '-i').length
     inputs.push('-i', src.file)
     const parts = runs.map((r, i) => `[s${n}_${i}]${['atrim=start=' + r.a.toFixed(3) + ':end=' + r.b.toFixed(3), 'asetpts=PTS-STARTPTS', ...tempo(r.rate)].join(',')}[r${n}_${i}]`)
-    const split = runs.length > 1 ? `[${n}:a]asplit=${runs.length}${runs.map((_, i) => `[s${n}_${i}]`).join('')}` : `[${n}:a]anull[s${n}_0]`
+    // A take's mic.wav or system.wav starts `start` seconds into the recording: delayed by that
+    // and padded with silence, its time is the recording's, so the runs cut it like the picture.
+    const pre = src.start !== undefined ? `adelay=${Math.round(src.start * 1000)}:all=1,apad=whole_dur=${Math.max(...runs.map((r) => r.b)).toFixed(3)},` : ''
+    const split = runs.length > 1 ? `[${n}:a]${pre}asplit=${runs.length}${runs.map((_, i) => `[s${n}_${i}]`).join('')}` : `[${n}:a]${pre}anull[s${n}_0]`
     const tail: string[] = []
     // Clean up voice: rumble below 80 Hz off, then FFT noise reduction (tracking the noise floor).
     if (src.clean) tail.push('highpass=f=80', 'afftdn=nr=18:nf=-50')
     tail.push(`volume=${src.volume.toFixed(3)}`)
+    if (src.ducks?.length) tail.push(`volume='${duckExpr(src.ducks, src.at)}':eval=frame`)
     const len = runs.reduce((n, r) => n + (r.b - r.a) / r.rate, 0)
     if (src.fadeIn) tail.push(`afade=t=in:st=0:d=${src.fadeIn.toFixed(3)}`)
     if (src.fadeOut) tail.push(`afade=t=out:st=${Math.max(0, len - src.fadeOut).toFixed(3)}:d=${src.fadeOut.toFixed(3)}`)
@@ -1241,10 +1285,12 @@ function mixAudio(video: string, out: string, plan: AudioPlan, total: number, so
     inputs.push('-i', file)
     const f = [`aresample=48000`, `aformat=channel_layouts=stereo`]
     if (t.offset) f.push(`atrim=start=${t.offset.toFixed(3)}`, 'asetpts=PTS-STARTPTS')
-    if (t.loop) f.push(`atrim=end=${(total - t.at).toFixed(3)}`)
+    // A music track plays to its own end (left out: the end of the video).
+    const end = t.loop ? Math.min(total, t.until ?? total) : total
+    if (t.loop) f.push(`atrim=end=${(end - t.at).toFixed(3)}`)
     f.push(`volume=${t.volume.toFixed(3)}`)
     if (t.fadeIn) f.push(`afade=t=in:st=0:d=${t.fadeIn.toFixed(3)}`)
-    if (t.fadeOut) f.push(`afade=t=out:st=${Math.max(0, total - t.at - t.fadeOut).toFixed(3)}:d=${t.fadeOut.toFixed(3)}`)
+    if (t.fadeOut) f.push(`afade=t=out:st=${Math.max(0, end - t.at - t.fadeOut).toFixed(3)}:d=${t.fadeOut.toFixed(3)}`)
     if (t.at > 0) f.push(`adelay=${Math.round(t.at * 1000)}:all=1`)
     chains.push(`[${n}:a]${f.join(',')}[a${n}]`)
     labels.push(`[a${n}]`)
@@ -1409,12 +1455,18 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     // Each clip's own sound comes from its recording's video file.
     const sources: Parameters<typeof mixAudio>[4] = []
     for (const s of info.audio.sources ?? []) {
+      // A take's mic.wav or system.wav, from its start.
+      if (s.file) {
+        const f = takeFile(RECORDINGS, s.media, s.file)
+        if (f) sources.push({ file: f, at: s.at, volume: s.volume, runs: s.runs, fadeIn: s.fadeIn, fadeOut: s.fadeOut, clean: s.clean, ducks: s.ducks, start: s.start ?? 0 })
+        continue
+      }
       try {
         const dir = path.join(RECORDINGS, s.media)
         const ev = JSON.parse(fs.readFileSync(path.join(dir, 'events.json'), 'utf8')) as { video: { file: string } }
         const f = path.join(dir, ev.video.file)
         if (dir.startsWith(RECORDINGS + path.sep) && f.startsWith(dir + path.sep) && fs.existsSync(f))
-          sources.push({ file: f, at: s.at, volume: s.volume, runs: s.runs, fadeIn: s.fadeIn, fadeOut: s.fadeOut, clean: s.clean })
+          sources.push({ file: f, at: s.at, volume: s.volume, runs: s.runs, fadeIn: s.fadeIn, fadeOut: s.fadeOut, clean: s.clean, ducks: s.ducks })
       } catch {
         /* a clip whose recording can't be read plays silent */
       }
@@ -1431,6 +1483,7 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
       }
     } else fs.renameSync(tmp, out)
     j.file = path.basename(out)
+    if (j.srt) j.srtFile = writeCaptionsSrt(path.join(PROJECTS, `${j.name}.json`), out, info.times.length / fps) ?? undefined
     j.state = 'done'
   } catch (e) {
     ffmpeg?.kill('SIGKILL')
@@ -1496,7 +1549,7 @@ function exportPlugin(): Plugin {
             if (!name || badName(name) || (!fs.existsSync(path.join(PROJECTS, `${name}.json`)) && !hasRecording(name))) {
               return json(404, { error: 'Project not found.' })
             }
-            job = { name, state: 'running', done: 0, total: 0, cancelled: false }
+            job = { name, state: 'running', done: 0, total: 0, cancelled: false, srt: url.searchParams.get('srt') === '1' }
             void runExport(job, `http://${req.headers.host}`, width, fps, blur, gif)
             return json(202, { ok: true })
           }
@@ -1543,5 +1596,5 @@ function exportPlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), recordingsPlugin(), audioPlugin(), exportPlugin(), extrasPlugin()],
+  plugins: [react(), recordingsPlugin(), audioPlugin(), exportPlugin(), captionsPlugin({ recordings: RECORDINGS }), extrasPlugin()],
 })
