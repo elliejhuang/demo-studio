@@ -19,12 +19,14 @@ export interface EventsFile {
   keys?: { t: number; label: string }[]
 }
 
-import type { MusicTrack, SoundCue } from './audio'
+import type { MusicItem, SoundCue } from './audio'
 import type { EditState } from './edit'
 import type { Cover } from './Chrome'
 import type { LookSettings } from './look'
 import type { TextOverlay } from './overlay'
 import type { ZoomSettings } from './zoom'
+import type { MaskBox } from './masks'
+import type { DeviceFrame } from './device'
 import type { ClipColor, Fades, Transition } from './vlog'
 import { migrateProject as migrate } from './sequence.js'
 
@@ -60,13 +62,20 @@ export interface Clip {
   color?: ClipColor
   // How this clip comes in after the one before it (left out: a plain cut).
   transition?: Transition
+  // Drawn inside an iPhone or iPad instead of filling the frame (left out: no device).
+  device?: DeviceFrame
+  // A still card made by "Add end screen": the editor shows YouTube's end-screen guides on it.
+  endScreen?: boolean
 }
 
 // What spans the whole project, in project time (seconds into the finished video).
 export interface ProjectEdit {
   overlays: TextOverlay[]
   sounds: SoundCue[]
-  music: MusicTrack | null
+  // Music tracks placed in project time (older files: one track or null, read as a list).
+  music: MusicItem[]
+  // Blur and spotlight boxes, pinned to the recording (see masks.ts). Left out: none.
+  boxes?: MaskBox[]
 }
 
 // A rectangle as fractions of the frame's recording area (0 to 1 from the top left).
@@ -135,6 +144,7 @@ export interface ProjectFile {
 export interface Marker {
   id: string
   t: number // project time, seconds
+  label?: string // its name, used for YouTube chapters
 }
 
 export interface ReviewComment {

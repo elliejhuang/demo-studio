@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react'
 import { frameGeometry } from './sequence.js'
 import type { ColorLook } from './vlog'
+import type { ClipFit } from './types'
 import { DEFAULT_CURSOR, cursorSettingsOf, type CursorSettings } from './cursor'
 import type { KeySettings } from './recorder'
 
@@ -34,8 +35,17 @@ export interface LookSettings {
   padding: number
   radius: number
   shadow: number
-  // A colour look over the whole video (left out: none).
+  // A colour look over the whole video (left out: none)…
   grade?: ColorLook
+  // …at this strength, 0 to 100 % (left out: 100).
+  gradeStrength?: number
+  // Subtle moving film grain over the picture (left out: off).
+  grain?: boolean
+  // How clips of another shape than the frame fit it, unless a clip sets its own `fit`
+  // (left out: blur).
+  fill?: ClipFit
+  // The colour of a new end screen card (left out: soft pink, see endscreen.ts).
+  endColor?: string
   // The drawn cursor (left out: as it always was, see cursorSettingsOf).
   cursor?: CursorSettings
   // Shortcut pills (left out: shown, normal size; see recorder.ts).
