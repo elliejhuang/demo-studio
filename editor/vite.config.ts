@@ -58,6 +58,68 @@ function writeEvents(dir: string, source: { kind: string; title: string; file: s
   fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify(events, null, 2))
 }
 
+// An image as a still recording: recordings/<name>/recording.mp4, STILL_SECONDS long at 30 fps,
+// at most 3840 px on its long side, with an events.json saying it's an image.
+async function makeStill(image: string, name: string, source: { kind: string; title: string; file: string; clip?: boolean }) {
+  const dir = path.join(RECORDINGS, name)
+  fs.mkdirSync(dir)
+  const out = path.join(dir, 'recording.mp4')
+  try {
+    await run('ffmpeg', ['-y', '-v', 'error', '-loop', '1', '-framerate', '30', '-t', String(STILL_SECONDS), '-i', image,
+      '-vf', 'scale=w=min(iw\\,3840):h=min(ih\\,3840):force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'stillimage', '-crf', '16', '-movflags', '+faststart', out])
+  } catch {
+    fs.rmSync(dir, { recursive: true, force: true })
+    throw new Error("That image couldn't be read.")
+  }
+  const done = JSON.parse(await run('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', out])) as Probe
+  const dv = done.streams.find((st) => st.codec_type === 'video')!
+  writeEvents(dir, source, dv.width!, dv.height!, 30, STILL_SECONDS, false)
+}
+
+// A free recording name starting with `base`.
+function freeRecordingName(base: string) {
+  let name = base
+  for (let i = 2; fs.existsSync(path.join(RECORDINGS, name)); i++) name = `${base} ${i}`
+  return name
+}
+
+// Freeze frame: the frame of recording `media` at time t as a still recording of its own (a clip,
+// so it never shows in the sidebar). The editor puts 2 s of it in the project.
+async function freezeFrame(media: string, t: number) {
+  const vf = videoFileOf(media)
+  if (!vf) throw new Error('No such recording')
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-freeze-'))
+  try {
+    const png = path.join(tmpDir, 'frame.png')
+    await run('ffmpeg', ['-y', '-v', 'error', '-ss', Math.max(0, t).toFixed(3), '-i', vf, '-frames:v', '1', png])
+    // Right at the end there may be no frame left to decode: take the last one instead.
+    if (!fs.existsSync(png)) await run('ffmpeg', ['-y', '-v', 'error', '-sseof', '-0.2', '-i', vf, '-update', '1', png])
+    if (!fs.existsSync(png)) throw new Error('No frame there')
+    const name = freeRecordingName(`${media.slice(0, 60)} frame`)
+    fs.mkdirSync(RECORDINGS, { recursive: true })
+    await makeStill(png, name, { kind: 'image', title: 'Freeze frame', file: `${media} @ ${t.toFixed(2)}s`, clip: true })
+    return name
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  }
+}
+
+// Colour statistics of a few frames between from and to (recording time) for Auto colour:
+// ffmpeg's signalstats on a small copy of each frame. See autoColor in editor/src/vlog.ts.
+async function colorStats(media: string, from: number, to: number) {
+  const vf = videoFileOf(media)
+  if (!vf) throw new Error('No such recording')
+  const n = 5
+  const at = Array.from({ length: n }, (_, k) => from + ((to - from) * (k + 0.5)) / n)
+  const one = async (t: number) => {
+    const out = await run('ffmpeg', ['-v', 'error', '-ss', t.toFixed(3), '-i', vf, '-frames:v', '1', '-vf', 'scale=320:-2,signalstats,metadata=print:file=-', '-f', 'null', '-']).catch(() => '')
+    const v = (k: string) => Number(out.match(new RegExp(`lavfi\\.signalstats\\.${k}=([\\d.]+)`))?.[1])
+    return { yavg: v('YAVG'), ylow: v('YLOW'), yhigh: v('YHIGH'), satavg: v('SATAVG'), uavg: v('UAVG'), vavg: v('VAVG') }
+  }
+  return (await Promise.all(at.map(one))).filter((s) => Object.values(s).every((x) => Number.isFinite(x)))
+}
+
 // Saves an uploaded video (or an image, as a still clip) as a new recording: recordings/<name>/recording.mp4 plus an
 // events.json with no cursor or clicks. Anything the browser and the export can't rely on
 // (not H.264, not 4:2:0, rotated phone video) is converted; the sound becomes AAC.
@@ -66,8 +128,7 @@ async function importVideo(req: import('node:http').IncomingMessage, original: s
   const isImage = IMAGE_EXT.includes(ext)
   if (!VIDEO_EXT.includes(ext) && !isImage) throw new Error(`Use a video (${VIDEO_EXT.join(', ')}) or an image (${IMAGE_EXT.join(', ')}).`)
   const base = path.basename(original, path.extname(original)).replace(/[\/\\:*?"<>|]+/g, ' ').replace(/^\.+/, '').trim().slice(0, 80) || 'Imported video'
-  let name = base
-  for (let i = 2; fs.existsSync(path.join(RECORDINGS, name)); i++) name = `${base} ${i}`
+  const name = freeRecordingName(base)
   fs.mkdirSync(RECORDINGS, { recursive: true })
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-import-'))
   const src = path.join(tmpDir, `source${ext}`)
@@ -89,20 +150,7 @@ async function importVideo(req: import('node:http').IncomingMessage, original: s
           throw new Error("That image couldn't be read.")
         })
       }
-      const dir = path.join(RECORDINGS, name)
-      fs.mkdirSync(dir)
-      const out = path.join(dir, 'recording.mp4')
-      try {
-        await run('ffmpeg', ['-y', '-v', 'error', '-loop', '1', '-framerate', '30', '-t', String(STILL_SECONDS), '-i', still,
-          '-vf', 'scale=w=min(iw\\,3840):h=min(ih\\,3840):force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p',
-          '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'stillimage', '-crf', '16', '-movflags', '+faststart', out])
-      } catch {
-        fs.rmSync(dir, { recursive: true, force: true })
-        throw new Error("That image couldn't be read.")
-      }
-      const done = JSON.parse(await run('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', out])) as Probe
-      const dv = done.streams.find((st) => st.codec_type === 'video')!
-      writeEvents(dir, { kind: 'image', title: base, file: path.basename(original), ...(asClip ? { clip: true } : {}) }, dv.width!, dv.height!, 30, STILL_SECONDS, false)
+      await makeStill(still, name, { kind: 'image', title: base, file: path.basename(original), ...(asClip ? { clip: true } : {}) })
       return name
     }
     const probe = JSON.parse(await run('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', src]).catch(() => {
@@ -486,6 +534,25 @@ function recordingsPlugin(): Plugin {
             },
             (e: Error) => {
               res.statusCode = 400
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify({ error: e.message }))
+            },
+          )
+          return
+        }
+        // Freeze frame (POST ?t=) and Auto colour's measurements (GET ?from=&to=).
+        const fz = url.pathname.match(/^\/api\/recordings\/([^/]+)\/(freeze|colorstats)$/)
+        if (fz && req.method === (fz[2] === 'freeze' ? 'POST' : 'GET')) {
+          const media = decodeURIComponent(fz[1])
+          const num = (k: string) => Number(url.searchParams.get(k))
+          const job = fz[2] === 'freeze' ? freezeFrame(media, num('t') || 0).then((name) => ({ name })) : colorStats(media, num('from') || 0, Math.max(num('from') || 0, num('to') || 0))
+          job.then(
+            (body) => {
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify(body))
+            },
+            (e: Error) => {
+              res.statusCode = e.message === 'No such recording' ? 404 : 500
               res.setHeader('Content-Type', 'application/json')
               res.end(JSON.stringify({ error: e.message }))
             },
@@ -1342,6 +1409,29 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
   }
 }
 
+// One frame of the finished video as a PNG in outputs/ (a thumbnail), drawn by the export's own
+// renderer: the editor page in headless Chrome, at the export size.
+async function exportFrame(name: string, origin: string, width: number, t: number) {
+  if (!fs.existsSync(CHROME)) throw new Error('Google Chrome was not found in /Applications.')
+  const browser = await chromium.launch({ executablePath: CHROME, headless: true })
+  try {
+    const page = await browser.newPage({ viewport: { width, height: 400 }, deviceScaleFactor: 1 })
+    await page.goto(`${origin}/?export=${encodeURIComponent(name)}`)
+    await page.waitForFunction('window.__studio', null, { timeout: 30000 })
+    const aspect = (await page.evaluate('(async () => { await window.__studio.ready; return window.__studio.aspect })()')) as number
+    await page.setViewportSize({ width, height: Math.round(width / aspect / 2) * 2 })
+    await page.evaluate(`window.__studio.renderAt(${t})`)
+    fs.mkdirSync(OUTPUTS, { recursive: true })
+    const stamp = `${Math.floor(t / 60)}-${(t % 60).toFixed(1).padStart(4, '0')}`
+    let file = path.join(OUTPUTS, `${name} frame ${stamp}.png`)
+    for (let i = 2; fs.existsSync(file); i++) file = path.join(OUTPUTS, `${name} frame ${stamp}-${i}.png`)
+    await page.screenshot({ type: 'png', path: file })
+    return path.basename(file)
+  } finally {
+    await browser.close().catch(() => {})
+  }
+}
+
 function exportPlugin(): Plugin {
   return {
     name: 'demo-studio-export',
@@ -1363,7 +1453,7 @@ function exportPlugin(): Plugin {
             if (job?.state === 'running') return json(409, { error: 'An export is already running.' })
             const name = url.searchParams.get('name') ?? ''
             const width = Math.min(3840, Math.max(640, Math.round(Number(url.searchParams.get('width')) || 1920)))
-            const fps = [24, 30, 60].includes(Number(url.searchParams.get('fps'))) ? Number(url.searchParams.get('fps')) : 30
+            const fps = [24, 25, 30, 50, 60].includes(Number(url.searchParams.get('fps'))) ? Number(url.searchParams.get('fps')) : 30
             if (!name || badName(name) || (!fs.existsSync(path.join(PROJECTS, `${name}.json`)) && !hasRecording(name))) {
               return json(404, { error: 'Project not found.' })
             }
@@ -1375,6 +1465,18 @@ function exportPlugin(): Plugin {
             if (job?.state === 'running') job.cancelled = true
             return json(202, { ok: true })
           }
+        }
+        // Save frame as PNG: one frame of the finished video at project time t.
+        if (url.pathname === '/api/export/frame' && req.method === 'POST') {
+          const name = url.searchParams.get('name') ?? ''
+          const width = Math.min(3840, Math.max(320, Math.round(Number(url.searchParams.get('width')) || 1920)))
+          const t = Math.max(0, Number(url.searchParams.get('t')) || 0)
+          if (!name || badName(name) || (!fs.existsSync(path.join(PROJECTS, `${name}.json`)) && !hasRecording(name))) return json(404, { error: 'Project not found.' })
+          exportFrame(name, `http://${req.headers.host}`, width, t).then(
+            (file) => json(200, { file }),
+            (e: Error) => json(500, { error: e.message }),
+          )
+          return
         }
         if (url.pathname === '/api/export/reveal' && req.method === 'POST') {
           const file = path.join(OUTPUTS, path.basename(url.searchParams.get('file') ?? ''))

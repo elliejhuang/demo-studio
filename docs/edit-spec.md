@@ -191,6 +191,12 @@ Dips and fades are a black layer over everything (text and layers included); a d
 
 Like transitions, these are drawn by the editor's page, so the export carries them exactly.
 
+**Auto** (in the clip's Colour section, for imported video and photos) just fills in `color`: the server measures five frames across the clip's trim (`GET /api/recordings/<name>/colorstats`, ffmpeg `signalstats`), and `autoColor` in `editor/src/vlog.ts` turns that into gentle values, multiples of 5 within ±30, changing only what is clearly off (mean luma outside 0.35 to 0.65, a squashed or very wide spread of levels, washed-out colour, or a colour cast). Nothing new is saved.
+
+## Freeze frames
+
+**Freeze frame** (⌥F) adds nothing new to the format: the server grabs the frame (`POST /api/recordings/<name>/freeze?t=<recording time>`) as a 10-second still recording of its own (`source.kind: "image"`, `title: "Freeze frame"`, `clip: true`, named `<recording> frame`), and the editor puts it in as an ordinary clip trimmed to 2 s, right after the playhead (splitting the clip there), with the clip's `fit`, `cover`, `box` and `color`.
+
 ## Overlays
 
 `edit.overlays[]` is the text on the video, in project time, so a text block can run across clips. Files from before overlays existed have no `overlays` and load with none.
@@ -275,7 +281,10 @@ With no cursor or clicks, an imported video gets no auto zooms, cursor, click ri
 | `GET /api/recordings/<name>/peaks` | the recording's sound as peaks for the timeline's waveform: `{ rate: 100, peaks: [0..1, …] }` (100 per second; empty when it has no sound). Worked out once with ffmpeg and cached in the system's temp folder (`demo-studio-analysis/`), keyed by file, size and time, so nothing is written into `recordings/` |
 | `GET /api/recordings/<name>/silences?noise=-35&min=0.5` | the quiet stretches of its sound, `[{ start, end }]` in recording time (ffmpeg `silencedetect`; `noise` in dB, `min` in seconds; `band=voice` listens to 300 to 3400 Hz only), cached the same way. Remove pauses uses it with `band=voice` |
 | `GET /api/recordings/<name>/scenes` | where its picture changes at once, `[{ t, score }]` in recording time, every frame scoring 0.1 or more, cached the same way. Split at scene changes uses it |
-| `POST /api/export?name=<project>&width=&fps=` | render the project to `outputs/` (one at a time); `GET /api/export` for progress, `DELETE` to cancel |
+| `GET /api/recordings/<name>/colorstats?from=&to=` | five frames between `from` and `to` (recording time) measured for Auto colour: `[{ yavg, ylow, yhigh, satavg, uavg, vavg }]`, ffmpeg `signalstats` on 8-bit video (luma 16 to 235, chroma 128 neutral) |
+| `POST /api/recordings/<name>/freeze?t=` | the frame at recording time `t` as a new still recording (see Freeze frames); replies `{ name }` |
+| `POST /api/export?name=<project>&width=&fps=` | render the project to `outputs/` (one at a time); `fps` is 24, 25, 30, 50 or 60 (default 30; the editor's Match uses the clips' highest, at most 60). `GET /api/export` for progress, `DELETE` to cancel |
+| `POST /api/export/frame?name=<project>&width=&t=` | one frame of the finished video at project time `t`, drawn by the export's renderer, as `outputs/<project> frame <m-ss.s>.png`; replies `{ file }` |
 
 ## Saves from more than one place
 

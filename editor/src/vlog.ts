@@ -179,3 +179,45 @@ export function normalizeColor(c: unknown): ClipColor | undefined {
   }
   return hasColor(out) ? out : undefined
 }
+
+// ---- Auto colour --------------------------------------------------------------------------------
+// A few frames of a clip, measured by ffmpeg's signalstats (8-bit, video range 16 to 235): mean
+// luma, its 10th and 90th percentiles, mean saturation and mean chroma (U blue, V red; 128 is
+// neutral). See GET /api/recordings/<name>/colorstats.
+export interface FrameStats {
+  yavg: number
+  ylow: number
+  yhigh: number
+  satavg: number
+  uavg: number
+  vavg: number
+}
+
+// Gentle settings that even out a clip's exposure and white balance: dark footage is lifted,
+// flat footage gets a little contrast, washed-out colour a little saturation, and a colour cast
+// is pulled toward neutral (grey world). Each goes only half way to its target, and only when it
+// is clearly off, so good footage is left alone. Undefined when nothing needs changing.
+export function autoColor(samples: FrameStats[]): ClipColor | undefined {
+  const ok = samples.filter((s) => [s.yavg, s.ylow, s.yhigh, s.satavg, s.uavg, s.vavg].every((v) => Number.isFinite(v)))
+  if (!ok.length) return undefined
+  const avg = (k: keyof FrameStats) => ok.reduce((n, s) => n + s[k], 0) / ok.length
+  const luma = (y: number) => Math.min(1, Math.max(0, (y - 16) / 219))
+  const m = luma(avg('yavg'))
+  const spread = luma(avg('yhigh')) - luma(avg('ylow'))
+  const sat = avg('satavg')
+  const cast = avg('vavg') - avg('uavg') // red minus blue
+  const half = (f: number) => 1 + (f - 1) * 0.5
+  const step5 = (v: number) => Math.round(v / 5) * 5
+  const out: ClipColor = {}
+  // Exposure: a mean luma outside 0.35 to 0.65 is pulled half way toward 0.45.
+  if (m > 0.02 && (m < 0.35 || m > 0.65)) out.brightness = step5(Math.max(-24, Math.min(30, (Math.min(1.3, Math.max(0.88, half(0.45 / m))) - 1) * 200)))
+  // Contrast: the middle 80% of the levels spanning less than half (or more than 3/4) of the
+  // range. A nearly flat picture (a plain wall, a white page) is left alone.
+  if (spread >= 0.2 && (spread < 0.5 || spread > 0.75)) out.contrast = step5(Math.max(-24, Math.min(30, (Math.min(1.15, Math.max(0.88, half(0.6 / spread))) - 1) * 200)))
+  // Saturation: only clearly washed-out (or garish) colour, toward 18 on signalstats' scale
+  // (phone footage on a grey day is about 10, and is left alone). Black and white stays so.
+  if (sat >= 2 && (sat < 8 || sat > 40)) out.saturation = step5(Math.max(-15, Math.min(20, (Math.min(1.2, Math.max(0.85, half(18 / sat))) - 1) * 100)))
+  // White balance: warmth 100 moves V - U by about 27 on mid grey, so a cast c needs -c / 27.
+  if (Math.abs(cast) >= 4) out.warmth = step5(Math.max(-30, Math.min(30, (-cast / 27) * 100 * 0.6)))
+  return normalizeColor(out)
+}

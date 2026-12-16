@@ -5920,3 +5920,81 @@ aside > * {
   outline: 2px solid #5b5bf0;
   outline-offset: 1px;
 }
+
+/* ---- Range (I / O), skimming and snapping, playback rate ---- */
+.pop-color-actions {
+  display: flex;
+  gap: 6px;
+}
+.pop-color-actions:empty {
+  display: none;
+}
+/* The I / O range: a band across every row, its length at the top. */
+.tl-range {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  border-left: 1px solid rgba(138, 138, 255, 0.85);
+  border-right: 1px solid rgba(138, 138, 255, 0.85);
+  background: rgba(138, 138, 255, 0.16);
+  pointer-events: none;
+}
+.tl-range-len {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 5px;
+  border-radius: 4px;
+  background: #5b5bf0;
+  color: #fff;
+  font-size: 10.5px;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.timeline.ptl.light .tl-range {
+  background: rgba(91, 91, 240, 0.1);
+  border-color: rgba(91, 91, 240, 0.7);
+}
+/* Skimming and snapping switches: lit when on, dim when off. Only the first takes the row's
+   free space, so all three sit together at the right end. */
+.ptl-theme.ptl-pref + .ptl-theme {
+  margin-left: 0;
+}
+.ptl-pref {
+  color: #6e6e78;
+}
+.ptl-pref.on {
+  color: #c8c8ff;
+}
+.timeline.ptl.light .ptl-pref {
+  color: #a5a5ad;
+}
+.timeline.ptl.light .ptl-pref.on {
+  color: #5b5bf0;
+}
+/* J K L: the playback rate, for a moment, by the time. */
+.ptl-rate {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #5b5bf0;
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.export-panel .chips.four {
+  grid-template-columns: repeat(4, 1fr);
+}
+.export-go-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+}
+.export-go-row .btn:not(.primary) {
+  border: 0;
+  background: #e8e8ea;
+}
