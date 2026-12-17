@@ -39,6 +39,9 @@ export interface EditState {
   systemSound?: VideoSound
   // Shortcuts taken out (recording times): no pill for them.
   hiddenKeys?: number[]
+  // Its sound was detached (right-click → Detach audio): it plays from blocks on the Clip audio
+  // row (ProjectEdit.audio) and the clip's own sound stays off.
+  soundDetached?: boolean
 }
 
 export interface VideoSound {

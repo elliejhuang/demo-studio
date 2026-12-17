@@ -28,6 +28,8 @@ const SHORTCUTS: [string, string][] = [
   ['⌥F', 'Freeze frame'],
   ['S N', 'Skimming, snapping'],
   ['⌘B', 'Split'],
+  ['⌥⌘B', 'Detach audio'],
+  ['⌃= ⌃−', 'Volume ±1 dB'],
   ['⌘Z', 'Undo'],
   ['⌘C ⌘V', 'Copy, paste'],
   ['⌘D', 'Duplicate'],

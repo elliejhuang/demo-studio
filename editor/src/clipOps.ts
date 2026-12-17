@@ -116,6 +116,46 @@ export function splitClip(clips: ClipState[], i: number, r: number, d: ZoomSetti
   return [...clips.slice(0, i), A, B, ...clips.slice(i + 1)]
 }
 
+// The selection once clip i of `before` is split into next[i] and next[i + 1] (splitClip), like
+// Final Cut: a selected clip's first half stays selected. The piece that was cut keeps its key
+// (the first half keeps the clip's id and its place among the pieces); pieces after it, now in
+// the second clip, take that clip's id. A zoom or speed section of the clip follows its
+// footage. Anything else is left as it was.
+export function selectionAfterSplit<S extends { kind: string; id: string; clip?: string; ids?: string[] }>(sel: S | null, before: ClipState[], next: ClipState[], i: number): S | null {
+  const c = before[i]
+  const A = next[i]
+  const B = next[i + 1]
+  if (!sel || !c || !A || !B || A.id !== c.id) return sel
+  const p = keptPieces(A.edit).length - 1 // the cut piece's place among the clip's pieces
+  if (sel.kind === 'clip') {
+    const remap = (key: string) => {
+      const [id, n] = key.split('#')
+      const k = Number(n)
+      return id === c.id && k > p ? tileKey(B.id, k - p) : key
+    }
+    const ids = sel.ids?.map(remap)
+    return { ...sel, id: remap(sel.id), ...(ids ? { ids } : {}) }
+  }
+  if ((sel.kind === 'zoom' || sel.kind === 'speed' || sel.kind === 'pan') && sel.clip === c.id) {
+    const inA = sel.kind === 'speed' ? A.edit.speeds.some((x) => x.id === sel.id) : A.edit.zooms.some((z) => z.id === sel.id || z.pans?.some((q) => q.id === sel.id))
+    return inA ? sel : { ...sel, clip: B.id }
+  }
+  return sel
+}
+
+// One speed for a whole clip (right-click → Speed): every speed section inside it goes and one
+// runs from its trim start to its trim end at `rate` (1: none at all). Sections outside the
+// trim (pulling the trim back out finds them again) are kept.
+export function wholeClipSpeed(edit: EditState, rate: number, id = newId()): EditState {
+  const { start, end } = edit.trim
+  const outside = edit.speeds.filter((s) => s.end <= start + 1e-6 || s.start >= end - 1e-6)
+  const speeds = Math.abs(rate - 1) < 1e-6 ? outside : [...outside, { id, start, end, rate }].sort((a, b) => a.start - b.start)
+  return { ...edit, speeds }
+}
+
+// The one speed a whole clip plays at (its kept footage), or null when it changes part way.
+export const clipRate = (edit: EditState) => uniformRate(edit, edit.trim.start, edit.trim.end)
+
 // A run of tiles, in the order they should now play. A tile can also be a new clip (from a
 // layer dragged into the row). Neighbouring pieces of one clip that still play in their order
 // stay one clip (with the footage between them cut); anything else becomes a clip of its own.

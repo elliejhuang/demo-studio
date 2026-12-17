@@ -223,6 +223,8 @@ export interface PlanClip {
 
 // Whole-video settings the plan carries: transitions at the joins, fades, loudness.
 export interface PlanExtras {
+  // Clips' detached sound (see detach.ts), ready as sources.
+  audio?: AudioSource[]
   windows?: TransitionWindow[]
   fades?: Fades
   loudness?: boolean
@@ -288,6 +290,7 @@ export function audioPlan(clips: PlanClip[], project: ProjectEdit, lay: Layout, 
     const b = Math.min(duration, l.offset + (Math.min(l.end, total) - l.start) * l.rate)
     if (b - l.offset > 1e-3) sources.push({ media: l.media, at: l.start, volume: l.sound.volume, runs: [{ a: l.offset, b, rate: l.rate }] })
   }
+  for (const a of extras.audio ?? []) sources.push(a)
   const plan: AudioPlan = { total, tracks, sources }
   if (overhangs.length) plan.overhangs = overhangs
   if (extras.fades && ((extras.fades.in ?? 0) > 0 || (extras.fades.out ?? 0) > 0)) plan.fades = extras.fades
@@ -535,9 +538,9 @@ export class AudioEngine {
 export class OverhangPlayer {
   private els = new Map<string, HTMLAudioElement>()
 
-  update(plan: AudioPlan, T: number, playing: boolean, srcOf: (o: Overhang) => string, gainAt: (o: Overhang, T: number) => number) {
+  update(plan: Pick<AudioPlan, 'overhangs'>, T: number, playing: boolean, srcOf: (o: Overhang) => string, gainAt: (o: Overhang, T: number) => number) {
     const len = (o: Overhang) => (o.b - o.a) / o.rate
-    const keyOf = (o: Overhang) => `${o.media}|${o.file ?? ''}|${o.a}`
+    const keyOf = (o: Overhang & { key?: string }) => o.key ?? `${o.media}|${o.file ?? ''}|${o.a}`
     // Load the next ones a moment early, so they start on time.
     const near = playing ? (plan.overhangs ?? []).filter((o) => T > o.at - 1.5 && T < o.at + len(o)) : []
     const keep = new Set(near.map(keyOf))

@@ -1375,11 +1375,11 @@ aside li .confirm-row button.danger {
 }
 .tl-block .edge {
   z-index: 2;
-  width: 10px;
+  width: min(10px, var(--edge, 10px));
   cursor: ew-resize;
 }
 .tl-block .edge.bar {
-  width: 14px;
+  width: var(--edge, 14px);
   background: #5b5bf0;
   display: grid;
   place-items: center;
@@ -2532,29 +2532,56 @@ aside.dropping {
   position: absolute;
   top: 0;
   bottom: 0;
-  z-index: 2;
+  z-index: 4;
+  width: 7px;
   cursor: ew-resize;
+  touch-action: none;
 }
-.ptl-clip .edge.bar {
-  width: 14px;
-  background: #5b5bf0;
-  display: grid;
-  place-items: center;
-}
-.ptl-clip .edge.bar.l {
+.ptl-clip .edge.l {
   left: 0;
-  border-radius: 8px 0 0 8px;
 }
-.ptl-clip .edge.bar.r {
+.ptl-clip .edge.r {
   right: 0;
-  border-radius: 0 8px 8px 0;
 }
-.ptl-clip .edge.bar::before {
+/* Like Final Cut and iMovie: no handles sitting on the clips. Hovering an edge shows a hairline
+   there; a selected clip has thin bars on its edges, a little thicker while you drag one. */
+.ptl-clip .edge::after {
   content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  max-width: 100%;
+  pointer-events: none;
+  border-radius: 2px;
+  background: #fff;
+  transition: width 0.08s;
+}
+.ptl-clip .edge.l::after {
+  left: 0;
+}
+.ptl-clip .edge.r::after {
+  right: 0;
+}
+.ptl-clip .edge:hover::after {
+  width: 2px;
+}
+.ptl-clip .edge.bar::after {
   width: 3px;
-  height: 12px;
-  border-left: 1.5px solid rgba(255, 255, 255, 0.9);
-  border-right: 1.5px solid rgba(255, 255, 255, 0.9);
+  background: #5b5bf0;
+}
+.ptl-clip .edge.bar.l::after {
+  border-radius: 8px 2px 2px 8px;
+}
+.ptl-clip .edge.bar.r::after {
+  border-radius: 2px 8px 8px 2px;
+}
+.ptl-clip .edge.trimming::after {
+  width: 4px;
+  background: #5b5bf0;
+}
+.timeline.ptl.light .ptl-clip .edge:not(.bar):not(.trimming)::after {
+  background: #1a1a1f;
 }
 .ptl-insert {
   position: absolute;
@@ -3000,14 +3027,11 @@ aside.dropping {
   overflow: hidden;
   pointer-events: none;
 }
-.ptl-strip .ptl-thumb {
-  position: relative;
-  inset: auto;
-  flex: 1 1 0;
-  min-width: 0;
-  border-radius: 0;
-  background-size: cover;
-  background-position: center;
+.ptl-strip .ptl-frame {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background-size: 100% 100%;
   background-repeat: no-repeat;
 }
 
@@ -4170,9 +4194,9 @@ body.box-dragging * {
 }
 /* Sound: effects as tags along the top, music as a bar under them. */
 .ptl .tl-lane.sound .tl-block.cue {
-  top: 5px;
+  top: 3px;
   bottom: auto;
-  height: 22px;
+  height: 18px;
   max-width: 140px;
   border-left-color: #3cc68e;
   background: rgba(60, 200, 140, 0.24);
@@ -4183,8 +4207,8 @@ body.box-dragging * {
   background: rgba(60, 200, 140, 0.38);
 }
 .ptl .tl-lane.sound .tl-block.music {
-  top: 31px;
-  bottom: 4px;
+  top: 24px;
+  bottom: 3px;
   font-size: 11px;
   background: rgba(60, 200, 140, 0.22);
   color: #c8f3df;
@@ -4193,8 +4217,8 @@ body.box-dragging * {
   background: rgba(60, 200, 140, 0.34);
 }
 .ptl .tl-clicksound {
-  top: 31px;
-  height: 15px;
+  top: 24px;
+  height: 13px;
   background: rgba(60, 200, 140, 0.6);
 }
 .ptl .tl-lane.sound .tl-block.music ~ .tl-clicksound {
@@ -5950,9 +5974,30 @@ aside > * {
 .look-extras > div:first-child {
   min-width: 180px;
 }
+/* The chapter name: the same soft grey field as the text pop-up's words, no native look. */
 .marker-pop .text {
+  box-sizing: border-box;
+  display: block;
   width: 100%;
   margin: 6px 0 8px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: #f1f1f3;
+  color: #1a1a1f;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.35;
+  appearance: none;
+  outline: none;
+}
+.marker-pop .text::placeholder {
+  color: #9a9aa3;
+}
+.marker-pop .text:focus {
+  outline: 2px solid #5b5bf0;
+  outline-offset: -2px;
+  background: #fff;
 }
 .pop-hint.warn {
   color: #b4572d;
@@ -6414,4 +6459,228 @@ details.more > .fields {
     translate: none;
     transition: opacity 0.08s linear;
   }
+}
+
+/* A row of small choices in the right-click menu (Speed 0.5× 1× 2×): flat grey chips, the
+   current one purple. */
+.ctx-chips {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 30px;
+  padding: 0 4px 0 10px;
+}
+.ctx-chips > span {
+  flex: 1;
+  margin-right: 8px;
+  color: #1a1a1f;
+}
+.ctx-menu .ctx-chips button {
+  height: 22px;
+  min-width: 0;
+  padding: 0 6px 1px;
+  border-radius: 6px;
+  background: #e8e8ea;
+  color: #1a1a1f;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  justify-content: center;
+  gap: 0;
+}
+.ctx-menu .ctx-chips button:hover:not(:disabled) {
+  background: #dcdce0;
+}
+.ctx-menu .ctx-chips button.on,
+.ctx-menu .ctx-chips button.on:hover {
+  background: #5b5bf0;
+  color: #fff;
+}
+
+/* ---- The volume line on a block's sound (drag it up or down) ---- */
+.vol-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  height: 9px;
+  margin-top: -4.5px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.vol-line::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 4px;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.7);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.25);
+  transition: height 0.1s, top 0.1s, background-color 0.1s;
+}
+.vol-line:hover::before,
+.vol-line.dragging::before {
+  top: 3px;
+  height: 3px;
+  background: #fff;
+}
+.vol-line.muted::before {
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.7) 0 4px, transparent 4px 7px);
+}
+.vol-readout {
+  position: absolute;
+  left: 50%;
+  bottom: 9px;
+  transform: translateX(-50%);
+  padding: 2px 6px 3px;
+  border-radius: 6px;
+  background: rgba(20, 20, 28, 0.9);
+  color: #fff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.timeline.ptl.light .vol-line::before {
+  background: rgba(30, 30, 40, 0.55);
+  box-shadow: none;
+}
+.timeline.ptl.light .vol-line:hover::before,
+.timeline.ptl.light .vol-line.dragging::before {
+  background: #1a1a1f;
+}
+
+/* ---- Clip audio: a clip's sound detached into blocks of its own, green like Final Cut's ---- */
+.ptl .tl-lane.clip-audio .tl-block.caudio {
+  top: 3px;
+  bottom: 3px;
+  overflow: hidden;
+  justify-content: flex-start;
+  padding-left: 8px;
+  background: rgba(60, 200, 140, 0.26);
+  color: #c8f3df;
+}
+.ptl .tl-lane.clip-audio .tl-block.caudio.on {
+  background: rgba(60, 200, 140, 0.4);
+  box-shadow: 0 0 0 2px #5b5bf0;
+}
+.ptl .tl-lane.clip-audio .tl-block.caudio.muted {
+  opacity: 0.55;
+}
+.ptl .tl-lane.clip-audio .tl-block.caudio .ptl-wave {
+  height: 100%;
+  border-radius: inherit;
+  background: none;
+  opacity: 0.55;
+}
+.timeline.ptl.light .tl-lane.clip-audio .tl-block.caudio {
+  background: #cdeee0;
+  color: #0b4f34;
+}
+.timeline.ptl.light .tl-lane.clip-audio .tl-block.caudio.on {
+  background: #b1e4cd;
+}
+
+/* A speed block being dragged: an outline until release, when the clips take the new timing. */
+.ptl .tl-block.speed.pending {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px #5b5bf0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The pointer's line while playing or with skimming off: where a cut would go, with its time. */
+.tl-hover.line {
+  background: rgba(91, 91, 240, 0.55);
+}
+.tl-hover-time {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  padding: 1px 5px 2px;
+  border-radius: 5px;
+  background: rgba(20, 20, 28, 0.88);
+  color: #fff;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ptl .tl-hover.line {
+  background: rgba(255, 255, 255, 0.55);
+}
+.timeline.ptl.light .tl-hover.line {
+  background: rgba(26, 26, 31, 0.45);
+}
+
+/* The room at the end of the clips row is a button too: click it to pick files to add. */
+.ptl-drop-slot {
+  pointer-events: auto;
+  margin: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.12s, color 0.12s, background-color 0.12s;
+}
+.ptl .ptl-drop-slot:hover {
+  border-color: #8a8aff;
+  color: #c8c8ff;
+  background: rgba(132, 132, 255, 0.08);
+}
+.timeline.ptl.light .ptl-drop-slot:hover {
+  border-color: #5b5bf0;
+  color: #5b5bf0;
+  background: rgba(91, 91, 240, 0.06);
+}
+.ptl-drop-slot:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 2px;
+}
+
+/* Transition buttons sit on the top edge of the clips row, over the join, so they never cover a
+   clip's edges or a narrow clip's middle. Without a transition they show only while the
+   pointer is over the clips. */
+.ptl .ptl-joint.clip {
+  top: 0;
+  width: 18px;
+  height: 18px;
+  margin: -10px 0 0 -9px;
+  border-radius: 6px;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.ptl .ptl-joint.clip svg {
+  width: 10px;
+  height: 10px;
+}
+.ptl .ptl-clips:hover .ptl-joint.clip,
+.ptl .ptl-joint.clip.on,
+.ptl .ptl-joint.clip.dissolve,
+.ptl .ptl-joint.clip.dip,
+.ptl .ptl-joint.clip.shift,
+.ptl .ptl-joint.clip:focus-visible {
+  opacity: 1;
+}
+
+/* The new length and the change while an edge is dragged (above the clip, by the edge). */
+.ptl-trim-readout {
+  position: absolute;
+  top: -22px;
+  z-index: 8;
+  transform: translateX(-50%);
+  padding: 2px 6px 3px;
+  border-radius: 6px;
+  background: rgba(20, 20, 28, 0.92);
+  color: #fff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ptl-trim-readout.l {
+  transform: translateX(0);
+}
+.ptl-trim-readout.r {
+  transform: translateX(-100%);
 }

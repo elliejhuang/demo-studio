@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { fmt } from './edit'
 import { Slider, Toggle } from './ui'
-import { MIN_GLIDE, resolveZoom, type PanPoint, type Zoom, type ZoomSettings } from './zoom'
+import { MIN_GLIDE, resolveZoom, ZOOM_MAX, ZOOM_MIN, type PanPoint, type Zoom, type ZoomSettings } from './zoom'
 
 // What is selected on the timeline: a clip's tile (id: clip id # piece), a zoom, a pan inside
 // one or a speed section (these three say which clip they belong to), a click (id: clip id |
@@ -9,7 +9,7 @@ import { MIN_GLIDE, resolveZoom, type PanPoint, type Zoom, type ZoomSettings } f
 // two tiles (id: the key of the tile after it). Clips and layers can be picked several at a time
 // (Shift- or ⌘-click): `ids` lists them all, `id` is the one pressed last.
 export type Sel = {
-  kind: 'zoom' | 'pan' | 'speed' | 'click' | 'key' | 'sound' | 'music' | 'text' | 'clip' | 'marker' | 'layer' | 'join' | 'mask'
+  kind: 'zoom' | 'pan' | 'speed' | 'click' | 'key' | 'sound' | 'music' | 'text' | 'clip' | 'marker' | 'layer' | 'join' | 'mask' | 'audio'
   id: string
   clip?: string
   ids?: string[]
@@ -136,7 +136,7 @@ export function ZoomPopover(props: {
         </div>
       ) : (
         <div className="pop-fields">
-          <Slider label="Zoom level" value={r.level} min={1.2} max={3} step={0.1} unit="×" onChange={(v) => onChange({ level: v })} />
+          <Slider label="Zoom level" value={r.level} min={ZOOM_MIN} max={ZOOM_MAX} step={0.1} unit="×" onChange={(v) => onChange({ level: v })} />
           <Toggle on={r.follow} onChange={(on) => onChange({ follow: on })} label="Follow cursor" />
         </div>
       )}

@@ -247,7 +247,7 @@ function problems(spec, current, media) {
       e.zooms.forEach((z, k) => {
         if (typeof z.id !== 'string' || !inRange(z.t, 0, duration) || !inRange(z.x, 0, 1) || !inRange(z.y, 0, 1))
           out.push(`${at}.edit.zooms[${k}] needs an id, t inside the recording, and x, y between 0 and 1`)
-        if (z.level !== undefined && !inRange(z.level, 1, 5)) out.push(`${at}.edit.zooms[${k}].level must be between 1 and 5`)
+        if (z.level !== undefined && !inRange(z.level, 0.5, 5)) out.push(`${at}.edit.zooms[${k}].level must be between 0.5 and 5 (below 1 zooms out)`)
         for (const f of ['easeIn', 'hold', 'easeOut']) if (z[f] !== undefined && !inRange(z[f], 0, 30)) out.push(`${at}.edit.zooms[${k}].${f} must be 0 or more seconds`)
         if (z.follow !== undefined && typeof z.follow !== 'boolean') out.push(`${at}.edit.zooms[${k}].follow must be true or false (left out: zoom.follow)`)
         // Pans: points the camera glides to during the zoom's hold, at the same zoom level.
@@ -282,6 +282,8 @@ function problems(spec, current, media) {
     }
     if (e.hiddenKeys !== undefined && (!Array.isArray(e.hiddenKeys) || e.hiddenKeys.some((t) => !inRange(t, 0, duration))))
       out.push(`${at}.edit.hiddenKeys must be a list of shortcut times inside the recording`)
+    // Its sound was detached into edit.audio blocks (the clip's own sound stays off).
+    if (e.soundDetached !== undefined && e.soundDetached !== true) out.push(`${at}.edit.soundDetached must be true (its sound plays from edit.audio blocks), or left out`)
     // Noise reduction on the clip's sound in the export.
     if (c.cleanVoice !== undefined && typeof c.cleanVoice !== 'boolean') out.push(`${at}.cleanVoice must be true or false`)
     // Its colour: whole numbers -100 to 100, 0 (or left out) changes nothing.
@@ -344,7 +346,7 @@ function problems(spec, current, media) {
       if (z.easing !== undefined && !ZOOM_EASINGS.includes(z.easing)) out.push(`zoom.easing must be one of ${ZOOM_EASINGS.join(', ')}`)
       if (z.follow !== undefined && typeof z.follow !== 'boolean') out.push('zoom.follow must be true or false')
       if (z.enabled !== undefined && typeof z.enabled !== 'boolean') out.push('zoom.enabled must be true or false')
-      if (z.level !== undefined && !inRange(z.level, 1, 5)) out.push('zoom.level must be between 1 and 5')
+      if (z.level !== undefined && !inRange(z.level, 0.5, 5)) out.push('zoom.level must be between 0.5 and 5 (below 1 zooms out)')
       for (const f of ['easeIn', 'hold', 'easeOut']) if (z[f] !== undefined && !inRange(z[f], 0, 30)) out.push(`zoom.${f} must be 0 or more seconds`)
     }
   }
@@ -416,6 +418,28 @@ function problems(spec, current, media) {
         if (!['blur', 'spotlight'].includes(m.kind)) out.push(`${at}.kind must be blur or spotlight`)
         if (!inRange(m.start, 0, total) || !inRange(m.end, 0, total) || !(m.end > m.start)) out.push(`${at} needs start < end inside the video (0 to ${total.toFixed(2)})`)
         if (!inRange(m.x, -1, 2) || !inRange(m.y, -1, 2) || !inRange(m.w, 0.01, 3) || !inRange(m.h, 0.01, 3)) out.push(`${at} needs x, y, w, h as fractions of the clip's picture (0 to 1 is the picture)`)
+      })
+    }
+  }
+  // Detached clip audio (editor/src/detach.ts): a clip's sound as blocks of their own, in project
+  // time, each playing its recording from offset at rate.
+  if (e.audio !== undefined) {
+    if (!Array.isArray(e.audio)) out.push('edit.audio must be a list')
+    else {
+      const seen = new Set()
+      e.audio.forEach((c, i) => {
+        const at = `edit.audio[${i}]`
+        if (!c || typeof c !== 'object') return out.push(`${at} must be an object`)
+        if (typeof c.id !== 'string' || !c.id || seen.has(c.id)) out.push(`${at} needs its own id`)
+        seen.add(c.id)
+        const rec = media[c.media] ?? maybeRecording(c.media)
+        if (!rec) return out.push(`${at}.media must be a recording in recordings/`)
+        if (!inRange(c.start, 0, total) || !num(c.end) || !(c.end > c.start)) out.push(`${at} needs start inside the video (0 to ${total.toFixed(2)}) and end after it`)
+        if (!inRange(c.offset, 0, rec.video.duration)) out.push(`${at}.offset must be inside its recording (0 to ${rec.video.duration})`)
+        if (!inRange(c.rate, 0.1, 16)) out.push(`${at}.rate must be between 0.1 and 16`)
+        if (!inRange(c.volume, 0, 1)) out.push(`${at}.volume must be between 0 and 1`)
+        if (c.muted !== undefined && c.muted !== true) out.push(`${at}.muted must be true, or left out (it plays)`)
+        if (c.track !== undefined && !['mic', 'system'].includes(c.track)) out.push(`${at}.track must be mic or system (a take's sound file), or left out (the video's own sound)`)
       })
     }
   }
@@ -530,6 +554,7 @@ if (cmd === 'list') {
             ...(c.box ? { box: c.box } : {}),
             ...(c.device ? { device: c.device } : {}),
             sound: c.edit.videoSound ?? { on: true, volume: 1 },
+            ...(c.edit.soundDetached ? { soundDetached: "its sound plays from clipAudio blocks" } : {}),
             ...(c.cleanVoice ? { cleanVoice: true } : {}),
             ...(c.color ? { color: c.color } : {}),
             ...(i > 0 ? { joinBefore: c.transition ?? 'straight cut' } : {}),
@@ -578,6 +603,8 @@ if (cmd === 'list') {
         // Blur hides what's under the box; spotlight dims everything outside it. x, y, w, h are
         // fractions of the clip's picture, so zooms move the box with the picture.
         boxes: (spec.edit.boxes ?? []).map((m) => ({ id: m.id, kind: m.kind, start: m.start, end: m.end, x: m.x, y: m.y, w: m.w, h: m.h })),
+        // Clips' sound detached into blocks: each plays its recording from `recordingFrom` at `rate`.
+        clipAudio: (spec.edit.audio ?? []).map((c) => ({ id: c.id, media: c.media, plays: { from: c.start, to: c.end }, recordingFrom: c.offset, rate: c.rate, volume: c.volume, ...(c.muted ? { muted: true } : {}), ...(c.track ? { track: c.track } : {}) })),
         finish: {
           fades: spec.fades ?? {},
           loudness: spec.loudness !== false ? 'evened out to -14 LUFS on export' : 'as mixed',
@@ -696,7 +723,7 @@ if (cmd === 'list') {
   // When clips are trimmed, cut, sped up, reordered or removed, the text, sounds and comments
   // the draft didn't touch stay on the footage they were on. Ones it changed are taken as written.
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
-  const before = { overlay: current.edit.overlays, sound: current.edit.sounds, music: current.edit.music ?? [], layer: current.layers ?? [], box: current.edit.boxes ?? [] }
+  const before = { overlay: current.edit.overlays, sound: current.edit.sounds, music: current.edit.music ?? [], layer: current.layers ?? [], box: current.edit.boxes ?? [], audio: current.edit.audio ?? [] }
   const moved = followFootage(current, next, { keep: (kind, item) => !same(item, before[kind].find((x) => x.id === item.id)) })
   next.edit = moved.edit
   next.comments = moved.comments
