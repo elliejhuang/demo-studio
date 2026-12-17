@@ -19,17 +19,53 @@ export const PAUSE_PAD = 0.1 // kept at each side of a pause so words aren't cli
 
 // Gentle takes out only the short pauses (0.5 to 1 s), keeping 0.1 s each side. Tight also
 // takes out longer gaps inside talking (up to 3 s) and leaves about 0.15 s in all, for a
-// faster, talking-to-camera pace. Both need talking on both sides.
-export type PauseMode = 'gentle' | 'tight'
-export const PAUSE_MODES: Record<PauseMode, { shortest: number; longest: number; pad: number }> = {
+// faster, talking-to-camera pace. Custom takes the shortest and longest set by hand, keeping
+// Gentle's 0.1 s each side. All need talking on both sides.
+export type PauseMode = 'gentle' | 'tight' | 'custom'
+export interface PauseLengths {
+  shortest: number
+  longest: number
+  pad: number
+}
+export const PAUSE_MODES: Record<'gentle' | 'tight', PauseLengths> = {
   gentle: { shortest: PAUSE_SHORTEST, longest: PAUSE_LONGEST, pad: PAUSE_PAD },
   tight: { shortest: 0.4, longest: 3, pad: 0.075 },
 }
+// Custom's bounds and step (seconds). The shortest stays above twice the padding, so a cut is
+// always left after padding, and below the longest.
+export const CUSTOM_MIN = 0.3
+export const CUSTOM_MAX = 5
+export const CUSTOM_STEP = 0.1
+export interface CustomPause {
+  shortest: number
+  longest: number
+}
+export const CUSTOM_DEFAULT: CustomPause = { shortest: PAUSE_SHORTEST, longest: 2 }
+const r1 = (v: number) => Math.round(v * 10) / 10
+// Custom lengths kept in range, on 0.1 s steps, shortest < longest.
+export function normalizeCustom(c: Partial<CustomPause> | null | undefined): CustomPause {
+  const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d)
+  let shortest = r1(Math.min(CUSTOM_MAX - CUSTOM_STEP, Math.max(CUSTOM_MIN, num(c?.shortest, CUSTOM_DEFAULT.shortest))))
+  let longest = r1(Math.min(CUSTOM_MAX, Math.max(CUSTOM_MIN + CUSTOM_STEP, num(c?.longest, CUSTOM_DEFAULT.longest))))
+  if (longest <= shortest) longest = r1(Math.min(CUSTOM_MAX, shortest + CUSTOM_STEP))
+  if (longest <= shortest) shortest = r1(longest - CUSTOM_STEP)
+  return { shortest, longest }
+}
+// The lengths a mode stands for.
+export function pauseLengths(mode: PauseMode, custom: CustomPause = CUSTOM_DEFAULT): PauseLengths {
+  if (mode === 'custom') return { ...normalizeCustom(custom), pad: PAUSE_PAD }
+  return PAUSE_MODES[mode] ?? PAUSE_MODES.gentle
+}
+// "0.5–1 s", for the chips.
+export const lengthsLabel = (l: { shortest: number; longest: number }) => `${+l.shortest.toFixed(2)}–${+l.longest.toFixed(2)} s`
+
 const MODE_KEY = 'demo-studio:pause-mode'
-// The last choice, kept on this Mac (not in the project).
+const CUSTOM_KEY = 'demo-studio:pause-custom'
+// The last choices, kept on this Mac (not in the project).
 export function readPauseMode(): PauseMode {
   try {
-    return globalThis.localStorage?.getItem(MODE_KEY) === 'tight' ? 'tight' : 'gentle'
+    const v = globalThis.localStorage?.getItem(MODE_KEY)
+    return v === 'tight' || v === 'custom' ? v : 'gentle'
   } catch {
     return 'gentle'
   }
@@ -41,6 +77,24 @@ export function savePauseMode(m: PauseMode) {
     // Private mode or no storage: the choice lasts this session only.
   }
 }
+export function readCustomPause(): CustomPause {
+  try {
+    const raw = globalThis.localStorage?.getItem(CUSTOM_KEY)
+    return normalizeCustom(raw ? JSON.parse(raw) : null)
+  } catch {
+    return { ...CUSTOM_DEFAULT }
+  }
+}
+export function saveCustomPause(c: CustomPause) {
+  try {
+    globalThis.localStorage?.setItem(CUSTOM_KEY, JSON.stringify(normalizeCustom(c)))
+  } catch {
+    // As above.
+  }
+}
+// The server's quiet stretches come out a few ms short (a 0.3 s gap measures 0.299 s), so a
+// pause this close to a length still counts as that length.
+const MEASURE_SLACK = 0.01
 const TALK_SHARE = 0.15 // less sound than this share of a clip: there's no talking in it
 const TALK_LEAST = 1 // or less than this many seconds of it
 
@@ -53,15 +107,15 @@ function soundIn(quiet: Quiet[], a: number, b: number) {
 }
 
 // The pauses to take out of recording time from..to (a clip's kept stretch), each already
-// narrowed by PAUSE_PAD at both sides; or null when there's no talking there to tidy.
-export function talkPauses(quiet: Quiet[], from: number, to: number, mode: PauseMode = 'gentle'): Quiet[] | null {
+// narrowed by the lengths' pad at both sides; or null when there's no talking there to tidy.
+export function talkPauses(quiet: Quiet[], from: number, to: number, lengths: PauseLengths = PAUSE_MODES.gentle): Quiet[] | null {
   const sound = soundIn(quiet, from, to)
   if (sound < TALK_LEAST || sound < (to - from) * TALK_SHARE) return null
-  const { shortest, longest, pad } = PAUSE_MODES[mode] ?? PAUSE_MODES.gentle
+  const { shortest, longest, pad } = lengths
   const out: Quiet[] = []
   for (const s of quiet) {
     const len = s.end - s.start
-    if (len < shortest - 1e-6 || len > longest + 1e-6) continue
+    if (len < shortest - MEASURE_SLACK || len > longest + MEASURE_SLACK) continue
     // Talking on both sides, inside the clip: never the quiet at its start or end.
     if (s.start - from < TALK_NEAR || to - s.end < TALK_NEAR) continue
     if (soundIn(quiet, Math.max(from, s.start - TALK_WINDOW), s.start) < TALK_NEAR) continue

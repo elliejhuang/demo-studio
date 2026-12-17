@@ -13,7 +13,7 @@ import type { Layer, LayerLayout, Marker, ProjectEdit } from './types'
 import { focusAt as panFocusAt, newId, panTimes, resolveZoom, zoomSpan, type ClickPoint, type PanPoint, type Zoom, type ZoomSettings } from './zoom'
 import { shortcutLetter, typingIn } from './keys'
 import { togglePref, prefOn, usePref } from './prefs'
-import { ContextMenu, Slider, Toggle } from './ui'
+import { ContextMenu, Slider, Toggle, UndoGlyph } from './ui'
 import { COLOR_KEYS, DEFAULT_TRANSITION_SECONDS, hasColor, normalizeColor, normalizeTransition, SOUND_SHIFT_MAX, type ClipColor, type Transition, type TransitionKind } from './vlog'
 import { Waveform } from './Waveform'
 import { chapters, chapterTime } from './chapters'
@@ -161,6 +161,8 @@ interface Props {
   onGesture?: (on: boolean) => void
   // The play button and the tools, in a slim row at the top of the timeline box.
   header?: React.ReactNode
+  // Undo, as an icon at the right of that row, beside the light / dark switch.
+  undo?: { can: boolean; run: () => void }
   // Right-click on the timeline: the menu of tools, at that moment (project time t).
   onMenu?: (x: number, y: number, t: number, sel?: Sel) => void
   // Split at scene changes, for a clip (its settings card has the button too).
@@ -561,6 +563,20 @@ export function ProjectTimeline(p: Props) {
       setSnap({ t: at, hit })
       return hit ? at : t
     }
+  }
+
+  // A press on a block (a zoom, speed, text, box or music) puts the playhead where it was
+  // pressed, inside the block, like a press on a clip. With snapping on (Option skips it), a
+  // press just inside either end handle (within 16px of the end) lands on that end, on a block
+  // wide enough to have a middle (64px).
+  const seekInBlock = (e: { clientX: number; altKey: boolean }, a: number, b: number) => {
+    let t = timeAt(e.clientX)
+    const spp = vlen / Math.max(w, 1) // seconds per pixel
+    if (prefOn('snapping') && !e.altKey && b - a >= 64 * spp) {
+      if (t - a < 16 * spp) t = a
+      else if (b - t < 16 * spp) t = b
+    }
+    p.onSeek(clamp(t, a, Math.max(a, b - 0.02)))
   }
 
   // Light snapping for a block moved along (a layer, or a clip going up onto a track): its start
@@ -1047,7 +1063,7 @@ export function ProjectTimeline(p: Props) {
   const pressZoom = (i: number, z: Zoom) => (e: React.PointerEvent) => {
     const c = clips[i]
     const x0 = e.clientX
-    const at0 = timeAt(e.clientX)
+    const down = { clientX: e.clientX, altKey: e.altKey }
     const p0 = P(i, z.t)
     const t0 = z.t
     const pans0 = z.pans
@@ -1075,7 +1091,7 @@ export function ProjectTimeline(p: Props) {
         } else {
           lastTap.current = { id: z.id, at: now }
           const pos = zoomPos(i, z)
-          if (pos) p.onSeek(clamp(at0, pos.pa, Math.max(pos.pa, pos.pb - 0.02)))
+          if (pos) seekInBlock(down, pos.pa, pos.pb)
         }
       },
     )
@@ -1214,6 +1230,7 @@ export function ProjectTimeline(p: Props) {
     const without = { ...c.edit, speeds: c.edit.speeds.filter((x) => x.id !== s.id) }
     const reaching = { ...c.edit, speeds: [...c.edit.speeds.filter((x) => x.id !== s.id && x.start < orig.start), { ...s, end: dur }] }
     const snapTo = mode === 'move' ? (t: number) => t : snapper()
+    if (mode === 'move') seekInBlock(e, pos.pa, pos.pb)
     startDrag(
       e,
       (dt) => {
@@ -1239,6 +1256,7 @@ export function ProjectTimeline(p: Props) {
     const orig = { start: o.start, end: o.end }
     const span = orig.end - orig.start
     const snapTo = mode === 'move' ? (t: number) => t : snapper()
+    if (mode === 'move') seekInBlock(e, o.start, Math.min(o.end, len))
     startDrag(
       e,
       (dt) => {
@@ -1260,6 +1278,7 @@ export function ProjectTimeline(p: Props) {
     setSelected({ kind: 'mask', id: m.id })
     const span = m.end - m.start
     const snapTo = mode === 'move' ? (t: number) => t : snapper()
+    if (mode === 'move') seekInBlock(e, m.start, Math.min(m.end, len))
     startDrag(
       e,
       (dt) => {
@@ -1281,6 +1300,8 @@ export function ProjectTimeline(p: Props) {
     setSelected({ kind: 'sound', id: c.id })
     const orig = c.t
     const snapTo = snapper()
+    // A sound is a moment: the playhead goes to where it starts.
+    p.onSeek(c.t)
     startDrag(
       e,
       (dt) => {
@@ -1302,6 +1323,7 @@ export function ProjectTimeline(p: Props) {
     const orig = { start: m.start, end: musicEnd(m, len), offset: m.offset }
     const span = orig.end - orig.start
     const snapTo = mode === 'move' ? (t: number) => t : snapper()
+    if (mode === 'move') seekInBlock(e, orig.start, orig.end)
     startDrag(
       e,
       (dt) => {
@@ -1778,35 +1800,43 @@ export function ProjectTimeline(p: Props) {
       {p.header && (
         <div className="ptl-head">
           {p.header}
-          <button
-            type="button"
-            className={`ptl-theme ptl-pref ${skimming ? 'on' : ''}`}
-            onClick={() => togglePref('skimming')}
-            aria-pressed={skimming}
-            aria-label="Skimming"
-            title={skimming ? 'Skimming on: the playhead follows the pointer (S)' : 'Skimming off (S)'}
-          >
-            <SkimGlyph />
-          </button>
-          <button
-            type="button"
-            className={`ptl-theme ptl-pref ${snapping ? 'on' : ''}`}
-            onClick={() => togglePref('snapping')}
-            aria-pressed={snapping}
-            aria-label="Snapping"
-            title={snapping ? 'Snapping on (N). Hold Option to skip it once' : 'Snapping off (N)'}
-          >
-            <SnapGlyph />
-          </button>
-          <button
-            type="button"
-            className="ptl-theme"
-            onClick={flipTheme}
-            aria-label={light ? 'Dark timeline' : 'Light timeline'}
-            title={light ? 'Dark timeline' : 'Light timeline'}
-          >
-            {light ? <MoonGlyph /> : <SunGlyph />}
-          </button>
+          {/* Skimming, snapping, Undo and light / dark: one group at the right that wraps as one. */}
+          <div className="ptl-icons">
+            <button
+              type="button"
+              className={`ptl-theme ptl-pref ${skimming ? 'on' : ''}`}
+              onClick={() => togglePref('skimming')}
+              aria-pressed={skimming}
+              aria-label="Skimming"
+              title={skimming ? 'Skimming on: the playhead follows the pointer (S)' : 'Skimming off (S)'}
+            >
+              <SkimGlyph />
+            </button>
+            <button
+              type="button"
+              className={`ptl-theme ptl-pref ${snapping ? 'on' : ''}`}
+              onClick={() => togglePref('snapping')}
+              aria-pressed={snapping}
+              aria-label="Snapping"
+              title={snapping ? 'Snapping on (N). Hold Option to skip it once' : 'Snapping off (N)'}
+            >
+              <SnapGlyph />
+            </button>
+            {p.undo && (
+              <button type="button" className="ptl-theme ptl-undo" disabled={!p.undo.can} onClick={p.undo.run} aria-label="Undo" title="Undo the last change (⌘Z)">
+                <UndoGlyph />
+              </button>
+            )}
+            <button
+              type="button"
+              className="ptl-theme"
+              onClick={flipTheme}
+              aria-label={light ? 'Dark timeline' : 'Light timeline'}
+              title={light ? 'Dark timeline' : 'Light timeline'}
+            >
+              {light ? <MoonGlyph /> : <SunGlyph />}
+            </button>
+          </div>
         </div>
       )}
       <div

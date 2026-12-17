@@ -43,7 +43,25 @@ import {
 import { selIds, toggleSel, zoomOfSel, type Sel } from './Timeline'
 import { normalizeOverlay, overlayOpacity, TEXT_TEMPLATES, type TextOverlay } from './overlay'
 import { TextLayer } from './TextLayer'
-import { PAUSE_DB, QUIET_MIN, readPauseMode, savePauseMode, talkPauses, type PauseMode, type Quiet } from './pauses'
+import {
+  CUSTOM_MAX,
+  CUSTOM_MIN,
+  CUSTOM_STEP,
+  lengthsLabel,
+  normalizeCustom,
+  pauseLengths,
+  PAUSE_DB,
+  PAUSE_MODES,
+  QUIET_MIN,
+  readCustomPause,
+  readPauseMode,
+  saveCustomPause,
+  savePauseMode,
+  talkPauses,
+  type CustomPause,
+  type PauseMode,
+  type Quiet,
+} from './pauses'
 import { paintGrain, GRAIN_STYLE } from './grain'
 import { EndScreenGuides } from './EndScreen'
 import { FillChoice, LookExtras, PresetRow } from './VlogTools'
@@ -94,7 +112,7 @@ import { quietParts, savedBy, QUIET, type Motion } from './quiet'
 import { defaultFrom, newClipFrame, newProjectLook, saveDefaultLook, savedDefault } from './defaultLook'
 import { GIF_SIZES, gifEstimate, sizeLabel } from './gif'
 import { shortcutLetter, typingIn } from './keys'
-import { AlertGlyph, CheckGlyph, ColorSwatch, ContextMenu, CopyGlyph, CrossGlyph, ExportGlyph, FolderGlyph, Slider, Toggle, UndoGlyph, type MenuItem } from './ui'
+import { AlertGlyph, CheckGlyph, ColorSwatch, ContextMenu, CopyGlyph, CrossGlyph, ExportGlyph, FolderGlyph, Slider, Toggle, type MenuItem } from './ui'
 import {
   DEFAULT_ZOOM,
   activeFocus,
@@ -2548,12 +2566,19 @@ export function Preview({
     isImage: (m) => infoOf(m).data.source.kind === 'image',
   })
   const [findingPauses, setFindingPauses] = useState(false)
-  // Gentle or Tight (see pauses.ts); the last choice is kept on this Mac.
+  // Gentle, Tight or Custom (see pauses.ts); the last choices are kept on this Mac.
   const [pauseMode, setPauseMode] = useState<PauseMode>(readPauseMode)
+  const [customPause, setCustomPause] = useState<CustomPause>(readCustomPause)
   const choosePauseMode = (m: PauseMode) => {
     setPauseMode(m)
     savePauseMode(m)
   }
+  const changeCustomPause = (c: Partial<CustomPause>) => {
+    const n = normalizeCustom({ ...customPause, ...c })
+    setCustomPause(n)
+    saveCustomPause(n)
+  }
+  const pauseSet = pauseLengths(pauseMode, customPause)
   const removePauses = async () => {
     if (findingPauses) return
     pause()
@@ -2588,13 +2613,13 @@ export function Preview({
       if (!ids.has(c.id)) return c
       const e = c.edit
       // Only short pauses inside talking (see pauses.ts); a clip with no talking is left alone.
-      const pauses = talkPauses(found.get(c.media) ?? [], e.trim.start, e.trim.end, pauseMode)
+      const pauses = talkPauses(found.get(c.media) ?? [], e.trim.start, e.trim.end, pauseSet)
       if (!pauses) {
         quietClips++
         return c
       }
       const add: Section[] = []
-      for (const p of pauses) for (const q of uncut(e.cuts, p.start, p.end)) if (q.b - q.a >= 0.1) add.push({ id: newId(), start: r3(q.a), end: r3(q.b) })
+      for (const p of pauses) for (const q of uncut(e.cuts, p.start, p.end)) if (q.b - q.a >= 0.05) add.push({ id: newId(), start: r3(q.a), end: r3(q.b) })
       if (!add.length) return c
       const edit = normalizeTrim({ ...e, cuts: [...e.cuts, ...add].sort((x, y) => x.start - y.start) })
       count += add.length
@@ -4014,15 +4039,6 @@ export function Preview({
             return true
           }}
         />
-        {sides ? (
-          <button className="side-icon undo-btn" disabled={!canUndo} onClick={undo} aria-label="Undo" title="Undo the last change (⌘Z)">
-            <UndoGlyph />
-          </button>
-        ) : (
-          <button className="btn" disabled={!canUndo} onClick={undo} title="Undo the last change (⌘Z)">
-            Undo
-          </button>
-        )}
         {/* A quiet label: edits save by themselves a few seconds after you stop (⌘S saves now).
             Beside the video it's only a mark: a tick when saved, a dot while not yet. */}
         {sides ? (
@@ -4336,6 +4352,7 @@ export function Preview({
       {mode === 'edit' && (
         <>
           <ProjectTimeline
+            undo={{ can: canUndo, run: undo }}
             header={
               <>
                 {playBtn}
@@ -4438,25 +4455,62 @@ export function Preview({
                   {toolsMenu && (
                     <FloatingCard anchor={() => toolsBtn.current ?? undefined} deps={[toolsMenu]}>
                       <div className="text-menu tools-menu" role="menu" aria-label="Tools">
-                        <div className="tools-row">
+                        <div className="tools-pauses">
                           <button
                             role="menuitem"
                             disabled={findingPauses}
                             onClick={() => runTool(removePauses)}
-                            title={`Cuts out the pauses in the talking (${pauseMode === 'tight' ? 'up to 3 s, leaving 0.15 s' : 'half a second to a second'}). Each becomes a cut you can drag back or put back. ⌘Z takes them all back.`}
+                            title={`Cuts out the pauses in the talking that are ${lengthsLabel(pauseSet)} long, leaving ${+(pauseSet.pad * 2).toFixed(2)} s. Each becomes a cut you can drag back or put back. ⌘Z takes them all back.`}
                           >
                             <span className="tpl-text">
                               <strong>{findingPauses ? 'Finding pauses…' : 'Remove pauses'}</strong>
                               {toolScope && <span className="muted small">{toolScope}</span>}
                             </span>
                           </button>
-                          <div className="chips mini" role="group" aria-label="How many pauses to remove">
-                            {(['gentle', 'tight'] as const).map((m) => (
-                              <button key={m} className={pauseMode === m ? 'on' : ''} aria-pressed={pauseMode === m} onClick={() => choosePauseMode(m)}>
-                                {m === 'gentle' ? 'Gentle' : 'Tight'}
+                          <div className="chips mini" role="group" aria-label="Which pauses to remove">
+                            {(['gentle', 'tight', 'custom'] as const).map((m) => (
+                              <button
+                                key={m}
+                                className={pauseMode === m ? 'on' : ''}
+                                aria-pressed={pauseMode === m}
+                                onClick={() => choosePauseMode(m)}
+                                title={
+                                  m === 'gentle'
+                                    ? 'Only short pauses, 0.5 to 1 s; leaves 0.2 s'
+                                    : m === 'tight'
+                                      ? 'Also longer gaps, 0.4 to 3 s; leaves 0.15 s'
+                                      : 'Pauses between the lengths you set; leaves 0.2 s'
+                                }
+                              >
+                                <span>
+                                  {m === 'gentle' ? 'Gentle' : m === 'tight' ? 'Tight' : 'Custom'}
+                                  {m !== 'custom' && <span className="chip-len"> · {lengthsLabel(PAUSE_MODES[m])}</span>}
+                                </span>
                               </button>
                             ))}
                           </div>
+                          {pauseMode === 'custom' && (
+                            <div className="pause-custom">
+                              <Slider
+                                label="Shortest"
+                                value={customPause.shortest}
+                                min={CUSTOM_MIN}
+                                max={customPause.longest - CUSTOM_STEP}
+                                step={CUSTOM_STEP}
+                                unit="s"
+                                onChange={(v) => changeCustomPause({ shortest: v })}
+                              />
+                              <Slider
+                                label="Longest"
+                                value={customPause.longest}
+                                min={customPause.shortest + CUSTOM_STEP}
+                                max={CUSTOM_MAX}
+                                step={CUSTOM_STEP}
+                                unit="s"
+                                onChange={(v) => changeCustomPause({ longest: v })}
+                              />
+                            </div>
+                          )}
                         </div>
                         <button
                           role="menuitem"

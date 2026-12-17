@@ -4931,9 +4931,6 @@ aside[hidden] {
   align-items: flex-end;
   gap: 6px;
 }
-.side-col .controls-right .undo-btn {
-  order: -1;
-}
 .side-col .export-bar .progress {
   width: 32px;
 }
@@ -5997,10 +5994,28 @@ aside > * {
   background: rgba(91, 91, 240, 0.1);
   border-color: rgba(91, 91, 240, 0.7);
 }
-/* Skimming and snapping switches: lit when on, dim when off. Only the first takes the row's
-   free space, so all three sit together at the right end. */
-.ptl-theme.ptl-pref + .ptl-theme {
+/* Skimming and snapping switches: lit when on, dim when off. They sit with Undo and the light /
+   dark switch in one group at the right end. */
+.ptl-icons {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0;
+  margin-left: auto;
+}
+.ptl-icons .ptl-theme {
   margin-left: 0;
+}
+/* Undo, beside the light / dark switch: the same look, faded when there's nothing to undo. */
+.ptl-undo:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.timeline.ptl .ptl-undo:disabled:hover {
+  background: transparent;
+  color: #b7b7c1;
+}
+.timeline.ptl.light .ptl-undo:disabled:hover {
+  color: #50505a;
 }
 .ptl-pref {
   color: #6e6e78;
@@ -6213,16 +6228,13 @@ details.more > .fields {
   opacity: 0.7;
 }
 .tools-menu {
-  min-width: 260px;
+  min-width: 290px;
 }
-.tools-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.tools-row > button[role='menuitem'] {
-  flex: 1;
-  min-width: 0;
+/* Remove pauses, with Gentle / Tight / Custom under it (and Custom's two lengths). */
+.tools-pauses {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 4px;
 }
 .text-menu button:disabled {
   color: #9a9aa2;
@@ -6234,11 +6246,12 @@ details.more > .fields {
 .text-menu button:disabled .muted {
   opacity: 0.7;
 }
-/* Gentle / Tight beside Remove pauses: small chips, like the rest. */
+/* Gentle / Tight / Custom under Remove pauses: small chips, like the rest. */
 .tools-menu .chips.mini {
   flex: none;
+  flex-wrap: nowrap;
   gap: 2px;
-  margin: 0 4px 0 0;
+  margin: 0 8px;
 }
 .tools-menu .chips.mini button {
   width: auto;
@@ -6246,6 +6259,49 @@ details.more > .fields {
   padding: 0 8px 1px;
   border-radius: 7px;
   background: #e8e8ea;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.tools-menu .chips.mini .chip-len {
+  color: #6a6a74;
+  font-variant-numeric: tabular-nums;
+}
+.tools-menu .chips.mini button.on .chip-len {
+  color: inherit;
+}
+/* Custom's shortest and longest pause: two compact steppers side by side. */
+.pause-custom {
+  display: flex;
+  gap: 12px;
+  margin: 2px 8px 0;
+}
+.pause-custom .field {
+  display: grid;
+  gap: 0;
+  font-size: 12px;
+  color: #6a6a74;
+}
+.pause-custom .stepper {
+  margin-top: 2px;
+}
+.tools-menu .pause-custom .stepper button {
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 7px;
+}
+.tools-menu .pause-custom .stepper button:hover:not(:disabled) {
+  background: #fff;
+}
+.pause-custom .stepper label {
+  height: 22px;
+  padding: 0 6px;
+}
+.pause-custom .stepper input {
+  height: 22px;
+  line-height: 22px;
+  width: 2.2em;
   font-size: 12px;
 }
 .tools-menu .chips.mini button:hover:not(.on) {
@@ -6314,4 +6370,48 @@ details.more > .fields {
 .pop-trio .trio-remove {
   align-self: end;
   justify-self: end;
+}
+
+/* The editor's tooltip (Tooltip.tsx): a small dark label just above the pointer. */
+.ds-tooltip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2147483000;
+  max-width: 240px;
+  padding: 5px 8px 6px;
+  border-radius: 6px;
+  background: #1d1d22;
+  color: #fff;
+  font: 500 12px/1.35 -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+  letter-spacing: 0.005em;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: break-word;
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.18),
+    0 1px 3px rgba(0, 0, 0, 0.16);
+  pointer-events: none;
+  opacity: 0;
+  translate: 0 2px;
+  transition:
+    opacity 0.12s ease-out,
+    translate 0.12s ease-out;
+}
+.ds-tooltip[data-side='below'] {
+  translate: 0 -2px;
+}
+.ds-tooltip.in {
+  opacity: 1;
+  translate: 0 0;
+}
+.ds-tooltip[hidden] {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ds-tooltip,
+  .ds-tooltip[data-side='below'] {
+    translate: none;
+    transition: opacity 0.08s linear;
+  }
 }
