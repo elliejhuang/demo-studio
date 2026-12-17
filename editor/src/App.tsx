@@ -21,7 +21,9 @@ async function loadProject(name: string): Promise<Loaded> {
   const names: string[] = v3 ? [...new Set<string>(raw.clips.map((c: { media: string }) => c.media))] : [name]
   if (!names.length) throw new Error('it has no clips')
   // Layers can show any recording; one that's gone is left out rather than failing the project.
-  const layerNames: string[] = v3 && Array.isArray(raw.layers) ? [...new Set<string>(raw.layers.map((l: { media?: unknown }) => l?.media).filter((m: unknown): m is string => typeof m === 'string'))] : []
+  // Layers and detached clip audio can use any recording; one that's gone is left out.
+  const extra = [...(v3 && Array.isArray(raw.layers) ? raw.layers : []), ...(v3 && Array.isArray(raw.edit?.audio) ? raw.edit.audio : [])]
+  const layerNames: string[] = [...new Set<string>(extra.map((l: { media?: unknown }) => l?.media).filter((m: unknown): m is string => typeof m === 'string'))]
   const media: Record<string, EventsFile> = {}
   await Promise.all(
     names.map(async (m) => {
@@ -167,6 +169,26 @@ function Studio() {
       setSelected(open)
     }
   }
+
+  // A file dropped anywhere that doesn't take files (the header, a card, the panel beside the
+  // video) would make the browser leave the editor to show it. Those drops do nothing instead.
+  useEffect(() => {
+    const files = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files')
+    const over = (e: DragEvent) => {
+      if (!files(e) || e.defaultPrevented) return
+      e.preventDefault()
+      e.dataTransfer!.dropEffect = 'none'
+    }
+    const drop = (e: DragEvent) => {
+      if (files(e)) e.preventDefault()
+    }
+    window.addEventListener('dragover', over)
+    window.addEventListener('drop', drop)
+    return () => {
+      window.removeEventListener('dragover', over)
+      window.removeEventListener('drop', drop)
+    }
+  }, [])
 
   // The menu closes on Escape, a click anywhere else, scrolling or leaving the window.
   useEffect(() => {

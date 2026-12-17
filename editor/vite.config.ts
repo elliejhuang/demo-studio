@@ -37,7 +37,14 @@ function run(cmd: string, args: string[]) {
     let out = ''
     let err = ''
     p.stdout.on('data', (d) => (out += d))
-    p.stderr.on('data', (d) => (err += d))
+    // Only the end of what it says is kept. A command stuck repeating an error (ffmpeg looping a
+    // picture it can't decode) is stopped instead of filling memory until the server falls over.
+    let said = 0
+    p.stderr.on('data', (d) => {
+      said += d.length
+      err = (err + d).slice(-8192)
+      if (said > 4_000_000) p.kill('SIGKILL')
+    })
     p.on('error', reject)
     p.on('close', (c) => (c === 0 ? resolve(out) : reject(new Error(err.trim().split('\n').pop() || `${cmd} failed`))))
   })
@@ -69,16 +76,21 @@ async function makeStill(image: string, name: string, source: { kind: string; ti
   fs.mkdirSync(dir)
   const out = path.join(dir, 'recording.mp4')
   try {
-    await run('ffmpeg', ['-y', '-v', 'error', '-loop', '1', '-framerate', '30', '-t', String(seconds), '-i', image,
+    // A file that isn't a picture fails here, quickly, instead of in the loop below.
+    const probe = JSON.parse(await run('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', image])) as Probe
+    if (!probe.streams.some((st) => st.codec_type === 'video' && st.width && st.height)) throw new Error('no picture')
+    await run('ffmpeg', ['-y', '-v', 'error', '-xerror', '-loop', '1', '-framerate', '30', '-t', String(seconds), '-i', image,
       '-vf', 'scale=w=min(iw\\,3840):h=min(ih\\,3840):force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p',
       '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'stillimage', '-crf', '16', '-movflags', '+faststart', out])
+    const done = JSON.parse(await run('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', out])) as Probe
+    const dv = done.streams.find((st) => st.codec_type === 'video')
+    if (!dv?.width || !dv.height) throw new Error('no picture')
+    writeEvents(dir, source, dv.width, dv.height, 30, seconds, false)
   } catch {
+    // Nothing half-made is left behind (an empty recording would show in the list).
     fs.rmSync(dir, { recursive: true, force: true })
     throw new Error("That image couldn't be read.")
   }
-  const done = JSON.parse(await run('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', out])) as Probe
-  const dv = done.streams.find((st) => st.codec_type === 'video')!
-  writeEvents(dir, source, dv.width!, dv.height!, 30, seconds, false)
 }
 
 // A free recording name starting with `base`.
@@ -385,7 +397,14 @@ function silencesOf(file: string, noise: number, min: number, voice = false) {
     const out = await new Promise<string>((resolve, reject) => {
       const p = spawn('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-vn', '-af', af, '-f', 'null', '-'], { stdio: ['ignore', 'ignore', 'pipe'] })
       let err = ''
-      p.stderr.on('data', (d) => (err += d))
+      // Only the end of what it says is kept. A command stuck repeating an error (ffmpeg looping a
+    // picture it can't decode) is stopped instead of filling memory until the server falls over.
+    let said = 0
+    p.stderr.on('data', (d) => {
+      said += d.length
+      err = (err + d).slice(-8192)
+      if (said > 4_000_000) p.kill('SIGKILL')
+    })
       p.on('error', reject)
       p.on('close', (c) => (c === 0 ? resolve(err) : reject(new Error('Finding the pauses failed'))))
     })
@@ -1348,7 +1367,14 @@ function loudnessOf(file: string) {
   return new Promise<number | null>((resolve) => {
     const p = spawn('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-af', 'ebur128=framelog=quiet', '-f', 'null', '-'], { stdio: ['ignore', 'ignore', 'pipe'] })
     let err = ''
-    p.stderr.on('data', (d) => (err += d))
+    // Only the end of what it says is kept. A command stuck repeating an error (ffmpeg looping a
+    // picture it can't decode) is stopped instead of filling memory until the server falls over.
+    let said = 0
+    p.stderr.on('data', (d) => {
+      said += d.length
+      err = (err + d).slice(-8192)
+      if (said > 4_000_000) p.kill('SIGKILL')
+    })
     p.on('close', () => {
       const m = err.slice(err.lastIndexOf('Summary:')).match(/I:\s*(-?[\d.]+|-inf)\s*LUFS/)
       const v = m ? Number(m[1]) : NaN
@@ -1362,7 +1388,14 @@ function ffmpegRun(args: string[], what: string) {
   return new Promise<void>((resolve, reject) => {
     const p = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] })
     let err = ''
-    p.stderr.on('data', (d) => (err += d))
+    // Only the end of what it says is kept. A command stuck repeating an error (ffmpeg looping a
+    // picture it can't decode) is stopped instead of filling memory until the server falls over.
+    let said = 0
+    p.stderr.on('data', (d) => {
+      said += d.length
+      err = (err + d).slice(-8192)
+      if (said > 4_000_000) p.kill('SIGKILL')
+    })
     p.on('error', reject)
     p.on('close', (c) => (c === 0 ? resolve() : reject(new Error(`${what}: ${err.trim().split('\n').pop()}`))))
   })

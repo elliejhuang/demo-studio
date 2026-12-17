@@ -482,7 +482,7 @@ export function migrateProject(raw, name, duration) {
       ...(markers ? { markers } : {}),
       ...(layers ? { layers } : {}),
       clips,
-      edit: { overlays: Array.isArray(e.overlays) ? e.overlays : [], sounds: Array.isArray(e.sounds) ? e.sounds : [], music: normalizeMusic(e.music), ...(Array.isArray(e.boxes) ? { boxes: e.boxes } : {}) },
+      edit: { overlays: Array.isArray(e.overlays) ? e.overlays : [], sounds: Array.isArray(e.sounds) ? e.sounds : [], music: normalizeMusic(e.music), ...(Array.isArray(e.boxes) ? { boxes: e.boxes } : {}), ...(Array.isArray(e.audio) ? { audio: e.audio } : {}) },
     }
   }
   if (raw.version !== 1 && raw.version !== 2) return null
@@ -600,7 +600,18 @@ export function followFootage(from, to, opts = {}) {
         return { ...m, start, ...(was.end !== undefined ? { end: round6(start + was.end - was.start) } : {}) }
       })
     : to.edit.music
-  const out = { edit: { ...to.edit, overlays, sounds, music, ...(Array.isArray(to.edit.boxes) ? { boxes: to.edit.boxes.map(followSpan('box', from.edit.boxes)) } : {}) }, comments }
+  // Detached clip audio follows the moment it starts on and keeps its length, like a layer.
+  const fromAudio = Array.isArray(from.edit.audio) ? from.edit.audio : []
+  const audio = Array.isArray(to.edit.audio)
+    ? to.edit.audio.map((c) => {
+        if (keep('audio', c)) return c
+        const was = fromAudio.find((x) => x.id === c.id) ?? c
+        const start = map(was.start)
+        if (start === c.start && round6(start + was.end - was.start) === round6(c.end)) return c
+        return { ...c, start, end: round6(start + was.end - was.start) }
+      })
+    : undefined
+  const out = { edit: { ...to.edit, overlays, sounds, music, ...(Array.isArray(to.edit.boxes) ? { boxes: to.edit.boxes.map(followSpan('box', from.edit.boxes)) } : {}), ...(audio ? { audio } : {}) }, comments }
   // Layers follow the moment they start on and keep their length, inside the video.
   if (Array.isArray(to.layers)) {
     const fromLayers = Array.isArray(from.layers) ? from.layers : []

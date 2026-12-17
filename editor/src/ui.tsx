@@ -59,6 +59,10 @@ export function Slider(props: {
                 e.stopPropagation()
                 setDraft(null)
                 nudge(e.key === 'ArrowUp' ? 1 : -1)
+              } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+                // ⌘Z in a number box is the editor's Undo (see Preview), not the box's own.
+                setDraft(null)
+                ;(e.target as HTMLInputElement).blur()
               }
             }}
           />
@@ -126,6 +130,8 @@ export interface MenuItem {
   onPick: () => void
   disabled?: boolean
   sep?: boolean // a thin line above it, starting a new group
+  // A row of small choices after the label (Speed: 0.5× 1× 2×): each picks on its own.
+  chips?: { label: string; on?: boolean; onPick: () => void }[]
 }
 export function ContextMenu(props: { x: number; y: number; items: MenuItem[]; onClose: () => void; label?: string }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -178,6 +184,27 @@ export function ContextMenu(props: { x: number; y: number; items: MenuItem[]; on
     <div className="ctx-menu" role="menu" aria-label={props.label} ref={ref} style={at} onContextMenu={(e) => e.preventDefault()}>
       {props.items.map((it, n) => [
         it.sep && n > 0 && <hr key={`${it.label}-sep`} className="ctx-sep" aria-hidden />,
+        it.chips ? (
+          <div key={it.label} className="ctx-chips" role="group" aria-label={it.label}>
+            <span>{it.label}</span>
+            {it.chips.map((c) => (
+              <button
+                key={c.label}
+                type="button"
+                role="menuitemradio"
+                aria-checked={!!c.on}
+                className={c.on ? 'on' : ''}
+                disabled={it.disabled}
+                onClick={() => {
+                  close.current()
+                  c.onPick()
+                }}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+        ) : (
         <button
           key={it.label}
           type="button"
@@ -190,7 +217,8 @@ export function ContextMenu(props: { x: number; y: number; items: MenuItem[]; on
         >
           <span>{it.label}</span>
           {it.keys && <kbd>{it.keys}</kbd>}
-        </button>,
+        </button>
+        ),
       ])}
     </div>,
     document.body,

@@ -17,6 +17,11 @@ export interface ZoomSettings {
   follow: boolean
 }
 
+// A zoom's level: above 1 zooms in; below 1 zooms out, shrinking the recording inside the frame
+// (around the zoom's point) with the background showing round it.
+export const ZOOM_MIN = 0.5
+export const ZOOM_MAX = 3
+
 export const DEFAULT_ZOOM: ZoomSettings = {
   enabled: true,
   level: 1.8,
@@ -178,6 +183,7 @@ export function cameraAt(zooms: Zoom[], t: number, d: ZoomSettings, limit?: numb
   let sumP = 0
   let maxP = 0
   let boost = 0
+  let shrink = 0 // zooms below 1 (zooming out): the deepest one
   let wx = 0
   let wy = 0
   for (const z of zooms) {
@@ -200,18 +206,27 @@ export function cameraAt(zooms: Zoom[], t: number, d: ZoomSettings, limit?: numb
     const out = 1 - ease(clamp((t - (end - r.easeOut)) / Math.max(r.easeOut, 1e-6), 0, 1))
     const p = Math.min(into, out)
     if (p <= 0) continue
-    boost = Math.max(boost, (r.level - 1) * p)
+    if (r.level >= 1) boost = Math.max(boost, (r.level - 1) * p)
+    else shrink = Math.min(shrink, (r.level - 1) * p)
     maxP = Math.max(maxP, p)
     sumP += p
     // Pans move the focus during the hold (on the zoom's own clock, if it was squeezed).
     const base = (u: number) => (z.pans?.length ? focusAt(z, r0, start + (u - zStart) / k, d.easing) : z)
     const holdFrom = zStart + r.easeIn
-    const f = r0.follow && cursor ? followFocus(holdFrom, holdFrom + r.hold, r.level, base, cursor, t) : base(t)
+    const f = r0.follow && cursor && r.level > 1 ? followFocus(holdFrom, holdFrom + r.hold, r.level, base, cursor, t) : base(t)
     wx += p * (f.x - 0.5)
     wy += p * (f.y - 0.5)
   }
   if (sumP === 0) return rest
-  const scale = 1 + boost
+  const scale = 1 + boost + shrink
+  // Zoomed out: the point stays where it is on the frame while the picture shrinks around it,
+  // so the whole picture stays inside the frame.
+  if (scale < 1)
+    return {
+      scale,
+      cx: clamp(0.5 + (wx / sumP) * maxP, 0, 1),
+      cy: clamp(0.5 + (wy / sumP) * maxP, 0, 1),
+    }
   const half = 0.5 / scale
   return {
     scale,
@@ -220,8 +235,20 @@ export function cameraAt(zooms: Zoom[], t: number, d: ZoomSettings, limit?: numb
   }
 }
 
+// Below 1 (zoomed out) cx, cy is the point that holds still: the picture is scale wide, from
+// cx (1 - scale) across. The editor draws that by shrinking the main video's box instead (see
+// shrinkBox), so its corners and shadow come along; this is for anything else on the camera.
 export function cameraTransform(cam: Camera): string {
+  if (cam.scale < 1) return `translate(${cam.cx * (1 - cam.scale) * 100}%, ${cam.cy * (1 - cam.scale) * 100}%) scale(${cam.scale})`
   const left = cam.cx - 0.5 / cam.scale
   const top = cam.cy - 0.5 / cam.scale
   return `scale(${cam.scale}) translate(${-left * 100}%, ${-top * 100}%)`
+}
+
+// Where a box (fractions of the recording area) goes when the camera is zoomed out to `cam`:
+// scale of its size, with the camera's point holding still. Zoomed in or at rest: unchanged.
+export function shrinkBox(b: { x: number; y: number; w: number; h: number }, cam: Camera) {
+  if (!(cam.scale < 1)) return b
+  const s = cam.scale
+  return { x: b.x + b.w * cam.cx * (1 - s), y: b.y + b.h * cam.cy * (1 - s), w: b.w * s, h: b.h * s }
 }

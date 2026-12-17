@@ -5,6 +5,7 @@ import { AudioEngine, audioPlan, clipGainAt, normalizeMusic, OverhangPlayer, typ
 import { AudioPanel, type ClicksSetting } from './AudioPanel'
 import { fmt, frameTimes, inSection, keptRuns, normalizeTrim, outputTime, rateAt, type EditState, type Section, type SpeedSection } from './edit'
 import { importFile, MEDIA_HINT, pickMedia } from './importing'
+import { clipAudioPlays, clipAudioSources, detachAudio, normalizeClipAudio, type ClipAudio, type SoundInfo } from './detach'
 import { BoxGrid, BoxHandles, BoxMover, dragBox, useDismiss, type BoxDrag, type Corner, type Guides } from './Layers'
 import {
   DEFAULT_LOOK,
@@ -19,7 +20,7 @@ import {
 } from './look'
 import { ProjectTimeline, type ClipMeta, type LayerMedia } from './ProjectTimeline'
 import { EXPORT_RATES, clipRangeAt, matchFps, rippleDelete, shiftPoint, shiftSpan, shiftSpeed, trimToPlayhead } from './editing'
-import { moveTileEdge, rearrange, segsOf, splitClip, tileEdgeAt, tilesOf, uniformRate, type ClipState, type Seg, type Tile } from './clipOps'
+import { clipRate, moveTileEdge, rearrange, segsOf, selectionAfterSplit, splitClip, tileEdgeAt, tilesOf, uniformRate, wholeClipSpeed, type ClipState, type Seg, type Tile } from './clipOps'
 import {
   assignTracks,
   clicksIn,
@@ -119,9 +120,13 @@ import {
   cameraAt,
   cameraTransform,
   newId,
+  shrinkBox,
+  ZOOM_MAX,
+  ZOOM_MIN,
   resolveZoom,
   zoomSpan,
   zoomsFromClicks,
+  type Camera,
   type ClickPoint,
   type Zoom,
   type ZoomSettings,
@@ -143,11 +148,39 @@ import {
   keysOf,
   recTracks,
   trackSound,
+  withTrackSound,
   type KeySettings,
 } from './recorder'
 import './recorder.css'
 
 const RIPPLE_SECONDS = 0.6
+// Seeks a paused video without piling seeks up (skimming fast, or far zoomed out): while one is
+// still landing only the newest time is kept, and it goes once that one lands. A time set
+// directly in between (play, a click) wins and the kept one is dropped.
+const nextSeek = new WeakMap<HTMLVideoElement, { asked: number; next: number }>()
+function seekLatest(el: HTMLVideoElement, t: number) {
+  const q = nextSeek.get(el)
+  if (el.seeking && q) {
+    q.next = t
+    return
+  }
+  if (el.seeking) {
+    const asked = el.currentTime
+    nextSeek.set(el, { asked, next: t })
+    el.addEventListener(
+      'seeked',
+      () => {
+        const w = nextSeek.get(el)
+        nextSeek.delete(el)
+        if (w && Math.abs(el.currentTime - w.asked) < 1e-3 && Math.abs(el.currentTime - w.next) > 1e-3) seekLatest(el, w.next)
+      },
+      { once: true },
+    )
+    return
+  }
+  el.currentTime = t
+}
+
 
 // The parts of a to b that aren't cut already.
 function uncut(cuts: Section[], a: number, b: number) {
@@ -432,6 +465,9 @@ export function Preview({
   // A J- or L-cut's sound outside its own clip's picture plays from here (see audio.ts).
   const overhang = useRef<OverhangPlayer | null>(null)
   if (!overhang.current) overhang.current = new OverhangPlayer()
+  // Detached clip audio (see detach.ts) plays from audio elements of its own the same way.
+  const detached = useRef<OverhangPlayer | null>(null)
+  if (!detached.current) detached.current = new OverhangPlayer()
   const [ghostIdx, setGhostIdx] = useState<number | null>(null)
   const ghostIdxRef = useRef<number | null>(null)
   // Every recording the project uses (events.json), by folder name. The ref is the
@@ -499,6 +535,7 @@ export function Preview({
         sounds: f.edit.sounds ?? [],
         music: normalizeMusic(f.edit.music),
         ...(Array.isArray(f.edit.boxes) ? { boxes: f.edit.boxes.map(normalizeMask).filter((m): m is MaskBox => !!m) } : {}),
+        ...(Array.isArray(f.edit.audio) ? { audio: normalizeClipAudio(f.edit.audio) } : {}),
       },
       comments: f.comments ?? [],
       markers: (f.markers ?? []).filter((m) => m && typeof m.t === 'number').sort((a, b) => a.t - b.t),
@@ -857,8 +894,13 @@ export function Preview({
       d.layers
         .filter((x) => mediaRef.current[x.media])
         .map((x) => ({ layer: x, duration: infoOf(x.media).data.video.duration, hasSound: !!infoOf(x.media).data.video.hasAudio })),
-      { windows: transitionWindows(d.clips, l), fades: d.fades, loudness: d.loudness !== false },
+      { windows: transitionWindows(d.clips, l), fades: d.fades, loudness: d.loudness !== false, audio: clipAudioSources(d.edit.audio, l.total, soundInfoOf) },
     )
+  // What detaching (and playing detached audio) needs to know about a recording.
+  const soundInfoOf = (m: string): SoundInfo | null => {
+    const data = mediaRef.current[m]
+    return data ? { hasSound: !!data.video.hasAudio, tracks: recTracks(data), duration: data.video.duration } : null
+  }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const plan = useMemo(() => planFor(doc, lay), [doc, lay, mediaMap])
   const planRef = useRef(plan)
@@ -910,7 +952,8 @@ export function Preview({
   // `clipBox` is where the clip playing has been put on the video (its own size), if anywhere.
   // `playing`: the clip playing, its recording time and its camera's scale (for layers that follow
   // a take, like its camera bubble, which also shrinks while the clip is zoomed in).
-  const paintLayers = (T: number, clipBox?: Box, playing?: { i: number; r: number; scale: number }) => {
+  // `out`: the camera, when it is zoomed out (below 1×): the main video's box shrinks round its point.
+  const paintLayers = (T: number, clipBox?: Box, playing?: { i: number; r: number; scale: number }, out?: Camera) => {
     const { doc, lay, look } = live.current
     const total = lay.total
     const shown = drawOrder(doc.layers.filter((l) => mediaRef.current[l.media]))
@@ -928,6 +971,7 @@ export function Preview({
         const f = mb.f
         cur = { x: from.x + (to.x - from.x) * f, y: from.y + (to.y - from.y) * f, w: from.w + (to.w - from.w) * f, h: from.h + (to.h - from.h) * f }
       } else if (clipBox) cur = fitInBox(clipBox, screenAspect, screenAspect, 'fit')
+      if (out) cur = shrinkBox(cur ?? FULL, out)
       if (cur) {
         const fl = frameLayout(look, first.width, first.height)
         const u = 1 / Math.max(fl.screenW, 0.01) // the look's sizes are in % of the frame; these are in % of the recording area
@@ -1002,7 +1046,7 @@ export function Preview({
         }
       } else {
         if (!el.paused) el.pause()
-        if (Math.abs(el.currentTime - want) > 1e-3) el.currentTime = want
+        if (Math.abs(el.currentTime - want) > 1e-3) seekLatest(el, want)
       }
     }
   }
@@ -1133,7 +1177,9 @@ export function Preview({
     const edit = c.edit
     const rect = rectOf(c)
     const cam = clipCamera(i, r)
-    stage.style.transform = cameraTransform(cam)
+    // Zoomed out (below 1×), the main video's box shrinks instead (paintLayers), so the
+    // background shows round it with the video's own corners and shadow.
+    stage.style.transform = cameraTransform(cam.scale < 1 ? { scale: 1, cx: 0.5, cy: 0.5 } : cam)
     // The crosshair on the point a drag moves keeps its size whatever the zoom.
     stage.style.setProperty('--cam-scale', String(cam.scale))
     const pz = pinsZoomRef.current
@@ -1145,7 +1191,7 @@ export function Preview({
     // Text overlays show between their start and end and fade at the edges. The one you
     // are working on shows fully while paused, so you can see what you're changing.
     const T = (lay.slots[i]?.start ?? 0) + outputTime(edit, r)
-    paintLayers(at ?? T, c.box, { i, r, scale: cam.scale })
+    paintLayers(at ?? T, c.box, { i, r, scale: Math.max(1, cam.scale) }, cam.scale < 1 ? cam : undefined)
     for (const o of doc.edit.overlays) {
       const el = textEls.current.get(o.id)
       if (!el) continue
@@ -1193,6 +1239,17 @@ export function Preview({
           return v * clipGainAt(planRef.current, o.clip, t, o.track)
         },
       )
+    if (!exportMode) {
+      const plays = clipAudioPlays((planRef.current.sources ?? []).filter((x): x is typeof x & { id: string } => typeof (x as { id?: unknown }).id === 'string'))
+      const vol = new Map(plays.map((o) => [o.key, o.volume]))
+      detached.current!.update(
+        { overhangs: plays },
+        T,
+        playingRef.current && playMul() === 1,
+        (o) => (o.file ? `/recordings/${encodeURIComponent(o.media)}/${encodeURIComponent(o.file)}` : mediaSrc(o.media, infoOf(o.media).data)),
+        (o, t) => (vol.get((o as { key?: string }).key ?? '') ?? 1) * masterGainAt(t, doc.fades, lay.total),
+      )
+    }
 
     const ctx = canvas.getContext('2d')!
     ctx.clearRect(0, 0, canvas.width, canvas.height)
@@ -1434,7 +1491,8 @@ export function Preview({
     const el = activeEl.current
     if (i !== pos.current.i || !el) activate(i, t, playingRef.current)
     else {
-      el.currentTime = t
+      if (el.paused) seekLatest(el, t)
+      else el.currentTime = t
       pos.current = { i, r: t }
     }
     setClipTime(t)
@@ -1949,6 +2007,12 @@ export function Preview({
         return
       }
       if (e.key === 'Escape' && !typing) cancelCommentingRef.current()
+      // ⌥⌘B detaches the selected clip's sound (or the one under the playhead), like iMovie.
+      if ((e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey && e.code === 'KeyB' && !typing) {
+        e.preventDefault()
+        if (!e.repeat) detachRef.current()
+        return
+      }
       // ⌘C ⌘V ⌘D on the timeline's things; never in a text field, and ⌘C leaves words you've
       // highlighted on the page to the browser.
       const cmd = e.key.toLowerCase()
@@ -1959,7 +2023,11 @@ export function Preview({
         if (copyKeys.current[cmd]()) e.preventDefault()
         return
       }
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing) {
+      // ⌘Z is the editor's Undo everywhere except in words you're typing: a number box (a
+      // stepper) counts as not typing, so ⌘Z there undoes the last change too. There is no
+      // plain Z shortcut, so a ⌘Z pressed a little out of order never does anything else.
+      const numberBox = e.target instanceof HTMLElement && !!e.target.closest('.stepper')
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && (!typing || numberBox)) {
         e.preventDefault()
         undoRef.current()
       }
@@ -2000,10 +2068,12 @@ export function Preview({
   // ⌘B: splits the clip under the playhead into two clips there. It plays exactly as before.
   const splitAtPlayhead = () => {
     const { i, r } = pos.current
-    const next = splitClip(live.current.doc.clips, i, r, live.current.zoom)
+    const before = live.current.doc.clips
+    const next = splitClip(before, i, r, live.current.zoom)
     if (!next) return
     setClips(() => next, { commit: true })
-    setSelected(null)
+    // A selected clip's first half stays selected (Final Cut does the same).
+    setSelected(selectionAfterSplit(live.current.selected, before, next, i))
   }
 
   const addSpeed = () => {
@@ -2097,8 +2167,105 @@ export function Preview({
     if (box && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) pin = { x: (x - box.left) / box.width, y: (y - box.top) / box.height }
     setMenu({ x, y, pin, sel: sel ?? live.current.selected })
   }
+  // ---- Sound and speed of a clip (right-click) ------------------------------------------------
+  // The clips a right-click acts on: the selected ones, or the one under the playhead.
+  const soundClipIds = (sel: Sel | null) => {
+    if (sel?.kind === 'clip') return [...new Set(selIds(sel, 'clip').map((k) => k.split('#')[0]))]
+    const c = live.current.doc.clips[pos.current.i]
+    return c && !sel ? [c.id] : []
+  }
+  // Whether a clip has any sound of its own still on (the video's, or a take's mic or computer sound).
+  const clipSounds = (c: ClipState) => {
+    const info = soundInfoOf(c.media)
+    if (!info) return { has: false, on: false }
+    const has = info.hasSound || info.tracks.length > 0
+    const on = (info.hasSound && c.edit.videoSound.on) || info.tracks.some((t) => trackSound(c.edit, t.source).on)
+    return { has, on }
+  }
+  // Detach audio (⌥⌘B): each clip's sound becomes blocks on the Clip audio row, in one undo step.
+  const detachSel = (sel: Sel | null = live.current.selected) => {
+    const ids = soundClipIds(sel)
+    const { doc, lay: l } = live.current
+    const made: ClipAudio[] = []
+    const edits = new Map<string, EditState>()
+    doc.clips.forEach((c, i) => {
+      const info = soundInfoOf(c.media)
+      if (!ids.includes(c.id) || !info || !l.slots[i]) return
+      const r = detachAudio(c.edit, c.media, l.slots[i].start, info)
+      if (!r) return
+      edits.set(c.id, r.edit)
+      made.push(...r.audio)
+    })
+    if (!made.length) {
+      showToast(ids.some((id) => doc.clips.find((c) => c.id === id)?.edit.soundDetached) ? 'Its sound is already detached' : 'No sound to detach')
+      return
+    }
+    setDocState((d) => {
+      const n = { ...d, clips: d.clips.map((c) => (edits.has(c.id) ? { ...c, edit: edits.get(c.id)! } : c)), edit: { ...d.edit, audio: [...(d.edit.audio ?? []), ...made] } }
+      anchor.current = n
+      return n
+    })
+    setMode('edit')
+    setSelected({ kind: 'audio', id: made[0].id })
+  }
+  const detachRef = useRef(detachSel)
+  detachRef.current = detachSel
+  // Mute / Unmute what was right-clicked: clips (all their sound), a layer's sound, or a block of
+  // detached audio. Its volume is kept for when it's back on.
+  const muteItem = (sel: Sel | null): MenuItem | null => {
+    const { doc } = live.current
+    if (sel?.kind === 'layer') {
+      const ls = doc.layers.filter((l) => selIds(sel, 'layer').includes(l.id) && soundInfoOf(l.media)?.hasSound)
+      if (!ls.length) return { label: 'Mute', disabled: true, onPick: () => {} }
+      const on = ls.some((l) => l.sound.on)
+      return { label: on ? 'Mute' : 'Unmute', onPick: () => setLayers((xs) => xs.map((l) => (ls.some((x) => x.id === l.id) ? { ...l, sound: { ...l.sound, on: !on } } : l))) }
+    }
+    if (sel?.kind === 'audio') {
+      const a = (doc.edit.audio ?? []).find((x) => x.id === sel.id)
+      if (!a) return null
+      return { label: a.muted ? 'Unmute' : 'Mute', onPick: () => setProject((e) => ({ ...e, audio: (e.audio ?? []).map((x) => (x.id === a.id ? { ...x, muted: a.muted ? undefined : true } : x)) })) }
+    }
+    const cs = doc.clips.filter((c) => soundClipIds(sel).includes(c.id))
+    if (!cs.length) return null
+    const live_ = cs.filter((c) => clipSounds(c).has && !c.edit.soundDetached)
+    if (!live_.length) return { label: cs.some((c) => c.edit.soundDetached) ? 'Sound detached' : 'No sound', disabled: true, onPick: () => {} }
+    const on = live_.some((c) => clipSounds(c).on)
+    return {
+      label: on ? 'Mute' : 'Unmute',
+      onPick: () =>
+        setClips((xs) =>
+          xs.map((c) => {
+            if (!live_.some((x) => x.id === c.id)) return c
+            let edit: EditState = { ...c.edit, videoSound: { ...c.edit.videoSound, on: !on } }
+            for (const t of soundInfoOf(c.media)?.tracks ?? []) edit = withTrackSound({ edit }, t.source, { ...trackSound(edit, t.source), on: !on }).edit
+            return { ...c, edit }
+          }),
+        ),
+    }
+  }
+  // Right-click → Speed: one speed for the whole of each clip, in one undo step.
+  const SPEEDS = [0.5, 1, 1.5, 2, 4]
+  const setClipSpeed = (ids: string[], rate: number) => setClips((cs) => cs.map((c) => (ids.includes(c.id) ? { ...c, edit: wholeClipSpeed(c.edit, rate) } : c)), { commit: true })
+  const soundItems = (sel: Sel | null): MenuItem[] => {
+    const out: MenuItem[] = []
+    const mute = muteItem(sel)
+    if (mute) out.push({ ...mute, sep: true })
+    if (sel?.kind === 'clip' || !sel) {
+      const ids = soundClipIds(sel)
+      const cs = live.current.doc.clips.filter((c) => ids.includes(c.id))
+      if (cs.length) {
+        const can = cs.some((c) => clipSounds(c).on && !c.edit.soundDetached)
+        out.push({ label: 'Detach audio', keys: '⌥⌘B', disabled: !can, onPick: () => detachSel(sel) })
+        const rates = new Set(cs.map((c) => clipRate(c.edit)))
+        const cur = rates.size === 1 ? [...rates][0] : null
+        out.push({ label: 'Speed', onPick: () => {}, chips: SPEEDS.map((x) => ({ label: `${x}×`, on: cur !== null && Math.abs(cur - x) < 1e-6, onPick: () => setClipSpeed(ids, x) })) })
+      }
+    }
+    return out
+  }
   // Only what acts on the moment or spot you clicked: the tools with a toolbar button and a key
   // (Zoom, Speed, Sound, Text, Comment, Marker) and the whole-video tools (in Tools) aren't here.
+  // Duplicate isn't either: ⌘D does it.
   const deleteApi = useRef<(() => void) | null>(null)
   const menuItems = (pin?: { x: number; y: number }, sel: Sel | null = null): MenuItem[] => [
     { label: 'Split', keys: '⌘B', onPick: splitAtPlayhead },
@@ -2106,9 +2273,9 @@ export function Preview({
     range
       ? { label: `Delete range (${(range.b - range.a).toFixed(1)}s)`, keys: '⌫', onPick: deleteRange }
       : { label: 'Delete', keys: '⌫', disabled: !sel, onPick: () => deleteApi.current?.() },
+    ...soundItems(sel),
     { label: 'Copy', keys: '⌘C', disabled: !copyOf(sel), onPick: () => copySel(sel), sep: true },
     { label: 'Paste', keys: '⌘V', disabled: !hasCopy, onPick: () => pasteCopy() },
-    { label: 'Duplicate', keys: '⌘D', disabled: !copyOf(sel), onPick: () => duplicateSel(sel) },
     { label: 'Blur area', onPick: () => addMask('blur', pin), sep: true },
     { label: 'Spotlight', onPick: () => addMask('spotlight', pin) },
     { ...captions.menuItem(sel), sep: true },
@@ -2846,8 +3013,7 @@ export function Preview({
     if (phase === 'end') {
       trimBase.current = null
       const at = base.target
-      const inward = at !== null && (which === 'l' ? at > base.a + 1e-6 : at < base.b - 1e-6)
-      if (inward) setClipEdit(c.id, () => moveTileEdge(base.edit, base.a, which, at, duration))
+      if (at !== null) setClipEdit(c.id, () => moveTileEdge(base.edit, base.a, which, at, duration))
       settle()
       return null
     }
@@ -2856,10 +3022,11 @@ export function Preview({
     const rate = rateAt(base.edit, edge + (growing === (which === 'r') ? 1e-3 : -1e-3))
     const at = tileEdgeAt(base.edit, base.a, which, Math.min(Math.max(edge + dt * rate, 0), duration), duration)
     base.target = at
-    const inward = which === 'l' ? at > base.a + 1e-6 : at < base.b - 1e-6
-    // In: the clip stays as it was until you let go. Out: it grows now.
-    const want = inward ? base.edit : moveTileEdge(base.edit, base.a, which, at, duration)
-    if (live.current.doc.clips[i].edit !== want) setClipEdit(c.id, () => want)
+    // The clip takes its new length as you drag (the clips after it slide along); Esc puts it back.
+    const want = moveTileEdge(base.edit, base.a, which, at, duration)
+    const cur = live.current.doc.clips[i].edit
+    const shape = (x: EditState) => JSON.stringify([x.trim, x.splits, x.cuts])
+    if (shape(cur) !== shape(want)) setClipEdit(c.id, () => want)
     seekClip(i, at, true)
     return at
   }
@@ -3317,7 +3484,8 @@ export function Preview({
     if (clipTime < span.start - 1e-3 || clipTime > span.end + 1e-3) return null
     const pan = activeFocus(z, zoom, clipTime)
     const rect = rectOf(c)
-    const half = 0.5 / Math.max(1, resolveZoom(z, zoom).level)
+    // Zoomed out, the point can be anywhere on the frame (the picture shrinks round it).
+    const half = 0.5 / Math.max(1, resolveZoom(z, zoom).level) - (resolveZoom(z, zoom).level < 1 ? 0.5 : 0)
     const at = pan ?? z
     // Where the camera really aims (it never looks past the frame's edges), on the frame.
     const fx = clamp(rect.x + at.x * rect.w, half, 1 - half)
@@ -3330,7 +3498,11 @@ export function Preview({
     if (!a || !box || e.button !== 0) return
     e.preventDefault()
     e.stopPropagation()
-    const level = Math.max(1, resolveZoom(a.zoom, zoom).level)
+    const lv = resolveZoom(a.zoom, zoom).level
+    const level = Math.max(1, lv)
+    // Zoomed out, the picture (the main box, level wide) moves 1 - level of the frame as its
+    // point crosses the frame, and follows the pointer.
+    const gain = lv < 1 ? -lv / Math.max(0.05, 1 - lv) : 1 / level
     const { rect, half } = a
     const x0 = e.clientX
     const y0 = e.clientY
@@ -3339,8 +3511,8 @@ export function Preview({
       if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return
       if (!moved) setAiming(true)
       moved = true
-      const fx = clamp(a.fx - (ev.clientX - x0) / box.width / level, half, 1 - half)
-      const fy = clamp(a.fy - (ev.clientY - y0) / box.height / level, half, 1 - half)
+      const fx = clamp(a.fx - ((ev.clientX - x0) / box.width) * gain, half, 1 - half)
+      const fy = clamp(a.fy - ((ev.clientY - y0) / box.height) * gain, half, 1 - half)
       const x = Math.round(clamp((fx - rect.x) / rect.w, 0, 1) * 1000) / 1000
       const y = Math.round(clamp((fy - rect.y) / rect.h, 0, 1) * 1000) / 1000
       setClipEdit(a.clip.id, (ed) => ({
@@ -4720,7 +4892,7 @@ export function Preview({
               {/* Zooms ease with a spring (a project saved with another easing keeps it), and
                   follow cursor is set per zoom in its pop-up. */}
               <div className="fields" data-disabled={!zoom.enabled}>
-                <Slider label="Zoom level" value={zoom.level} min={1.2} max={3} step={0.1} unit="×" onChange={(v) => set('level', v)} />
+                <Slider label="Zoom level" value={zoom.level} min={ZOOM_MIN} max={ZOOM_MAX} step={0.1} unit="×" onChange={(v) => set('level', v)} />
               </div>
               <details className="more" data-disabled={!zoom.enabled}>
                 <summary>More</summary>

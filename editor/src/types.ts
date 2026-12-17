@@ -26,6 +26,7 @@ import type { LookSettings } from './look'
 import type { TextOverlay } from './overlay'
 import type { ZoomSettings } from './zoom'
 import type { MaskBox } from './masks'
+import type { ClipAudio } from './detach'
 import type { DeviceFrame } from './device'
 import type { ClipColor, Fades, Transition } from './vlog'
 import { migrateProject as migrate } from './sequence.js'
@@ -76,6 +77,8 @@ export interface ProjectEdit {
   music: MusicItem[]
   // Blur and spotlight boxes, pinned to the recording (see masks.ts). Left out: none.
   boxes?: MaskBox[]
+  // Clips' sound detached into blocks of its own (see detach.ts). Left out: none.
+  audio?: ClipAudio[]
 }
 
 // A rectangle as fractions of the frame's recording area (0 to 1 from the top left).

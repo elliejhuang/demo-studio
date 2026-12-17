@@ -1,0 +1,22 @@
+# Timeline feel test
+
+`feel.mjs` checks whether the timeline meets an iMovie / Final Cut Pro standard, plus Ellie's own requests (thin purple handles, a shorter clip row, live ripple, detach audio, volume lines and so on). It drives the real editor in headless Chrome at 1440×900, 2× pixel density, and measures real geometry, cursors, pointer drags, keys, frame timing and the saved project. It doesn't just look for strings.
+
+```sh
+cd editor
+npm run test:feel                    # every check, about 1 minute
+FEEL_ONLY=2,11,18 npm run test:feel  # just these checks
+FEEL_URL=http://localhost:5195 npm run test:feel  # use a Vite that's already running
+```
+
+Each check prints one line, `PASS|FAIL|SKIP  <id> <name> — measured: … (target: …)`. The run ends with `N/M passed`, and the exit code is 1 if anything failed.
+
+**What it touches.** It starts its own Vite on a free port from 5195 (never 5173) and stops it at the end. It makes its own media with ffmpeg: a 20 s test pattern with a tone that has quiet gaps, a 4 s second clip, a PNG and a JPG. These go in `recordings/zz-feel-*`, with a project `projects/zz-feel-project.json` that has five clips (one 0.3 s sliver, one cut, one 2× section), a zoom, text, a sound, a marker and a layer. Everything named `zz-feel-*` is deleted at the end, also on failure or Ctrl-C. Before most checks the project file is rewritten and the page reloaded, so the checks don't affect each other. In the browser, the sidebar only lists the test project. Writes to any other project, the default look, export and clipboard routes are blocked.
+
+**Needs.** Google Chrome at `/Applications/Google Chrome.app` (or set `FEEL_CHROME`), ffmpeg on the PATH, and `playwright-core` (already a dev dependency).
+
+**Caveats.**
+- A trim zone (checks 2 and 3) is found from the cursor the page shows at each pixel (`ew-resize`, `col-resize` or anything named trim). It isn't found by pressing.
+- Check 8's paint time runs from the pointermove to the first animation frame after the DOM changed. It also prints the time a direct DOM write takes in the same browser, for comparison.
+- Check 21 reads the timeline's movement from the first clip's on-screen position. This works whether the timeline scrolls or redraws a window.
+- Check 20 detaches the third clip and expects the audio at 12.75 s, which is where the fixture puts that clip.
