@@ -20,3 +20,7 @@ Each check prints one line, `PASS|FAIL|SKIP  <id> <name> — measured: … (targ
 - Check 8's paint time runs from the pointermove to the first animation frame after the DOM changed. It also prints the time a direct DOM write takes in the same browser, for comparison.
 - Check 21 reads the timeline's movement from the first clip's on-screen position. This works whether the timeline scrolls or redraws a window.
 - Check 20 detaches the third clip and expects the audio at 12.75 s, which is where the fixture puts that clip.
+
+## Jaezen polish test
+
+`polish.mjs` (`npm run test:polish`, about 20 s) checks the editor's own interface against what Jaezen's product demos have in common, as written up in `docs/design-refs/`: a short type scale (≤6 sizes, weights 400/500/600), a small radius set, hairline borders and soft shadows, warm off-white neutrals with near-black ink, enough text contrast, a 4px spacing rhythm, one solid accent button, 150ms ease-out transitions, eased hover, menus that enter with opacity and scale, and no transform motion under `prefers-reduced-motion`. Thresholds are frozen in the `T` object at the top: fix the interface, not the number. `POLISH_VERBOSE=1` lists the offending elements; `POLISH_ONLY=1,5` runs some checks; `POLISH_SHOT=file.png` saves a screenshot. It measures the editor chrome, not the video stage.
