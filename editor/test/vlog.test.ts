@@ -1,7 +1,7 @@
 // Vlog tools: Tight vs Gentle pauses, music tracks, J/L-cut timing, chapters, presets, grain.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { talkPauses, type Quiet } from '../src/pauses.ts'
+import { normalizeCustom, pauseLengths, talkPauses, PAUSE_MODES, type Quiet } from '../src/pauses.ts'
 import { addMusicAt, audioPlan, clipGainAt, duckGain, musicAt, normalizeMusic, sourceGainAt, DUCK_LEVEL, MUSIC_XFADE, type MusicItem, type PlanClip } from '../src/audio.ts'
 import { followFootage, layout, migrateProject } from '../src/sequence.js'
 import { chapters, chapterTime } from '../src/chapters.ts'
@@ -26,12 +26,12 @@ const quiet: Quiet[] = [
 ]
 
 test('Gentle takes only 0.5 to 1 s pauses, keeping 0.1 s each side', () => {
-  const p = talkPauses(quiet, 0, 60, 'gentle')!
+  const p = talkPauses(quiet, 0, 60, PAUSE_MODES.gentle)!
   assert.deepEqual(p.map((x) => [x.start, x.end].map((v) => Math.round(v * 1000) / 1000)), [[5.1, 5.6]])
 })
 
 test('Tight also takes gaps up to 3 s inside talking, leaving about 0.15 s', () => {
-  const p = talkPauses(quiet, 0, 60, 'tight')!
+  const p = talkPauses(quiet, 0, 60, PAUSE_MODES.tight)!
   assert.deepEqual(p.map((x) => [x.start, x.end].map((v) => Math.round(v * 1000) / 1000)), [
     [5.075, 5.625],
     [10.075, 11.725],
@@ -42,13 +42,42 @@ test('Tight also takes gaps up to 3 s inside talking, leaving about 0.15 s', () 
 
 test('silent stretches and silent clips are never touched, in either mode', () => {
   for (const mode of ['gentle', 'tight'] as const) {
-    const p = talkPauses(quiet, 0, 60, mode)!
+    const p = talkPauses(quiet, 0, 60, PAUSE_MODES[mode])!
     assert.ok(p.every((x) => x.end <= 30 || x.start >= 50), 'nothing inside the silent b-roll')
     // A b-roll clip with almost no sound: no talking, nothing taken.
-    assert.equal(talkPauses([{ start: 0.5, end: 9.5 }], 0, 10, mode), null)
+    assert.equal(talkPauses([{ start: 0.5, end: 9.5 }], 0, 10, PAUSE_MODES[mode]), null)
     // A 2 s gap that has silence (not talking) on one side is left alone.
-    assert.deepEqual(talkPauses([{ start: 2, end: 4 }, { start: 4.3, end: 12 }], 0, 14, mode), [])
+    assert.deepEqual(talkPauses([{ start: 2, end: 4 }, { start: 4.3, end: 12 }], 0, 14, PAUSE_MODES[mode]), [])
   }
+})
+
+test('Custom takes the pauses between its shortest and longest, keeping 0.1 s each side', () => {
+  const round = (p: Quiet[]) => p.map((x) => [x.start, x.end].map((v) => Math.round(v * 1000) / 1000))
+  // 0.3 to 2 s: the 0.3 s, 0.7 s and 1.8 s gaps, not the 2.9 s or 4 s ones.
+  assert.deepEqual(round(talkPauses(quiet, 0, 60, pauseLengths('custom', { shortest: 0.3, longest: 2 }))!), [
+    [5.1, 5.6],
+    [10.1, 11.7],
+    [25.1, 25.2],
+  ])
+  // 1 to 3 s: only the longer gaps.
+  assert.deepEqual(round(talkPauses(quiet, 0, 60, pauseLengths('custom', { shortest: 1, longest: 3 }))!), [
+    [10.1, 11.7],
+    [15.1, 17.8],
+  ])
+  // A gap measured a few ms short of the shortest still counts.
+  const measured: Quiet[] = [{ start: 5, end: 5.298 }]
+  assert.equal(talkPauses(measured, 0, 20, pauseLengths('custom', { shortest: 0.3, longest: 2 }))!.length, 1)
+  assert.equal(talkPauses(measured, 0, 20, pauseLengths('custom', { shortest: 0.4, longest: 2 }))!.length, 0)
+  assert.deepEqual(pauseLengths('gentle'), PAUSE_MODES.gentle)
+  assert.deepEqual(pauseLengths('tight', { shortest: 1, longest: 2 }), PAUSE_MODES.tight)
+})
+
+test('Custom lengths stay in range, on 0.1 s steps, shortest below longest', () => {
+  assert.deepEqual(normalizeCustom({ shortest: 0.04, longest: 99 }), { shortest: 0.3, longest: 5 })
+  assert.deepEqual(normalizeCustom({ shortest: 1.23, longest: 1.21 }), { shortest: 1.2, longest: 1.3 })
+  assert.deepEqual(normalizeCustom({ shortest: 5, longest: 5 }), { shortest: 4.9, longest: 5 })
+  assert.deepEqual(normalizeCustom(null), { shortest: 0.5, longest: 2 })
+  assert.deepEqual(normalizeCustom({ shortest: NaN, longest: 'x' as unknown as number }), { shortest: 0.5, longest: 2 })
 })
 
 // ---- Music ------------------------------------------------------------------------------

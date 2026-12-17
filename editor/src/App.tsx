@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { importFile, MEDIA_ACCEPT, MEDIA_HINT, pickMedia } from './importing'
 import { HelpGlyph, HelpPopover } from './HelpPopover'
 import { Preview } from './Preview'
+import { Tooltips } from './Tooltip'
 import { fetchDefaultLook } from './defaultLook'
 import { migrateProject, type EventsFile, type ProjectFile } from './types'
 import './App.css'
@@ -69,7 +70,12 @@ interface ProjectEntry {
 export default function App() {
   const exportName = new URLSearchParams(window.location.search).get('export')
   if (exportName) return <ExportView name={exportName} />
-  return <Studio />
+  return (
+    <>
+      <Studio />
+      <Tooltips />
+    </>
+  )
 }
 
 function Studio() {
