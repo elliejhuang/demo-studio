@@ -54,6 +54,8 @@ export function AudioPanel(props: {
   const { edit, setEdit, library, engine } = props
   // Which search is open: in the Music row or in the Sounds row.
   const [finding, setFinding] = useState<Kind | null>(null)
+  // The search box shrinks back into its button before it leaves (see closeFinder).
+  const [leaving, setLeaving] = useState(false)
   const [q, setQ] = useState('')
   const [results, setResults] = useState<SearchResult[] | null>(null)
   const [busy, setBusy] = useState<string | null>(null) // what is loading: 'search' or a result url
@@ -73,10 +75,17 @@ export function AudioPanel(props: {
       setQ('')
     }
     setError(null)
+    setLeaving(false)
     setFinding(k)
   }
   const closeFinder = () => {
-    setFinding(null)
+    if (finding && !leaving && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setLeaving(true)
+      window.setTimeout(() => {
+        setFinding(null)
+        setLeaving(false)
+      }, 160)
+    } else setFinding(null)
     setResults(null)
     setQ('')
     setError(null)
@@ -239,7 +248,7 @@ export function AudioPanel(props: {
   // "Find music" / "Find sounds", which becomes the search box in the same place.
   const finder = (k: Kind) =>
     finding === k ? (
-      <form className="audio-search" onSubmit={search} role="search" title="Free Creative Commons audio from Openverse">
+      <form className={leaving ? 'audio-search leaving' : 'audio-search'} onSubmit={search} role="search" title="Free Creative Commons audio from Openverse">
         <SearchGlyph />
         <input
           autoFocus

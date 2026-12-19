@@ -16,10 +16,12 @@ export function TextLayer(props: {
   place?: CSSProperties
   overlays: TextOverlay[]
   selectedId: string | null
+  picked?: string[] // every text picked, with or without pictures (the group moves together)
   editingId: string | null
   interactive: boolean
   register: (id: string) => (el: HTMLElement | null) => void
   onSelect: (id: string) => void
+  onToggle?: (id: string) => void
   onDrag: (e: React.PointerEvent, o: TextOverlay, el: HTMLElement, onClick: () => void) => void
   onEdit: (id: string | null) => void
   onText: (id: string, text: string) => void
@@ -30,9 +32,20 @@ export function TextLayer(props: {
   const press = (o: TextOverlay) => (e: React.PointerEvent) => {
     if (props.editingId === o.id) return // clicks inside the text being typed place the caret
     if (e.button !== 0) return
-    props.onSelect(o.id)
+    // Shift or ⌘ adds it to what's picked (or takes it out); it doesn't start a drag.
+    if ((e.shiftKey || e.metaKey) && props.onToggle) {
+      e.preventDefault()
+      e.stopPropagation()
+      props.onToggle(o.id)
+      return
+    }
+    // Pressing one of several picked keeps the group (so it all moves together); a plain click
+    // with no move then picks just this one.
+    const inGroup = (props.picked?.length ?? 0) > 1 && props.picked!.includes(o.id)
+    if (!inGroup) props.onSelect(o.id)
     // A press that doesn't move: a second one soon after on the same text types over it.
     const tap = () => {
+      if (inGroup) props.onSelect(o.id)
       const now = Date.now()
       const prev = lastTap.current
       if (prev && prev.id === o.id && now - prev.at < 400) {
@@ -61,7 +74,7 @@ export function TextLayer(props: {
             key={o.id}
             ref={props.register(o.id)}
             data-id={o.id}
-            className={`ov ${props.selectedId === o.id ? 'on' : ''}`}
+            className={`ov ${props.selectedId === o.id || props.picked?.includes(o.id) ? 'on' : ''}`}
             style={overlayCss(o)}
             title={props.interactive ? 'Drag to move. Double-click to change the text.' : undefined}
             onPointerDown={props.interactive ? press(o) : undefined}
@@ -94,7 +107,7 @@ function InlineText({ o, register, onDone }: { o: TextOverlay; register: (el: HT
   useEffect(() => {
     const el = ref.current
     if (!el) return
-    el.focus()
+    el.focus({ preventScroll: true })
     const range = document.createRange()
     range.selectNodeContents(el)
     const sel = window.getSelection()

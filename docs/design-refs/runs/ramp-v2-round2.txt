@@ -1,0 +1,35 @@
+
+
+Demo Studio Ramp layout test — http://localhost:5255, Chrome headless 1440x900 @2x
+Frozen thresholds: {"sameWidthTol":1,"ontopMaxShare":0.34,"ontopMinPx":20,"dragMinPx":30,"edgeRoom":4,"videoMaxShare":0.46,"gapMax":84,"clipRowMin":80,"clipRowMax":120,"clipGapMin":12,"tools":["Zoom","Speed","Sound","Text","Split","Comment","Tools"],"radiusMin":12,"scrollMin":100,"lavender":{"hue":[225,290],"sat":[0.1,0.9],"light":[0.75,0.95]},"maxHoverFills":3,"maxFills":14,"fillStep":12,"pageBgLight":[0.9,0.97],"neutralTol":3,"rowGapMin":4,"alignTol":1,"findMs":[120,400],"findGrowth":1.8,"findShiftTol":1,"clickSound":"favorite-click"}
+
+PASS   1 Timeline stretches edge to edge (16:9) — measured: timeline 288–1412 (1124px) vs content area 288–1412; video 644px (target: timeline spans the whole content area, left and right (±4px))
+PASS   2 Timeline stretches edge to edge (9:16) — measured: timeline 288–1412 (1124px) vs content area 288–1412; video 235px (target: same for a tall video (±4px))
+PASS   3 Video a little smaller — measured: 396px of 900px = 44% (target: 16:9 video ≤46% of window height)
+PASS   4 Little space between video and clips — measured: 82px (target: video bottom → clips row ≤84px)
+PASS   5 Controls beside the video — measured: all 7 beside the video (target: Zoom, Speed, Sound, Text, Split, Comment, Tools left or right of the video, level with it)
+PASS   6 Page scrolls, no inner scroller — measured: moved 195px (room 195px); inner scrollers: none (target: wheel over the timeline moves the page ≥100px; timeline is in no scroll box)
+PASS   7 No scrollbars anywhere — measured: none visible (target: every scrolling box hides its bar (scrollbar-width: none or ::-webkit-scrollbar 0))
+PASS   8 Timeline keeps its rounded corners — measured: radii 12/12/12/12; sticky 0; corner vs inside luma 0.94/0.18@y400 0.94/0.18@y269 (target: radius ≥12px on all four corners, nothing sticky on it, corners cut at any scroll)
+PASS   9 Taller clip row — measured: 88px (target: 80–120px)
+PASS  10 Clips visibly divided — measured: 14.0px between 2 clips (target: gap between separate clips ≥12px)
+PASS  11 Neutral grey page, white panels — measured: page rgb(239,239,239); sidebar rgb(239,239,239); panel rgb(255,255,255) (target: page bg light grey (R−B ≤3, L 0.90–0.97); sidebar the same family; panels white)
+PASS  12 No grayish-purple fills — measured: none (target: no light lavender background on any visible element)
+PASS  13 Small, consistent colour set — measured: 8 fills: 240,240,240×16 252,252,252×9 228,228,228×2 96,96,240×2 72,72,72×2 180,180,180×1 48,48,48×1 144,144,252×1 (target: ≤14 distinct fills at rest (step 12))
+PASS  14 Hover colours — measured: 30 hovered, 1 hover fills (228,228,228); coloured: none (target: controls share ≤3 hover fills, all neutral greys)
+PASS  15 Project rows spaced, not touching — measured: 3 rows, smallest gap 6.0px; selected fill n/a (target: ≥4px between rows; selected fill neutral)
+PASS  16 Alignment: sidebar edges — measured: left edges 16.0 / 16.0 / 16.0 (spread 0.0); right edges 243.0 / 243.0; How it works x 8.0 (target: Import, Projects, rows and How it works share left/right edges (±1px))
+PASS  17 Alignment: editor column — measured: left spread 0.0px, right spread 0.0px over 3 boxes; video centre 0.0px off the timeline's; side columns start 0.0px from the video's top (target: timeline and panels share both edges (±1px); the video is centred over them; side columns start level with the video)
+PASS  18 Find sounds opens in place — measured: starts 98px (button 98px) → 992px in 231ms, 10.2×, monotonic true, anchored true, shift below 0.0px (target: search grows out of the button in 120–400ms, ≥1.8× wider, anchored, nothing below moves)
+PASS  19 Favorite click is a preloaded click sound — measured: HTTP 200 audio/wav, 0.50s, listed in audio.ts: true (target: /sounds/favorite-click.wav served, <1 s, offered in the sound list)
+PASS  20 Alignment: left column — measured: 9 items; box left spread 0.0px, text left spread 0.0px (target: the title, the Edit/Style switch and every tool share one left edge for their boxes; the title and tools share one for their text (±1px))
+PASS  21 Alignment: right column — measured: 7 controls; right-edge spread 0.0px (target: every control in the right column shares one right edge (±1px))
+PASS  22 Tall video keeps the clips on screen — measured: video 396px tall (44% of 900px), clips row 494–582px (target: a 9:16 project: the clips row is fully visible at load (bottom ≤ window height) and the video ≤ 70% of window height)
+PASS  23 Scaling the video leaves the timeline alone — measured: video 644→863px; timeline 288/1124 → 288/1124 (target: making the video bigger (divider, 3 steps) changes the video by ≥20px; the timeline keeps its edges (±1px))
+PASS  24 Zooming the timeline keeps it full width — measured: timeline 288/1124 → 288/1124px; sideways overflow 0px (ruler text 30 chars) (target: after 3 steps of zoom in the timeline keeps its edges (±1px) and the page does not scroll sideways)
+PASS  25 On top lane is short, like a title label — measured: layer block 28px, clip row 88px (32%) (target: a layer's block is 20px up to 34% of the clip row's height)
+PASS  26 Lane rows drag to reorder — measured: Speed was above Text (776 < 818); now Speed 818 / Text 776; grip opacity at rest 0.45 (target: dragging the Speed label below the Text row swaps their order, and the labels show a grip at rest)
+PASS  27 Lane blocks drag — measured: Zoom 60px, Speed 60px, Text 60px, Sound 60px, On top 60px (target: zoom, speed, text, sound and On top blocks each move ≥30px when dragged 60px right)
+PASS  28 Edit / Style is a toggle, not another list — measured: row Δy 0px; track fill alpha 1.00 (differs true); radius 10px; tool button fill alpha 0.00 (target: both tabs share a row inside one filled track (radius ≥8, fill differs from the page); the tool list has no such track)
+
+28/28 passed (69 s)

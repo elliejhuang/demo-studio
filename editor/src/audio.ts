@@ -7,7 +7,7 @@ import { trackSound, type RecTrack, type TrackSource } from './recorder'
 export { normalizeMusic }
 
 // Sounds are named by where they come from:
-//   builtin/<name>  one of the four sounds that ship with the editor (editor/public/sounds)
+//   builtin/<name>  one of the sounds that ship with the editor (editor/public/sounds)
 //   library/<file>  a file in your sound library (the audio/ folder), imported or found online
 export type SoundId = string
 
@@ -76,6 +76,7 @@ export interface ClickSound {
 
 export const BUILTIN_SOUNDS: { id: SoundId; title: string }[] = [
   { id: 'builtin/click', title: 'Click' },
+  { id: 'builtin/favorite-click', title: 'Favorite click' },
   { id: 'builtin/pop', title: 'Pop' },
   { id: 'builtin/whoosh', title: 'Whoosh' },
   { id: 'builtin/ding', title: 'Ding' },

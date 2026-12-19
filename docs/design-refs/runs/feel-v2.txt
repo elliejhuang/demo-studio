@@ -1,0 +1,32 @@
+
+
+Demo Studio feel test — http://localhost:5195, Chrome headless 1440x900 @2x
+
+PASS   4 Row heights and label sizes — measured: clips row 88px; lanes zoom-lane 36, speed-lane 36, text 36, sound 40px; smallest label 12px (.tl-lanename) (target: clips row 80-120px (taller since 17 Dec, like iMovie); lanes <=40px; labels >=11px)
+PASS   5 Gaps between clips and at cuts — measured: smallest gap between clips 11px, at a cut 28px (target: gap between separate clips >=6px; gap at a cut >=6px)
+PASS   1 No persistent edge handles; thin handles when selected — measured: unselected handles >2px: none; selected edge bars 3px wide (2 found) (target: unselected: no handle >2px; selected: edge bars <=4px)
+PASS   6 Selection outline and playhead thickness — measured: selection outline 2px; playhead 2px (target: selection outline <=2px; playhead 1-2px)
+PASS   3 Trim cursor on edges, not on the body — measured: selL=ew-resize selR=ew-resize selBody=grab unselL=ew-resize unselR=ew-resize unselBody=grab (target: edge hover: ew/col-resize or trim cursor (selected and unselected clip); body: not)
+PASS   7 Sharp filmstrip thumbnails — measured: fitted: 8 frames, min 2 natural px per CSS px, aspect err 0.04%, stretch 0.04%; zoomed 4x: 7 frames, min 2 natural px per CSS px, aspect err 0.04%, stretch 0.04% (target: each frame >= CSS size x 2 x 0.95 natural px; aspect +-2%, not stretched; zoomed 4x: density doesn't drop)
+PASS   2 Edge hit zones, narrow clips stay deletable — measured: c1 zones L 7px R 8px; narrow clip 7px wide (its middle is the clip): zones L 0px R 0px (limit 1.75px), selected on click true, still selected on 2nd middle click true, Delete removed it true (target: 6-8px zone inside each edge; on a <24px clip each zone <=25% of it; middle click selects, Delete removes)
+PASS   8 No layout shift and fast paint while trimming — measured: max row shift 0px; pointermove->paint median 5.8ms over 13 moves (p90 27.6ms, 0 moves with no repaint; a direct DOM write in this browser: 0.2ms) (target: other rows keep their y (+-0.5px); pointermove->paint median <16ms)
+PASS   9 Trim readout while dragging an edge — measured: readout "−0.85s" -> "−1.69s" (updates: true) (target: a new length/delta readout shows during the drag and updates)
+PASS  10 Trimming ripples later clips live — measured: next clip moved -84px during the drag (edge dragged 84px left) (target: the next clip moves before pointerup)
+PASS  11 Snapping to the playhead, N toggles it — measured: snapping on: edge 0.27px from playhead; after N (switch true->false): edge 5.81px from playhead (target: edge released within 6px of the playhead lands on it (<=1.5px); with N off it does not; N flips the Snapping switch)
+PASS  12 Comma / period nudge one frame (Shift: 10) — measured: . +1 frames, Shift+. +10 frames, , -1 frames (target: . +1 frame (0.03s), Shift+. +10 frames, , -1 frame (+-0.006s))
+PASS  13 After ⌘B the left piece stays selected — measured: left piece selected true, right piece selected false (selected: c1#0) (target: left piece selected, right piece not)
+PASS  14 Bare Z does not add a zoom; ⌘Z still undoes — measured: zooms: before 1 (saved 1), after Z 1 (saved 1), after toolbar Zoom 2, after ⌘Z 1 (target: zooms unchanged after Z; ⌘Z removes a just-added zoom)
+PASS  15 Move a zoom by its middle; resize by its edge — measured: middle drag +40px: t 4->4.81s, length 2.3->2.3s, block 114.16px->114.16px; edge drag +30px: length 2.3->2.9s (target: middle drag: length unchanged (+-1 frame) and moved; edge drag: length changes)
+PASS  16 Speed drag commits on release — measured: clips moved/resized up to 0px during the drag, 38px after release (target: clip widths unchanged during the drag (+-0.5px), changed after pointerup)
+PASS  17 Right-click speed for a whole clip — measured: items 0.5x true 2x true 4x true; 2x: slot 149px->74px (x0.5); after ⌘Z 135px (target: menu has 0.5x, 2x, 4x; 2x halves the clip (+-5%); one ⌘Z restores (+-1px))
+PASS  18 Volume line on a clip (dim, not just mute) — measured: saved volume 0.85 (on true); readout while dragging: "88% · −1.1 dB" (target: a draggable volume line; dragging down lowers saved volume and shows a readout while dragging)
+PASS  19 Mute / Unmute in the right-click menu — measured: "Mute" -> sound on false; "Unmute" -> sound on true (target: menu item toggles the saved mute, both ways)
+PASS  20 Detach audio — measured: via menu: new audio item edit.audio[0] (start 12.75), block at clip start true, clip sound muted true; after reload: item true, muted true (target: separate audio block at the clip start (12.75s +-1 frame, or within 3px on screen), clip sound muted, survives reload)
+PASS  21 Timeline follows playback smoothly — measured: 166 frames; clock 0:04.3 -> 0:07.2; biggest backwards move 0px; biggest jump 49px (limit 254px); frames with playhead off view 0 (target: over 3 s: never scrolls back, no jump >1/4 view width per frame, playhead stays visible)
+PASS  22 Skimming tracks the pointer, layers preview — measured: fit: worst 0.01px, zoomed out: worst 0.01px (limit 1.65px); layer video 0.75s -> 2.25s (expected +1.5s) (target: playhead within max(1px, 1 frame) of the pointer at fit and zoomed out; skimming over a layer changes its video frame)
+PASS  25 Chapter (marker) name field is styled — measured: field: radius 8px, padding 12px, border 0px none, bg rgb(239, 239, 239); app .text: radius 8px, padding 12px, bg rgb(239, 239, 239) (target: not the browser default: radius >=4px, padding >=4px, no inset border; matches the app's .text inputs)
+PASS  23 The row you just added to moves right under the clips — measured: first lane after Zoom: zoom, after Text: text, after Zoom again: zoom (target: after toolbar Zoom: Zoom first; then Text: Text first; then Zoom: Zoom first)
+PASS  24 Picture zoom takes 1.1x and zooms out below 1x — measured: typed 1.1 -> saved 1.1, recording box 110% of the frame; typed 0.8 -> saved 0.8, recording box 80% of the frame (target: level input accepts 1.1 and 0.8 (saved); at 0.8x the recording's box gets smaller (<0.9 of the frame))
+PASS  26 Import images (PNG and JPG) — measured: PNG -> image; JPG -> image; dropped PNG -> image (target: import route makes a still recording for each; a PNG dropped on the timeline becomes a clip)
+
+26/26 passed (51 s)

@@ -427,7 +427,7 @@ const checks = []
 const check = (id, name, target, run, opts = {}) => checks.push({ id, name, target, run, ...opts })
 
 // Group A: a fresh project, nothing changes.
-check(4, 'Row heights and label sizes', 'clips row 48-56px; lanes <=40px; labels >=11px', async () => {
+check(4, 'Row heights and label sizes', 'clips row 80-120px (taller since 17 Dec, like iMovie); lanes <=40px; labels >=11px', async () => {
   const m = await ev(() => {
     const clips = document.querySelector('.ptl-clips')?.getBoundingClientRect().height ?? null
     const lanes = [...document.querySelectorAll('.tl-lane')].map((e) => ({ c: e.className.split(' ').slice(1, 2).join(''), h: e.getBoundingClientRect().height })).filter((l) => l.h > 0)
@@ -443,7 +443,7 @@ check(4, 'Row heights and label sizes', 'clips row 48-56px; lanes <=40px; labels
     return { clips, lanes, minFont: fonts[0] ?? null }
   })
   const maxLane = Math.max(...m.lanes.map((l) => l.h))
-  const ok = m.clips >= 48 && m.clips <= 56 && maxLane <= 40 && (m.minFont?.f ?? 99) >= 11
+  const ok = m.clips >= 80 && m.clips <= 120 && maxLane <= 40 && (m.minFont?.f ?? 99) >= 11
   return [ok, `clips row ${fmtPx(m.clips)}; lanes ${m.lanes.map((l) => `${l.c} ${r2(l.h)}`).join(', ')}px; smallest label ${m.minFont ? `${m.minFont.f}px (.${m.minFont.c})` : 'n/a'}`]
 })
 
@@ -955,9 +955,11 @@ check(17, 'Right-click speed for a whole clip', 'menu has 0.5x, 2x, 4x; 2x halve
   await page.keyboard.press('Meta+z')
   await sleep(500)
   const undone = await tileByKey('c3#0')
-  const ratio = after.w / before.w
+  // A clip is drawn 14px (CLIP_GAP) narrower than the time it takes up, so halve the slot, not the box.
+  const SLOT_GAP = 14
+  const ratio = (after.w + SLOT_GAP) / (before.w + SLOT_GAP)
   const ok = has['0.5'] && has[2] && has[4] && Math.abs(ratio - 0.5) <= 0.05 && Math.abs(undone.w - before.w) <= 1
-  return [ok, `items 0.5x ${has['0.5']} 2x ${has[2]} 4x ${has[4]}; 2x: width ${fmtPx(before.w)}->${fmtPx(after.w)} (x${r2(ratio)}); after ⌘Z ${fmtPx(undone.w)}`]
+  return [ok, `items 0.5x ${has['0.5']} 2x ${has[2]} 4x ${has[4]}; 2x: slot ${fmtPx(before.w + SLOT_GAP)}->${fmtPx(after.w + SLOT_GAP)} (x${r2(ratio)}); after ⌘Z ${fmtPx(undone.w)}`]
 }, { reset: true })
 
 check(18, 'Volume line on a clip (dim, not just mute)', 'a draggable volume line; dragging down lowers saved volume and shows a readout while dragging', async () => {
@@ -1104,7 +1106,10 @@ check(22, 'Skimming tracks the pointer, layers preview', 'playhead within max(1p
   await sleep(150)
   const pps = (await pxPerSec()) ?? 50
   const framePx = pps / FPS
-  const clips = await rectOf('.ptl-clips')
+  const clips0 = await rectOf('.ptl-clips')
+  // Over the clips themselves; the empty add-media slot at the row's end is not part of the video.
+  const lastRight = await ev(() => Math.max(...[...document.querySelectorAll('.ptl-clip')].map((e) => e.getBoundingClientRect().right)))
+  const clips = { ...clips0, w: lastRight - clips0.x }
   const measure = async () => {
     let worst = 0
     for (const f of [0.08, 0.21, 0.37, 0.52, 0.66, 0.8]) {

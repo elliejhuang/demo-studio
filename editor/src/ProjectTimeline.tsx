@@ -37,11 +37,13 @@ const MIN_WIN = 1 // the closest you can zoom the timeline, in seconds (closer o
 
 // Vertical layout. The rows take these heights inline, so drags and pop-ups always know them.
 const RULER_H = 28
-const MAIN_H = 52 // the clips row; a layer's block is the same height
+const MAIN_H = 88 // the clips row (tall enough to read the frames, like iMovie)
 const LANE_GAP = 6
-const OV_ROW = MAIN_H + LANE_GAP // one overlay track: a block as tall as a clip, and a gap
-const OV_EMPTY = 44 // the empty overlay track shown before there are any layers
+const OV_H = 28 // a Clips 2+ block (a layer) is a title-label strip, about a third of a clip's height
+const OV_ROW = OV_H + LANE_GAP // one overlay track: a block, and a gap
+const OV_EMPTY = OV_H // the empty overlay track shown before there are any layers
 const LANE_H = 36
+const TEXT_GAP = 4 // between stacked text rows (Text 1, Text 2 …)
 const AUDIO_H = 40 // the Clip audio row (detached sound)
 const SOUND_H = 40 // sound effects as tags, with the music bar under them
 const FOCUS_H = 72 // the zoom lane with one zoom opened up
@@ -50,7 +52,7 @@ const END_ROOM = 120 // px kept free after the last clip (fitted view): where fi
 // Pieces of one clip with a cut between them sit this far apart, so the cut reads at a glance;
 // clips next to each other keep a hairline gap.
 const CUT_GAP = 28
-const CLIP_GAP = 6
+const CLIP_GAP = 14 // clearly divided, like iMovie
 const CUT_CARD_W = 168
 // The trim zone inside each edge of a clip: 7px, or under a quarter of a narrow clip (half a
 // pixel spare for where the browser rounds the edge to), so its middle still selects it.
@@ -145,8 +147,11 @@ interface Props {
   areaAspect: number // the recording area's width / height, for the layouts
   // A drag starts (true) and ends (false): everything it changes undoes in one step.
   onGesture?: (on: boolean) => void
-  // The play button and the tools, in a slim row at the top of the timeline box.
-  header?: React.ReactNode
+  // The play button and clock, and the tools: the editor shows them beside and under the video, not
+  // inside the timeline box. They're drawn into those places (see `hosts`) from here, where their state lives.
+  transport?: React.ReactNode
+  toolbar?: React.ReactNode
+  hosts?: { transport: HTMLElement | null; tools: HTMLElement | null; icons: HTMLElement | null }
   // Undo, as an icon at the right of that row, beside the light / dark switch.
   undo?: { can: boolean; run: () => void }
   // Right-click on the timeline: the menu of tools, at that moment (project time t).
@@ -732,8 +737,29 @@ export function ProjectTimeline(p: Props) {
   const ovShown = tracks > 0 || drag?.kind === 'tile' || !!dropping
   const ovH = tracks ? tracks * OV_ROW : liftingTile ? OV_ROW : ovShown ? OV_EMPTY : 0
   const zoomLaneH = focusView ? FOCUS_H : LANE_H
+  // Text that overlaps in time gets a row each (Text 1, Text 2 …), packed first-fit by start time, so
+  // two labels over the same stretch never sit on top of each other. Blur and spotlight boxes pack in too.
+  const textRow = new Map<string, number>()
+  const textRowCount = (() => {
+    const items = [
+      ...project.overlays.map((o) => ({ k: `t:${o.id}`, a: o.start, b: o.end })),
+      ...(project.boxes ?? []).map((m) => ({ k: `m:${m.id}`, a: m.start, b: m.end })),
+    ].sort((x, y) => x.a - y.a || x.b - y.b || (x.k < y.k ? -1 : 1))
+    const ends: number[] = []
+    for (const it of items) {
+      let r = ends.findIndex((e) => e <= it.a + 1e-6)
+      if (r < 0) {
+        r = ends.length
+        ends.push(0)
+      }
+      ends[r] = it.b
+      textRow.set(it.k, r)
+    }
+    return Math.max(1, ends.length)
+  })()
+  const textH = textRowCount * LANE_H + (textRowCount - 1) * TEXT_GAP
   const clipAudio = project.audio ?? []
-  const rowH: Record<RowId, number> = { layers: ovH, clips: MAIN_H, audio: clipAudio.length ? AUDIO_H : 0, zoom: zoomLaneH, speed: LANE_H, text: LANE_H, sound: SOUND_H }
+  const rowH: Record<RowId, number> = { layers: ovH, clips: MAIN_H, audio: clipAudio.length ? AUDIO_H : 0, zoom: zoomLaneH, speed: LANE_H, text: textH, sound: SOUND_H }
   const tops = rowTops(rowOrder, rowH)
   const ovTop = tops.layers
   const mainTop = tops.clips
@@ -803,6 +829,20 @@ export function ProjectTimeline(p: Props) {
   // Whether a row (or its name) glides to where it's shown: the others always do while one is
   // dragged; the dragged one only as it settles into place.
   const rowMoves = (id: RowId) => !!rowDrag && (rowDrag.id !== id || rowDrag.settle) && !still()
+  // The names shown in the gutter for a row: one each, except the overlay tracks (Clips 2, Clips 3 …, one
+  // per track, the clips row being Clips 1) and stacked text rows (Text 1, Text 2 …).
+  const rowLabels = (id: RowId): { key: string; text: string; dy: number; h: number }[] => {
+    if (id === 'clips') return [{ key: 'c', text: tracks > 0 ? 'Clips 1' : ROW_NAMES.clips, dy: 0, h: rowH.clips }]
+    if (id === 'layers') {
+      if (!tracks) return [{ key: 'l', text: 'Clips 2', dy: 0, h: rowH.layers }]
+      return Array.from({ length: tracks }, (_, k) => {
+        const t = tracks - 1 - k // the top track is the highest number
+        return { key: `l${t}`, text: `Clips ${t + 2}`, dy: k * OV_ROW + 3, h: OV_H }
+      })
+    }
+    if (id === 'text' && textRowCount > 1) return Array.from({ length: textRowCount }, (_, r) => ({ key: `t${r}`, text: `Text ${r + 1}`, dy: r * (LANE_H + TEXT_GAP), h: LANE_H }))
+    return [{ key: id, text: ROW_NAMES[id], dy: 0, h: rowH[id] }]
+  }
   const rowStyle = (id: RowId): React.CSSProperties => ({
     order: rowOrder.indexOf(id),
     margin: 0,
@@ -841,8 +881,7 @@ export function ProjectTimeline(p: Props) {
     // The page scrolls under the pinned video: near the top of what's in view (just under the
     // video) or near the bottom, it scrolls along, so a row can be taken anywhere. The timeline
     // is measured afresh each time, since it moves as the page scrolls.
-    const scroller = rootRef.current?.closest('.work, main') as HTMLElement | null
-    const pinned = rootRef.current?.querySelector('.ptl-head')
+    const scroller = rootRef.current?.closest('main') as HTMLElement | null
     const place = () => {
       const y = clamp(lastY - ref.current!.getBoundingClientRect().top - grab, RULER_H - 24, lowest + 24)
       to = slots.reduce((best, t, k) => (Math.abs(t - y) < Math.abs(slots[best] - y) ? k : best), from)
@@ -853,8 +892,7 @@ export function ProjectTimeline(p: Props) {
       raf = requestAnimationFrame(edge)
       if (!moved || !scroller) return
       const m = scroller.getBoundingClientRect()
-      const pin = pinned?.getBoundingClientRect()
-      const viewTop = pin && pin.bottom > m.top ? pin.bottom : m.top
+      const viewTop = m.top
       const zone = 48
       const step =
         lastY < viewTop + zone ? -Math.ceil((viewTop + zone - lastY) / 4) : lastY > m.bottom - zone ? Math.ceil((lastY - (m.bottom - zone)) / 4) : 0
@@ -884,9 +922,9 @@ export function ProjectTimeline(p: Props) {
       if (done) return
       done = true
       cancelAnimationFrame(raf)
-      window.removeEventListener('pointermove', mv)
-      window.removeEventListener('pointerup', up)
-      window.removeEventListener('pointercancel', away)
+      window.removeEventListener('pointermove', mv, true)
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', away, true)
       window.removeEventListener('keydown', esc, true)
       window.removeEventListener('blur', away)
       if (!moved) return
@@ -903,9 +941,10 @@ export function ProjectTimeline(p: Props) {
         still() ? 0 : ROW_MS,
       )
     }
-    window.addEventListener('pointermove', mv)
-    window.addEventListener('pointerup', up)
-    window.addEventListener('pointercancel', away)
+    // Capture phase: the row's name stops pointer moves from reaching the timeline (they'd skim), which also kept them from the window.
+    window.addEventListener('pointermove', mv, true)
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', away, true)
     window.addEventListener('keydown', esc, true)
     window.addEventListener('blur', away)
   }
@@ -1089,7 +1128,12 @@ export function ProjectTimeline(p: Props) {
       // Wider gaps either side of a cut (the tile next door is more of the same clip).
       const l = (k > 0 && tiles[k - 1].clip.id === t.clip.id ? CUT_GAP : CLIP_GAP) / 2
       const r = (k < tiles.length - 1 && tiles[k + 1].clip.id === t.clip.id ? CUT_GAP : CLIP_GAP) / 2
-      return { left: `calc(${lp(t.start)} + ${l}px)`, width: `max(6px, calc(${lw(t.start, t.end)} - ${l + r}px))` }
+      // A tiny clip gives up at most a quarter of itself to each gap, so it never overlaps its neighbours.
+      const W = lw(t.start, t.end)
+      const gl = `min(${l}px, calc(${W} * 0.25))`
+      const gr = `min(${r}px, calc(${W} * 0.25))`
+      // Whole pixels, so a narrow clip's 1px trim zones sit squarely on the pixel grid.
+      return { left: `round(calc(${lp(t.start)} + ${gl}), 1px)`, width: `round(max(6px, calc(${W} - ${gl} - ${gr})), 1px)` }
     }
     const g = CLIP_GAP / 2
     // The dragged tiles themselves stay in the row as empty slots where they'd land (the copy
@@ -1975,7 +2019,7 @@ export function ProjectTimeline(p: Props) {
   return (
     <div
       ref={rootRef}
-      className={`timeline ptl ${light ? 'light' : ''} ${p.header ? 'has-head' : ''} ${dropping ? `dropping drop-${dropping.zone}` : ''}`}
+      className={`timeline ptl ${light ? 'light' : ''} ${dropping ? `dropping drop-${dropping.zone}` : ''}`}
       onDragOver={(e) => {
         if (![...e.dataTransfer.types].includes('Files')) return
         e.preventDefault()
@@ -1995,47 +2039,46 @@ export function ProjectTimeline(p: Props) {
         else p.onAddFiles(files, d.to)
       }}
     >
-      {p.header && (
-        <div className="ptl-head">
-          {p.header}
-          {/* Skimming, snapping, Undo and light / dark: one group at the right that wraps as one. */}
-          <div className="ptl-icons">
-            <button
-              type="button"
-              className={`ptl-theme ptl-pref ${skimming ? 'on' : ''}`}
-              onClick={() => togglePref('skimming')}
-              aria-pressed={skimming}
-              aria-label="Skimming"
-              title={skimming ? 'Skimming on: the playhead follows the pointer (S)' : 'Skimming off (S)'}
-            >
-              <SkimGlyph />
-            </button>
-            <button
-              type="button"
-              className={`ptl-theme ptl-pref ${snapping ? 'on' : ''}`}
-              onClick={() => togglePref('snapping')}
-              aria-pressed={snapping}
-              aria-label="Snapping"
-              title={snapping ? 'Snapping on (N). Hold Option to skip it once' : 'Snapping off (N)'}
-            >
-              <SnapGlyph />
-            </button>
-            {p.undo && (
-              <button type="button" className="ptl-theme ptl-undo" disabled={!p.undo.can} onClick={p.undo.run} aria-label="Undo" title="Undo the last change (⌘Z)">
-                <UndoGlyph />
+      {p.hosts?.transport && p.transport && createPortal(p.transport, p.hosts.transport)}
+      {p.hosts?.tools && p.toolbar && createPortal(p.toolbar, p.hosts.tools)}
+      {p.hosts?.icons && createPortal(
+        <div className="ptl-icons">
+              <button
+                type="button"
+                className={`ptl-theme ptl-pref ${skimming ? 'on' : ''}`}
+                onClick={() => togglePref('skimming')}
+                aria-pressed={skimming}
+                aria-label="Skimming"
+                title={skimming ? 'Skimming on: the playhead follows the pointer (S)' : 'Skimming off (S)'}
+              >
+                <SkimGlyph />
               </button>
-            )}
-            <button
-              type="button"
-              className="ptl-theme"
-              onClick={flipTheme}
-              aria-label={light ? 'Dark timeline' : 'Light timeline'}
-              title={light ? 'Dark timeline' : 'Light timeline'}
-            >
-              {light ? <MoonGlyph /> : <SunGlyph />}
-            </button>
-          </div>
-        </div>
+              <button
+                type="button"
+                className={`ptl-theme ptl-pref ${snapping ? 'on' : ''}`}
+                onClick={() => togglePref('snapping')}
+                aria-pressed={snapping}
+                aria-label="Snapping"
+                title={snapping ? 'Snapping on (N). Hold Option to skip it once' : 'Snapping off (N)'}
+              >
+                <SnapGlyph />
+              </button>
+              {p.undo && (
+                <button type="button" className="ptl-theme ptl-undo" disabled={!p.undo.can} onClick={p.undo.run} aria-label="Undo" title="Undo the last change (⌘Z)">
+                  <UndoGlyph />
+                </button>
+              )}
+              <button
+                type="button"
+                className="ptl-theme"
+                onClick={flipTheme}
+                aria-label={light ? 'Dark timeline' : 'Light timeline'}
+                title={light ? 'Dark timeline' : 'Light timeline'}
+              >
+                {light ? <MoonGlyph /> : <SunGlyph />}
+              </button>
+            </div>,
+        p.hosts.icons,
       )}
       <div
         className={`tl ${dragging ? 'dragging' : ''}`}
@@ -2085,24 +2128,26 @@ export function ProjectTimeline(p: Props) {
                 ‹ All zooms
               </button>
             ) : (
-              <span
-                key={id}
-                className={`tl-lanename movable ${rowDrag?.id === id ? 'lifted' : ''}`}
-                style={{ top: shownTops[id], height: rowH[id], transition: rowMoves(id) ? `top ${ROW_MS}ms ${ROW_EASE}` : undefined }}
-                title={`Drag to move the ${ROW_NAMES[id]} row up or down`}
-                onPointerDown={pressRowName(id)}
-                onPointerMove={(e) => e.stopPropagation()}
-                onContextMenu={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  setRowMenu({ x: e.clientX, y: e.clientY })
-                }}
-              >
-                <span className="row-grip" aria-hidden>
-                  <GripGlyph />
+              rowLabels(id).map((lb) => (
+                <span
+                  key={`${id}:${lb.key}`}
+                  className={`tl-lanename movable ${rowDrag?.id === id ? 'lifted' : ''}`}
+                  style={{ top: shownTops[id] + lb.dy, height: lb.h, transition: rowMoves(id) ? `top ${ROW_MS}ms ${ROW_EASE}` : undefined }}
+                  title={`Drag to move the ${lb.text} row up or down`}
+                  onPointerDown={pressRowName(id)}
+                  onPointerMove={(e) => e.stopPropagation()}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setRowMenu({ x: e.clientX, y: e.clientY })
+                  }}
+                >
+                  <span className="row-grip" aria-hidden>
+                    <GripGlyph />
+                  </span>
+                  {lb.text}
                 </span>
-                {ROW_NAMES[id]}
-              </span>
+              ))
             ),
           )}
         </div>
@@ -2151,7 +2196,7 @@ export function ProjectTimeline(p: Props) {
           )}
           {dropping?.zone === 'layer' && inV(dropping.t) && (
             <span className="ov-drop" style={{ left: lp(dropping.t), top: tracks ? trackTop(Math.min(dropping.track, tracks)) - ovTop + 3 : 0 }}>
-              On top from {fmt(dropping.t)}
+              {`Clips ${(tracks ? Math.min(dropping.track, tracks) : 0) + 2}`} from {fmt(dropping.t)}
             </span>
           )}
           {Array.from({ length: tracks }, (_, r) => (
@@ -2169,7 +2214,7 @@ export function ProjectTimeline(p: Props) {
                 key={l.id}
                 className={`tl-block layer ${on ? 'on' : ''} ${moving ? 'moving' : ''} ${moving && drag.zone === 'main' ? 'leaving' : ''}`}
                 data-id={l.id}
-                style={{ ...blockAt(l.start, l.end), top, height: MAIN_H, bottom: 'auto' }}
+                style={{ ...blockAt(l.start, l.end), top, height: OV_H, bottom: 'auto' }}
                 onPointerDown={dragLayer(l, 'move')}
                 title={`${info?.name ?? l.media}, on top of the video. Double-click for its settings. Drag to move it, up or down to change its track, into the main row to put it back in the sequence. Drag its edges to choose when it shows.`}
               >
@@ -2182,6 +2227,7 @@ export function ProjectTimeline(p: Props) {
                 {info && (
                   <Waveform media={l.media} on={info.hasSound && l.sound.on} a={l.offset} b={l.offset + (l.end - l.start) * l.rate} rate={l.rate} widthPx={((l.end - l.start) / vlen) * w} />
                 )}
+                <span className="ptl-name">{info?.name ?? l.media}</span>
                 {info?.hasSound && !drag && (
                   <VolumeLine value={l.sound.volume} muted={!l.sound.on} onChange={(v) => p.setLayers((ls) => ls.map((x) => (x.id === l.id ? { ...x, sound: { ...x.sound, volume: v } } : x)))} onGesture={p.onGesture} />
                 )}
@@ -2213,7 +2259,7 @@ export function ProjectTimeline(p: Props) {
           {ghostTile && drag?.kind === 'tile' && drag.zone === 'track' && (
             <div
               className="tl-block layer ghost"
-              style={{ left: lp(drag.start), width: lw(drag.start, Math.min(drag.start + ghostTile.end - ghostTile.start, total - (ghostTile.end - ghostTile.start))), top: (tracks ? trackTop(drag.track) - ovTop : 0) + 3, height: MAIN_H, bottom: 'auto' }}
+              style={{ left: lp(drag.start), width: lw(drag.start, Math.min(drag.start + ghostTile.end - ghostTile.start, total - (ghostTile.end - ghostTile.start))), top: (tracks ? trackTop(drag.track) - ovTop : 0) + 3, height: OV_H, bottom: 'auto' }}
             />
           )}
         </div>
@@ -2229,7 +2275,9 @@ export function ProjectTimeline(p: Props) {
             const cutAway = trimCut(t)
             const tilePx = ((t.end - t.start) / vlen) * w
             // Its width on screen, less the gaps either side.
-            const boxPx = Math.max(6, tilePx - ((k > 0 && tiles[k - 1].clip.id === t.clip.id ? CUT_GAP : CLIP_GAP) + (k < tiles.length - 1 && tiles[k + 1].clip.id === t.clip.id ? CUT_GAP : CLIP_GAP)) / 2)
+            const gapL = Math.min((k > 0 && tiles[k - 1].clip.id === t.clip.id ? CUT_GAP : CLIP_GAP) / 2, tilePx * 0.25)
+            const gapR = Math.min((k < tiles.length - 1 && tiles[k + 1].clip.id === t.clip.id ? CUT_GAP : CLIP_GAP) / 2, tilePx * 0.25)
+            const boxPx = Math.max(6, tilePx - gapL - gapR)
             return (
               <div
                 key={t.key}
@@ -2291,8 +2339,10 @@ export function ProjectTimeline(p: Props) {
                     style={cutAway.which === 'l' ? { left: 0, width: `${cutAway.f * 100}%` } : { left: `${cutAway.f * 100}%`, right: 0 }}
                   />
                 )}
-                {!drag && (
+                {!drag && boxPx >= 8 && (
                   <>
+                    {/* Under 8px a clip is too small to trim by its edges (a 1px zone can't be hit); it stays one
+                        target (select, move, Delete) until you zoom in. */}
                     {/* Trim zones inside each edge, on every clip (a quarter of a narrow clip at most, so
                         its middle still selects it). Nothing shows until you hover one; a selected clip
                         has thin bars. */}
@@ -2336,7 +2386,11 @@ export function ProjectTimeline(p: Props) {
               </div>
             )
           })}
-          {insertAt !== null && <span className="ptl-insert" style={{ left: lp(insertAt) }} />}
+          {/* Where a dragged layer would land in the sequence: a purple shadow its own length. (A dragged clip's own slot is the shadow.) */}
+          {insertAt !== null && drag?.kind === 'layer' && (() => {
+            const ly = p.layers.find((x) => x.id === drag.id)
+            return <span className="ptl-insert" style={{ left: lp(insertAt), width: ly ? lw(0, ly.end - ly.start) : undefined }} />
+          })()}
           {/* While an edge is dragged: the clip's new length and how much it changed, by the edge. */}
           {trim &&
             (() => {
@@ -2601,7 +2655,10 @@ export function ProjectTimeline(p: Props) {
           )}
         </div>
 
-        <div className={`tl-lane text ${focusView ? 'dim' : ''}${rowCls('text')}`} style={{ height: LANE_H, ...rowStyle('text') }} onPointerDown={() => setSelected(null)}>
+        <div className={`tl-lane text ${focusView ? 'dim' : ''}${rowCls('text')}`} style={{ height: textH, ...rowStyle('text') }} onPointerDown={() => setSelected(null)}>
+          {Array.from({ length: textRowCount }, (_, r) => (
+            <div key={`s${r}`} className="tl-stripe" style={{ top: r * (LANE_H + TEXT_GAP), height: LANE_H }} />
+          ))}
           {joins.map((t, i) => (
             <span key={`j${i}`} className="ptl-join" style={{ left: lp(t) }} />
           ))}
@@ -2609,7 +2666,7 @@ export function ProjectTimeline(p: Props) {
             const on = selected?.kind === 'text' && selected.id === o.id
             if (o.start >= len) return null
             return (
-              <div key={o.id} className={`tl-block text ${on ? 'on' : ''}`} style={blockAt(o.start, o.end)} onPointerDown={dragText(o, 'move')} title="Drag to move it. Click to change the text and look.">
+              <div key={o.id} className={`tl-block text ${on ? 'on' : ''}`} style={{ ...blockAt(o.start, o.end), top: (textRow.get(`t:${o.id}`) ?? 0) * (LANE_H + TEXT_GAP) + 4, bottom: 'auto', height: LANE_H - 8 }} onPointerDown={dragText(o, 'move')} title="Drag to move it. Click to change the text and look.">
                 <span className={`edge l ${on ? 'bar' : ''}`} title="Drag to change when the text appears" onPointerDown={dragText(o, 'l')} />
                 <span className="tl-text">{o.text}</span>
                 <span className={`edge r ${on ? 'bar' : ''}`} title="Drag to change when the text goes" onPointerDown={dragText(o, 'r')} />
@@ -2620,7 +2677,7 @@ export function ProjectTimeline(p: Props) {
             const on = selected?.kind === 'mask' && selected.id === m.id
             if (m.start >= len) return null
             return (
-              <div key={m.id} className={`tl-block text tl-mask ${m.kind} ${on ? 'on' : ''}`} style={blockAt(m.start, m.end)} onPointerDown={dragMask(m, 'move')} title="Drag to move it. Move and resize the box on the video.">
+              <div key={m.id} className={`tl-block text tl-mask ${m.kind} ${on ? 'on' : ''}`} style={{ ...blockAt(m.start, m.end), top: (textRow.get(`m:${m.id}`) ?? 0) * (LANE_H + TEXT_GAP) + 4, bottom: 'auto', height: LANE_H - 8 }} onPointerDown={dragMask(m, 'move')} title="Drag to move it. Move and resize the box on the video.">
                 <span className={`edge l ${on ? 'bar' : ''}`} onPointerDown={dragMask(m, 'l')} />
                 <span className="tl-text">{MASK_TITLES[m.kind]}</span>
                 <span className={`edge r ${on ? 'bar' : ''}`} onPointerDown={dragMask(m, 'r')} />
@@ -2670,7 +2727,7 @@ export function ProjectTimeline(p: Props) {
         </div>
 
         </div>
-        {rowDrag && !rowDrag.settle && <div className="row-drop" style={{ top: landTop - LANE_GAP / 2 }} />}
+        {rowDrag && !rowDrag.settle && <div className="row-shadow" style={{ top: landTop, height: rowH[rowDrag.id] }} />}
 
         {p.range && p.range.b > vs && p.range.a < vs + vlen && (
           <div className="tl-range" style={{ left: lp(Math.max(p.range.a, vs)), width: `${((Math.min(p.range.b, vs + vlen) - Math.max(p.range.a, vs)) / vlen) * 100}%` }}>
@@ -2824,7 +2881,7 @@ export function ProjectTimeline(p: Props) {
           <TextPopover
             key={selText.id}
             overlay={selText}
-            style={popPlace((selText.start + selText.end) / 2, textTop + LANE_H, Math.min(TEXT_POP_W, w || TEXT_POP_W))}
+            style={popPlace((selText.start + selText.end) / 2, textTop + textH, Math.min(TEXT_POP_W, w || TEXT_POP_W))}
             onChange={(patch) => patchText(selText.id, patch)}
             captions={p.captions?.popover(selText)}
           />
@@ -2904,7 +2961,7 @@ function useOpenUp(ref: React.RefObject<HTMLDivElement | null>, style: React.CSS
     el.style.top = `${down}px`
     el.classList.remove('up')
     const r = el.getBoundingClientRect()
-    const area = el.closest('.work')?.getBoundingClientRect()
+    const area = el.closest('main')?.getBoundingClientRect()
     const bottom = Math.min(window.innerHeight, area?.bottom ?? Infinity) - 8
     if (r.bottom <= bottom) return
     const shift = laneTop - 8 - el.offsetHeight - down

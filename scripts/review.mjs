@@ -30,7 +30,7 @@ const CURSOR_SMOOTHINGS = ['off', 'smooth', 'smoother'] // editor/src/cursor.ts
 const ZOOM_EASINGS = ['spring', 'smooth', 'snappy', 'linear'] // editor/src/zoom.ts
 const AUDIO = path.join(ROOT, 'audio')
 const LIBRARY = path.join(AUDIO, 'library.json')
-const BUILTIN = ['click', 'pop', 'whoosh', 'ding']
+const BUILTIN = ['click', 'favorite-click', 'pop', 'whoosh', 'ding']
 // Text overlays: the looks the editor knows (editor/src/overlay.ts), and what it fills in when a field is left out.
 const TEXT = {
   presets: { plain: 'white text with a soft shadow', dark: 'white text on a dark label', light: 'dark text on a light label' },

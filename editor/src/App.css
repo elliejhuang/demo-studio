@@ -5,8 +5,8 @@
   text-align: left;
 }
 aside {
-  border-right: 1px solid #d9d9dd;
-  background: #efece6;
+  border-right: 1px solid #e5e5e5;
+  background: #efefef;
   padding: 20px 16px;
   overflow: auto;
 }
@@ -18,7 +18,7 @@ aside h2 {
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: #6b6862;
+  color: #676767;
   margin: 0 0 8px;
 }
 aside ul {
@@ -32,10 +32,10 @@ aside li {
   border-radius: 8px;
 }
 aside li:hover {
-  background: #dedee2;
+  background: #e5e5e5;
 }
 aside li.active {
-  background: #dcdcf7;
+  background: #e5e5e5;
 }
 aside li button {
   border: 0;
@@ -59,7 +59,7 @@ main {
   gap: 16px;
 }
 .muted {
-  color: #6b6862;
+  color: #676767;
 }
 .error {
   color: #c00;
@@ -82,7 +82,7 @@ main {
   position: absolute;
   container-type: inline-size;
   overflow: hidden;
-  background: #000;
+  background: #000000;
 }
 .stage video,
 .stage canvas {
@@ -102,7 +102,7 @@ main {
 .controls button {
   width: 72px;
   padding: 8px 0;
-  border: 1px solid #ccc;
+  border: 1px solid #cccccc;
   border-radius: 8px;
   background: #fff;
   font: inherit;
@@ -119,10 +119,10 @@ main {
   will-change: transform;
 }
 .panel {
-  border: 1px solid #dcdce0;
+  border: 1px solid #e5e5e5;
   border-radius: 12px;
   padding: 16px 16px;
-  background: #fafafa;
+  background: #f8f8f8;
 }
 .panel-head {
   display: flex;
@@ -174,7 +174,7 @@ main {
   padding: 3px;
   margin-bottom: 12px;
   border-radius: 8px;
-  background: #efece6;
+  background: #efefef;
 }
 .tabs button {
   box-sizing: border-box;
@@ -223,7 +223,7 @@ main {
 .field .text {
   font: inherit;
   padding: 8px 8px;
-  border: 1px solid #cfcfd4;
+  border: 1px solid #d1d1d1;
   border-radius: 8px;
   background: #fff;
 }
@@ -245,14 +245,14 @@ main {
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: #1c1b18;
+  background: #1a1a1a;
   color: #fff;
   display: grid;
   place-items: center;
   cursor: pointer;
 }
 .controls .icon-btn:hover {
-  background: #33333b;
+  background: #363636;
 }
 .icon-btn svg {
   width: 20px;
@@ -273,7 +273,7 @@ main {
 .tl-toolbar button,
 .row-actions button,
 .chips button {
-  border: 1px solid #cfcfd4;
+  border: 1px solid #d1d1d1;
   border-radius: 8px;
   background: #fff;
   padding: 8px 12px;
@@ -287,7 +287,7 @@ main {
   margin-top: 8px;
 }
 .chips button.on {
-  background: #dcdcf7;
+  background: #e5e5e5;
   border-color: #b5b5ee;
 }
 .row-actions {
@@ -317,10 +317,10 @@ main {
   top: 5px;
   height: 14px;
   padding-left: 4px;
-  border-left: 1px solid #c4c4ca;
+  border-left: 1px solid #c6c6c6;
   font-size: 11px;
   line-height: 14px;
-  color: #8a8a92;
+  color: #8d8d8d;
   pointer-events: none;
 }
 .tl-strip {
@@ -355,7 +355,7 @@ main {
   position: relative;
   height: 42px;
   margin-top: 10px;
-  background: linear-gradient(#dcdce0, #dcdce0) center / 100% 1px no-repeat;
+  background: linear-gradient(#e5e5e5, #e5e5e5) center / 100% 1px no-repeat;
 }
 .tl-lanename {
   position: absolute;
@@ -364,7 +364,7 @@ main {
   font-size: 11px;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #9a9aa2;
+  color: #9d9d9d;
   pointer-events: none;
 }
 .tl-block {
@@ -486,20 +486,20 @@ main {
   border-bottom: 1px solid var(--cb);
 }
 .chrome.light {
-  --strip: #dee1e6;
-  --bar: #ffffff;
-  --omni: #f1f3f4;
-  --ink: #3c4043;
-  --sub: #5f6368;
-  --cb: #dadce0;
+  --strip: #e5e5e5;
+  --bar: #fff;
+  --omni: #efefef;
+  --ink: #404040;
+  --sub: #636363;
+  --cb: #e5e5e5;
 }
 .chrome.dark {
-  --strip: #202124;
-  --bar: #35363a;
-  --omni: #202124;
-  --ink: #e8eaed;
-  --sub: #9aa0a6;
-  --cb: #3c4043;
+  --strip: #222222;
+  --bar: #373737;
+  --omni: #222222;
+  --ink: #efefef;
+  --sub: #a0a0a0;
+  --cb: #404040;
 }
 .chrome-tabs {
   flex: 0 0 44%;
@@ -736,15 +736,15 @@ main {
   height: 18px;
   border: 0;
   border-radius: 8px;
-  background: #e2e2e7;
-  color: #444;
+  background: #e5e5e5;
+  color: #444444;
   font: inherit;
   font-size: 11px;
   cursor: pointer;
   animation: fade-in 0.3s;
 }
 .tl-back:hover {
-  background: #d6d6dd;
+  background: #e5e5e5;
 }
 .tl-focusband {
   position: absolute;
@@ -781,14 +781,14 @@ main {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #6a6a74;
+  color: #6d6d6d;
   font: inherit;
   font-size: 12px;
   padding: 3px 8px;
   cursor: pointer;
 }
 .pop-actions button:hover {
-  background: #efeff2;
+  background: #efefef;
 }
 .pop-fields {
   display: grid;
@@ -819,7 +819,7 @@ main {
 kbd {
   font: inherit;
   font-size: 11px;
-  color: #777;
+  color: #777777;
   margin-left: 4px;
 }
 /* iMovie-style pieces on the filmstrip */
@@ -856,7 +856,7 @@ kbd {
   width: 140px;
   height: 6px;
   border-radius: 3px;
-  background: #dcdce0;
+  background: #e5e5e5;
   overflow: hidden;
 }
 .progress span {
@@ -945,7 +945,7 @@ aside li .name-input {
 .scrub::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 3px;
-  background: linear-gradient(to right, #5b5bf0 var(--pos), #d2d2d8 var(--pos));
+  background: linear-gradient(to right, #5b5bf0 var(--pos), #d4d4d4 var(--pos));
 }
 .scrub::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -1009,7 +1009,7 @@ aside li .name-input {
   gap: 4px;
   padding: 3px;
   border-radius: 8px;
-  background: #efece6;
+  background: #efefef;
 }
 .controls .tl-toolbar button {
   border: 0;
@@ -1032,11 +1032,11 @@ aside li .name-input {
   margin-bottom: 10px;
 }
 .pop-parts button {
-  border: 1px solid #d4d4da;
+  border: 1px solid #d6d6d6;
   border-radius: 999px;
   padding: 3px 11px;
   background: #fff;
-  color: #777;
+  color: #777777;
   font: inherit;
   font-size: 12px;
   cursor: pointer;
@@ -1093,7 +1093,7 @@ aside li .name-input {
   border-radius: 8px;
 }
 .versions-pop li:hover {
-  background: #f7f5f1;
+  background: #efefef;
 }
 .versions-pop .v-main {
   min-width: 0;
@@ -1122,8 +1122,8 @@ aside li .name-input {
   padding: 0 16px;
   border: 0;
   border-radius: var(--ctl-r);
-  background: #efece6;
-  color: #1c1b18;
+  background: #efefef;
+  color: #1a1a1a;
   font: inherit;
   font-size: 13px;
   line-height: 1;
@@ -1136,7 +1136,7 @@ aside li .name-input {
 .panel .btn:hover:not(:disabled),
 .versions .btn:hover:not(:disabled),
 .versions .status-pick:hover {
-  background: #dcdce0;
+  background: #e5e5e5;
 }
 .btn.primary,
 .export-bar button.primary {
@@ -1154,8 +1154,8 @@ aside li .name-input {
   cursor: default;
 }
 .btn.primary:disabled {
-  background: #efece6;
-  color: #8a8a94;
+  background: #efefef;
+  color: #8d8d8d;
   font-weight: 400;
   opacity: 1;
 }
@@ -1234,7 +1234,7 @@ aside li .name-input {
   font-weight: 600;
   letter-spacing: -0.015em;
   line-height: 1;
-  color: #1c1b18;
+  color: #1a1a1a;
   border-radius: 8px;
 }
 .title-btn {
@@ -1260,7 +1260,7 @@ aside li .name-input {
   margin-left: 0.28em;
 }
 .title-btn:hover {
-  background: #efece6;
+  background: #efefef;
 }
 .title-input {
   padding: 0 9px;
@@ -1283,12 +1283,12 @@ aside li .confirm-row {
 }
 aside li .confirm-row span {
   flex: 1;
-  color: #555;
+  color: #555555;
 }
 aside li .confirm-row button {
   padding: 5px 12px;
   border-radius: 8px;
-  background: #efece6;
+  background: #efefef;
 }
 aside li .confirm-row button.danger {
   background: #c0292d;
@@ -1324,8 +1324,8 @@ aside li .confirm-row button.danger {
   padding: 0 12px;
   border: 0;
   border-radius: var(--ctl-r, 8px);
-  background: #efece6;
-  color: #1c1b18;
+  background: #efefef;
+  color: #1a1a1a;
   font: inherit;
   font-size: 13px;
   line-height: 1;
@@ -1340,7 +1340,7 @@ aside li .confirm-row button.danger {
 .reset-btn:hover:not(:disabled),
 .export-bar a.btn:hover,
 .file input:hover::file-selector-button {
-  background: #dcdce0;
+  background: #e5e5e5;
 }
 .reset-btn:disabled {
   opacity: 0.45;
@@ -1348,7 +1348,7 @@ aside li .confirm-row button.danger {
 }
 .file input {
   font-size: 13px;
-  color: #6a6a74;
+  color: #6d6d6d;
 }
 .file input::file-selector-button {
   margin-right: 10px;
@@ -1359,7 +1359,7 @@ aside li .confirm-row button.danger {
 }
 .chips button.on,
 .pop-parts button.on {
-  background: #dcdcf7;
+  background: #e5e5e5;
   color: #3a3ab8;
 }
 
@@ -1443,7 +1443,7 @@ aside li .confirm-row button.danger {
   margin-top: 4px;
   padding: 2px;
   border-radius: 8px;
-  background: #efece6;
+  background: #efefef;
   width: fit-content;
 }
 .stepper button {
@@ -1456,7 +1456,7 @@ aside li .confirm-row button.danger {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #1c1b18;
+  color: #1a1a1a;
   font: inherit;
   font-size: 15px;
   line-height: 1;
@@ -1496,7 +1496,7 @@ aside li .confirm-row button.danger {
 }
 .stepper .unit {
   font-size: 12px;
-  color: #6a6a74;
+  color: #6d6d6d;
 }
 
 /* On / off switch. */
@@ -1516,7 +1516,7 @@ aside li .confirm-row button.danger {
   width: 30px;
   height: 18px;
   border-radius: 8px;
-  background: #cfcfd6;
+  background: #d1d1d1;
   transition: background 0.15s;
 }
 .toggle .knob::after {
@@ -1564,16 +1564,16 @@ aside li .confirm-row button.danger {
   padding: 0 30px 0 12px;
   border: 0;
   border-radius: 8px;
-  background: #efece6
+  background: #efefef
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23555' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
     no-repeat right 11px center;
-  color: #1c1b18;
+  color: #1a1a1a;
   font: inherit;
   font-size: 13px;
   cursor: pointer;
 }
 .field select.select:hover {
-  background-color: #dcdce0;
+  background-color: #e5e5e5;
 }
 
 /* Auto zoom settings fold away under the timeline. */
@@ -1591,7 +1591,7 @@ details.fold > summary::before {
   content: '›';
   display: inline-block;
   width: 10px;
-  color: #6a6a74;
+  color: #6d6d6d;
   transition: transform 0.15s;
 }
 details.fold[open] > summary::before {
@@ -1667,7 +1667,7 @@ details.fold > summary .small {
   padding: 12px 12px;
   border-radius: 10px;
   background: #fff;
-  color: #1c1b18;
+  color: #1a1a1a;
   font-size: 13px;
   font-weight: 400;
   line-height: 1.4;
@@ -1685,7 +1685,7 @@ details.fold > summary .small {
 .pin-form textarea {
   box-sizing: border-box;
   width: 100%;
-  border: 1px solid #dcdce0;
+  border: 1px solid #e5e5e5;
   border-radius: 8px;
   padding: 8px;
   font: inherit;
@@ -1717,7 +1717,7 @@ details.fold > summary .small {
   gap: 12px;
   padding: 12px 16px;
   border-radius: 10px;
-  background: #ecebfd;
+  background: #efefef;
   color: #2a2a8a;
   font-size: 13px;
 }
@@ -1752,7 +1752,7 @@ details.fold > summary .small {
   box-shadow: 0 0 0 2px #5b5bf0;
 }
 .comment-list li.done .comment-body p:first-child {
-  color: #6b6862;
+  color: #676767;
   text-decoration: line-through;
 }
 .comment-n {
@@ -1823,7 +1823,7 @@ details.fold > summary .small {
   cursor: grab;
 }
 .controls .tl-toolbar button.on {
-  background: #dcdcf7;
+  background: #e5e5e5;
   color: #2a2aa8;
 }
 
@@ -1833,10 +1833,10 @@ details.fold > summary .small {
   height: 32px;
   border-radius: 8px;
   background: transparent;
-  color: #1c1b18;
+  color: #1a1a1a;
 }
 .controls .icon-btn:hover {
-  background: #efece6;
+  background: #efefef;
 }
 .controls .icon-btn svg {
   width: 18px;
@@ -1867,7 +1867,7 @@ details.fold > summary h3 {
   margin-left: 4px;
   padding: 1px 7px;
   border-radius: 8px;
-  background: #ecebfd;
+  background: #efefef;
   color: #3a3ab8;
   font-size: 12px;
   font-weight: 600;
@@ -1881,17 +1881,17 @@ details.fold > summary h3 {
   padding: 8px 8px;
   border-radius: 8px;
   background: transparent;
-  border-top: 1px solid #f0f0f2;
+  border-top: 1px solid #efefef;
 }
 .comment-list li:first-child {
   border-top: 0;
 }
 .comment-list li:hover {
-  background: #f7f7f9;
+  background: #f8f8f8;
 }
 .comment-list li.on {
   box-shadow: none;
-  background: #f1f1fd;
+  background: #efefef;
 }
 .comment-body p {
   margin: 0;
@@ -1933,7 +1933,7 @@ details.fold > summary .small {
 .fold-body {
   margin: 0;
   padding: 0 16px 16px;
-  border-top: 1px solid #f0f0f2;
+  border-top: 1px solid #efefef;
   padding-top: 16px;
 }
 .fold-body .fields {
@@ -2013,7 +2013,7 @@ details.fold > summary .small {
    tall, the label in a fixed column so the controls line up. A search opens in its row; what
    it finds, and your sounds, are listed under the row, lined up with the controls. */
 .panel.audio .audio-sec + .audio-sec {
-  border-top: 1px solid #efeff2;
+  border-top: 1px solid #efefef;
 }
 .panel.audio .audio-sec {
   border-radius: 8px;
@@ -2035,7 +2035,7 @@ details.fold > summary .small {
   flex: none;
   width: 56px;
   font-size: 12px;
-  color: #6a6a74;
+  color: #6d6d6d;
 }
 .panel.audio .audio-clip {
   margin-right: 2px;
@@ -2046,7 +2046,7 @@ details.fold > summary .small {
 .panel.audio .reset-btn.audio-icon {
   width: 28px;
   padding: 0;
-  color: #4a4a55;
+  color: #4e4e4e;
 }
 .panel.audio select.select {
   appearance: none;
@@ -2056,17 +2056,17 @@ details.fold > summary .small {
   padding: 0 30px 0 12px;
   border: 0;
   border-radius: 8px;
-  background: #efece6
+  background: #efefef
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23555' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
     no-repeat right 11px center;
-  color: #1c1b18;
+  color: #1a1a1a;
   font: inherit;
   font-size: 13px;
   text-overflow: ellipsis;
   cursor: pointer;
 }
 .panel.audio select.select:hover {
-  background-color: #dcdce0;
+  background-color: #e5e5e5;
 }
 .panel.audio .chips {
   gap: 4px;
@@ -2081,12 +2081,12 @@ details.fold > summary .small {
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: #efece6;
-  color: #1c1b18;
+  background: #efefef;
+  color: #1a1a1a;
   cursor: pointer;
 }
 .play-mini:hover {
-  background: #dcdce0;
+  background: #e5e5e5;
 }
 /* "Find music" / "Find sounds" open into this box, in the same place, taking the rest of the row. */
 .audio-search {
@@ -2100,22 +2100,22 @@ details.fold > summary .small {
   margin: 0;
   padding: 0 4px 0 12px;
   border-radius: 8px;
-  background: #ececef;
+  background: #efefef;
   transition: background 0.12s, box-shadow 0.12s;
 }
 .audio-search:hover {
-  background: #e6e6e9;
+  background: #e5e5e5;
 }
 .audio-search:focus-within {
   background: #fff;
   box-shadow: 0 0 0 2px #5b5bf0;
 }
 .audio-search input::placeholder {
-  color: #6b6862;
+  color: #676767;
 }
 .audio-search-glyph {
   flex: none;
-  color: #6b6862;
+  color: #676767;
 }
 .audio-search input {
   flex: 1;
@@ -2125,7 +2125,7 @@ details.fold > summary .small {
   border: 0;
   outline: none;
   background: transparent;
-  color: #1c1b18;
+  color: #1a1a1a;
   font: inherit;
   font-size: 13px;
 }
@@ -2143,12 +2143,12 @@ details.fold > summary .small {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #6a6a74;
+  color: #6d6d6d;
   cursor: pointer;
 }
 .audio-search-close:hover {
-  background: #efece6;
-  color: #1c1b18;
+  background: #efefef;
+  color: #1a1a1a;
 }
 /* Under a row, lined up with its controls (past the label column). */
 .audio-sec > .audio-list,
@@ -2175,7 +2175,7 @@ details.fold > summary .small {
   gap: 8px;
   min-height: 28px;
   padding: 4px 0;
-  border-top: 1px solid #f1f1f3;
+  border-top: 1px solid #efefef;
 }
 .audio-list li:first-child {
   border-top: 0;
@@ -2237,7 +2237,7 @@ details.fold > summary .small {
   padding: 0 12px;
   border: 0;
   border-radius: 8px;
-  background: #f1f1f3;
+  background: #efefef;
   font: inherit;
   font-size: 13px;
 }
@@ -2326,8 +2326,8 @@ details.fold > summary .small {
   padding: 7px 12px;
   border: 0;
   border-radius: 8px;
-  background: #f1f1f3;
-  color: #1c1b18;
+  background: #efefef;
+  color: #1a1a1a;
   font: inherit;
   font-size: 13px;
   line-height: 1.35;
@@ -2441,7 +2441,7 @@ details.fold > summary .small {
 aside.dropping {
   outline: 2px dashed #5b5bf0;
   outline-offset: -8px;
-  background: #e4e4f4;
+  background: #e5e5e5;
 }
 
 /* ---- Multi-clip projects ---- */
@@ -2473,7 +2473,7 @@ aside.dropping {
   position: relative;
   height: 44px;
   border-radius: 10px;
-  background: #f1f1f3;
+  background: #efefef;
   cursor: pointer;
 }
 .ptl-clip {
@@ -2482,7 +2482,7 @@ aside.dropping {
   bottom: 0;
   border-radius: 8px;
   overflow: hidden;
-  background: #d4d4da;
+  background: #d6d6d6;
   cursor: grab;
   touch-action: none;
 }
@@ -2518,7 +2518,7 @@ aside.dropping {
   background: rgba(255, 255, 255, 0.9);
   font-size: 11px;
   line-height: 14px;
-  color: #3a3a42;
+  color: #3d3d3d;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2581,7 +2581,7 @@ aside.dropping {
   background: #5b5bf0;
 }
 .timeline.ptl.light .ptl-clip .edge:not(.bar):not(.trimming)::after {
-  background: #1c1b18;
+  background: #1a1a1a;
 }
 .ptl-insert {
   position: absolute;
@@ -2597,7 +2597,7 @@ aside.dropping {
   position: absolute;
   top: 8px;
   bottom: 0;
-  border-left: 1px dashed #c4c4ca;
+  border-left: 1px dashed #c6c6c6;
   pointer-events: none;
 }
 .ptl.dropping .tl {
@@ -2612,10 +2612,10 @@ aside.dropping {
   flex-wrap: wrap;
   gap: 8px;
   font-size: 12px;
-  color: #5a5a62;
+  color: #5d5d5d;
 }
 .clip-head strong {
-  color: #1c1b18;
+  color: #1a1a1a;
   font-weight: 600;
 }
 .clip-head .clip-name {
@@ -2631,10 +2631,10 @@ aside.dropping {
   margin-left: 6px;
   padding: 0 8px;
   border-radius: 6px;
-  background: #efece6;
+  background: #efefef;
   font-size: 11px;
   line-height: 16px;
-  color: #5f5c57;
+  color: #5b5b5b;
   white-space: nowrap;
 }
 
@@ -2819,7 +2819,7 @@ aside.dropping {
 /* Layers lane: each layer a filmstrip block, purple when selected. */
 .tl-block.layer {
   overflow: hidden;
-  background: #d4d4da;
+  background: #d6d6d6;
 }
 .tl-block.layer.on {
   z-index: 3;
@@ -2851,7 +2851,7 @@ aside.dropping {
 }
 .chips.layout-chips button {
   padding: 0 5px;
-  color: #6b6862;
+  color: #676767;
 }
 .chips.layout-chips button.on {
   color: #5b5bf0;
@@ -2899,7 +2899,7 @@ aside.dropping {
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #9a9aa2;
+  color: #9d9d9d;
 }
 .pick-grid {
   display: grid;
@@ -2918,21 +2918,21 @@ aside.dropping {
   padding: 4px;
   border: 0;
   border-radius: 8px;
-  background: #efece6;
+  background: #efefef;
   font: inherit;
   font-size: 11px;
-  color: #3a3a42;
+  color: #3d3d3d;
   cursor: pointer;
 }
 .pick-item:hover {
-  background: #dcdcf7;
+  background: #e5e5e5;
 }
 .pick-item .ptl-thumb {
   position: relative;
   display: block;
   height: 48px;
   border-radius: 6px;
-  background-color: #cfcfd6;
+  background-color: #d1d1d1;
   background-size: cover;
   background-repeat: no-repeat;
   background-position: center;
@@ -2972,7 +2972,7 @@ aside.dropping {
   margin-bottom: 4px;
 }
 .ov-tracks.empty {
-  border: 1px dashed #d4d4da;
+  border: 1px dashed #d6d6d6;
   border-radius: 8px;
   box-sizing: border-box;
 }
@@ -2983,7 +2983,7 @@ aside.dropping {
   align-items: center;
   justify-content: center;
   font-size: 11px;
-  color: #a0a0a8;
+  color: #a3a3a3;
   pointer-events: none;
   white-space: nowrap;
 }
@@ -2992,7 +2992,7 @@ aside.dropping {
   left: 0;
   right: 0;
   border-radius: 8px;
-  background: #f4f4f6;
+  background: #efefef;
 }
 .ov-row + .ov-row {
   box-shadow: 0 -1px 0 #fff;
@@ -3057,7 +3057,7 @@ aside.dropping {
 /* Taken out: a hollow ring, readable on light and dark footage. */
 .tl-tick.hidden {
   background: rgba(255, 255, 255, 0.9);
-  border: 2px solid #8a8a94;
+  border: 2px solid #8d8d8d;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9);
 }
 .tl-tick.on {
@@ -3115,8 +3115,8 @@ aside.dropping {
   margin-top: 8px;
 }
 .btn.save-btn:disabled {
-  background: #efece6;
-  color: #8a8a92;
+  background: #efefef;
+  color: #8d8d8d;
 }
 
 /* The stage sits in a wrapper with a layer over it for the selected box's outline, its corner
@@ -3245,8 +3245,8 @@ body.box-dragging * {
   height: 28px;
   padding: 0 12px 0 4px;
   border-radius: 8px;
-  background: #efece6;
-  color: #1c1b18;
+  background: #efefef;
+  color: #1a1a1a;
   font-size: 13px;
   line-height: 1;
   white-space: nowrap;
@@ -3254,7 +3254,7 @@ body.box-dragging * {
   transition: background-color 120ms ease, transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 .color-swatch:hover {
-  background: #dcdce0;
+  background: #e5e5e5;
 }
 .color-swatch:active {
   transform: scale(0.97);
@@ -3281,7 +3281,7 @@ body.box-dragging * {
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
 }
 .color-swatch .hex {
-  color: #6a6a74;
+  color: #6d6d6d;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
@@ -3323,7 +3323,7 @@ body.box-dragging * {
   width: 36px;
   height: 28px;
   padding: 0;
-  border: 1px solid #cfcfd4;
+  border: 1px solid #d1d1d1;
   border-radius: 8px;
   background: #fff;
   font: inherit;
@@ -3359,7 +3359,7 @@ body.box-dragging * {
    what clicking does; the examples are chips that start a comment with their words. */
 .comments .ideas {
   margin-top: 12px;
-  border-top: 1px solid #ececef;
+  border-top: 1px solid #efefef;
 }
 .ideas-toggle {
   display: flex;
@@ -3370,7 +3370,7 @@ body.box-dragging * {
   padding: 0;
   border: 0;
   background: transparent;
-  color: #1c1b18;
+  color: #1a1a1a;
   font: inherit;
   font-size: 13px;
   font-weight: 500;
@@ -3382,7 +3382,7 @@ body.box-dragging * {
   flex: none;
   width: 12px;
   height: 12px;
-  color: #6b6862;
+  color: #676767;
   transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 .ideas.open .ideas-toggle .caret {
@@ -3390,14 +3390,14 @@ body.box-dragging * {
 }
 .ideas-toggle .ideas-hint {
   margin-left: auto;
-  color: #6b6862;
+  color: #676767;
   font-weight: 400;
   font-size: 12px;
 }
 @media (hover: hover) and (pointer: fine) {
   .ideas-toggle:hover .caret,
   .ideas-toggle:hover .ideas-hint {
-    color: #1c1b18;
+    color: #1a1a1a;
   }
 }
 .ideas-toggle:focus-visible {
@@ -3431,7 +3431,7 @@ body.box-dragging * {
 .idea-group h4 {
   margin: 0;
   padding-top: 7px;
-  color: #6b6862;
+  color: #676767;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.05em;
@@ -3451,8 +3451,8 @@ body.box-dragging * {
   padding: 0 12px;
   border: 0;
   border-radius: 8px;
-  background: #f1f1f3;
-  color: #2a2a31;
+  background: #efefef;
+  color: #2c2c2c;
   font: inherit;
   font-size: 12px;
   line-height: 1;
@@ -3461,7 +3461,7 @@ body.box-dragging * {
   transition: background-color 120ms ease, transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 .idea-chip:hover {
-  background: #e4e4f8;
+  background: #e5e5e5;
   color: #3a3ab8;
 }
 .idea-chip:active {
@@ -3488,7 +3488,7 @@ body.box-dragging * {
   margin: 10px 0 0;
   padding: 8px 8px 8px 12px;
   border-radius: 8px;
-  background: #ededfb;
+  background: #efefef;
   color: #3a3ab8;
   font-size: 13px;
 }
@@ -3531,7 +3531,7 @@ body.box-dragging * {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #1c1b18;
+  color: #1a1a1a;
   font: inherit;
   font-size: 13px;
   line-height: 1;
@@ -3541,7 +3541,7 @@ body.box-dragging * {
 .ctx-menu button:hover,
 .ctx-menu button:focus-visible {
   outline: none;
-  background: #f0f0f2;
+  background: #efefef;
 }
 .ctx-menu button.danger {
   color: #c0292d;
@@ -3606,7 +3606,7 @@ body.box-dragging * {
   position: absolute;
   inset: 0;
   z-index: 40;
-  background: #000;
+  background: #000000;
   opacity: 0;
   pointer-events: none;
 }
@@ -3652,7 +3652,7 @@ body.box-dragging * {
   border: 0;
   border-radius: 6px;
   background: #fff;
-  color: #55555f;
+  color: #585858;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
   display: grid;
   place-items: center;
@@ -3672,7 +3672,7 @@ body.box-dragging * {
   color: #5b5bf0;
 }
 .ptl-joint:hover {
-  background: #f0f0f2;
+  background: #efefef;
 }
 .ptl-joint.on {
   background: #5b5bf0;
@@ -3694,9 +3694,9 @@ body.box-dragging * {
   line-height: 35px;
   text-align: center;
   text-overflow: ellipsis;
-  border: 1.5px dashed #c6c6ce;
+  border: 1.5px dashed #c9c9c9;
   border-radius: 8px;
-  color: #a9a9b3;
+  color: #acacac;
   font-size: 11px;
   white-space: nowrap;
   overflow: hidden;
@@ -3741,7 +3741,7 @@ body.box-dragging * {
   padding: 9px 16px 12px;
   border-radius: 10px;
   background: #fff;
-  color: #1c1b18;
+  color: #1a1a1a;
   font-size: 13px;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
   animation: toast-in 0.18s ease-out;
@@ -3761,7 +3761,7 @@ body.box-dragging * {
 
 /* The Text button's menu of ready-made titles. */
 .tl-toolbar .text-btn.on {
-  background: #dcdce0;
+  background: #e5e5e5;
 }
 .text-menu {
   display: grid;
@@ -3782,14 +3782,14 @@ body.box-dragging * {
   background: none;
   font: inherit;
   font-size: 13px;
-  color: #1c1b18;
+  color: #1a1a1a;
   text-align: left;
   cursor: pointer;
 }
 .text-menu button:hover,
 .text-menu button:focus-visible {
   outline: none;
-  background: #f0f0f2;
+  background: #efefef;
 }
 .text-menu kbd {
   margin-left: auto;
@@ -3812,14 +3812,14 @@ body.box-dragging * {
   width: 40px;
   height: 24px;
   border-radius: 4px;
-  background: #efece6;
+  background: #efefef;
 }
 .tpl-icon span {
   position: absolute;
   display: block;
   height: 3px;
   border-radius: 2px;
-  background: #55555f;
+  background: #585858;
 }
 .tpl-plain span {
   left: 13px;
@@ -3870,12 +3870,12 @@ body.box-dragging * {
   background: none;
   font: inherit;
   font-size: 12px;
-  color: #6b6862;
+  color: #676767;
   white-space: nowrap;
 }
 .save-label.dirty,
 .save-label.saving {
-  color: #6a6a74;
+  color: #6d6d6d;
 }
 .save-label.bad {
   color: #c0292d;
@@ -3903,19 +3903,19 @@ body.box-dragging * {
   background: none;
   font: inherit;
   font-size: 12px;
-  color: #6a6a74;
+  color: #6d6d6d;
   white-space: nowrap;
   cursor: pointer;
 }
 .versions .status-btn:hover,
 .versions .status-btn[aria-expanded='true'] {
-  background: #f0f0f2;
+  background: #efefef;
 }
 .status-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #b4b4bc;
+  background: #b7b7b7;
 }
 .status-btn.in_review .status-dot {
   background: #e0a100;
@@ -3956,11 +3956,11 @@ body.box-dragging * {
   background: none;
   font: inherit;
   font-size: 12px;
-  color: #6a6a74;
+  color: #6d6d6d;
   cursor: pointer;
 }
 .status-pop .link-btn:hover {
-  color: #1c1b18;
+  color: #1a1a1a;
   text-decoration: underline;
 }
 
@@ -3983,7 +3983,7 @@ body.box-dragging * {
   background: linear-gradient(135deg, #f7b267, #c9774a);
 }
 .look-film {
-  background: linear-gradient(135deg, #d9c7a7, #8f9a8c);
+  background: linear-gradient(135deg, #d9c7a7, #929292);
 }
 .look-clean {
   background: linear-gradient(135deg, #ffd166, #3a86ff);
@@ -3992,7 +3992,7 @@ body.box-dragging * {
   background: linear-gradient(135deg, #a7c7e7, #4a6fa5);
 }
 .look-bw {
-  background: linear-gradient(135deg, #e4e4e4, #3a3a3a);
+  background: linear-gradient(135deg, #e5e5e5, #3a3a3a);
 }
 .fade-row {
   flex-wrap: wrap;
@@ -4030,7 +4030,7 @@ body.box-dragging * {
   background: none;
   font: inherit;
   font-size: 13px;
-  color: #1c1b18;
+  color: #1a1a1a;
   cursor: pointer;
 }
 .color-toggle .caret {
@@ -4082,8 +4082,8 @@ body.box-dragging * {
   margin-top: 4px;
   padding: 12px 18px 18px calc(var(--gutter) + 18px);
   border-radius: 12px;
-  background: #2c2c31;
-  color: #ececf0;
+  background: #2e2e2e;
+  color: #efefef;
 }
 /* Zoomed in, a row cuts off what runs past its ends instead of spilling into the gutter.
    (overflow-x: clip, not hidden or clip-path: those would trap the pop-ups' stacking.) */
@@ -4111,7 +4111,7 @@ body.box-dragging * {
   font-weight: 500;
   letter-spacing: 0;
   text-transform: none;
-  color: #b7b7c1;
+  color: #bababa;
   white-space: nowrap;
   pointer-events: none;
 }
@@ -4119,10 +4119,10 @@ body.box-dragging * {
   top: 6px;
   height: 16px;
   padding-left: 5px;
-  border-left-color: #3a3a40;
+  border-left-color: #3c3c3c;
   font-size: 12px;
   line-height: 16px;
-  color: #e6e6ec;
+  color: #efefef;
   font-variant-numeric: tabular-nums;
 }
 .ptl .tl-comment {
@@ -4148,12 +4148,12 @@ body.box-dragging * {
 }
 .ptl .ptl-join {
   top: 0;
-  border-left-color: #4a4a52;
+  border-left-color: #4d4d4d;
 }
 /* Solid, so a dotted zoom-back underneath doesn't show through it. */
 .ptl .tl-block.zoom {
   background: #50507e;
-  color: #e6e6ff;
+  color: #e5e5e5;
 }
 .ptl .tl-block.speed {
   background: rgba(240, 160, 40, 0.34);
@@ -4172,7 +4172,7 @@ body.box-dragging * {
 }
 .ptl .tl-block.text {
   background: rgba(170, 185, 210, 0.24);
-  color: #e6ecf6;
+  color: #efefef;
 }
 .ptl .tl-block.text.on {
   background: rgba(170, 185, 210, 0.34);
@@ -4181,7 +4181,7 @@ body.box-dragging * {
   color: #d6e7ff;
 }
 .ptl .part.hold {
-  color: #e6e6ff;
+  color: #e5e5e5;
 }
 .ptl .part.out {
   color: #f6dcff;
@@ -4232,23 +4232,23 @@ body.box-dragging * {
   pointer-events: auto;
   padding: 0 8px;
   border-radius: 8px;
-  background: #3e3e45;
-  color: #ececf0;
+  background: #404040;
+  color: #efefef;
   font-size: 12px;
   white-space: nowrap;
 }
 .ptl .tl-back:hover {
-  background: #4c4c54;
+  background: #4f4f4f;
 }
 
 /* Overlay tracks above the clips row. Empty, it says what it's for, with room to read it. */
 .ptl .ov-tracks.empty {
-  border: 1.5px dashed #4f4f58;
+  border: 1.5px dashed #525252;
   border-radius: 10px;
 }
 .ptl .ov-hint {
   font-size: 13px;
-  color: #b3b3bd;
+  color: #b6b6b6;
 }
 .ptl .ov-row {
   border-radius: 10px;
@@ -4266,7 +4266,7 @@ body.box-dragging * {
 .ptl .ptl-clip,
 .ptl .tl-block.layer {
   border-radius: 8px;
-  background: #4a4a52;
+  background: #4d4d4d;
 }
 .ptl .ptl-name {
   left: 7px;
@@ -4274,7 +4274,7 @@ body.box-dragging * {
   font-size: 12px;
   line-height: 15px;
   border-radius: 6px;
-  color: #1c1b18;
+  color: #1a1a1a;
 }
 .ptl .ptl-clip:has(.ptl-wave) .ptl-name,
 .ptl .tl-block.layer:has(.ptl-wave) .ptl-name {
@@ -4290,9 +4290,9 @@ body.box-dragging * {
   align-items: center;
   justify-content: center;
   line-height: 1.2;
-  border-color: #4f4f58;
+  border-color: #525252;
   border-radius: 10px;
-  color: #a9a9b3;
+  color: #acacac;
   font-size: 12px;
   white-space: normal;
   text-align: center;
@@ -4335,7 +4335,7 @@ body.box-dragging * {
   height: 22px;
   margin: -11px 0 0 -1.5px;
   border-radius: 2px;
-  background: #6c6c76;
+  background: #6f6f6f;
   transition: background 0.15s, height 0.15s, margin 0.15s;
 }
 .ptl-cut:hover::before,
@@ -4361,7 +4361,7 @@ body.box-dragging * {
   padding: 8px 8px 8px 16px;
   border-radius: 12px;
   background: #fff;
-  color: #1c1b18;
+  color: #1a1a1a;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.12);
   font-size: 13px;
   animation: pop-in 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -4384,15 +4384,15 @@ body.box-dragging * {
   padding: 0 12px;
   border: 0;
   border-radius: 8px;
-  background: #efece6;
-  color: #1c1b18;
+  background: #efefef;
+  color: #1a1a1a;
   font: inherit;
   font-size: 13px;
   white-space: nowrap;
   cursor: pointer;
 }
 .cut-card button:hover {
-  background: #dcdce0;
+  background: #e5e5e5;
 }
 .cut-card button:focus-visible {
   outline: 2px solid #5b5bf0;
@@ -4419,7 +4419,7 @@ body.box-dragging * {
   border: 1.5px dashed rgba(160, 160, 255, 0.55);
   border-radius: 8px;
   background: transparent;
-  color: #d4d4ff;
+  color: #d4d4d4;
   font: inherit;
   font-size: 12px;
   display: flex;
@@ -4452,7 +4452,7 @@ body.box-dragging * {
 
 /* Pop-ups over the dark timeline keep dark text on white. */
 .ptl .tl-pop {
-  color: #1c1b18;
+  color: #1a1a1a;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.12);
 }
 
@@ -4488,7 +4488,7 @@ body.box-dragging * {
   height: auto;
   border-radius: 0;
   background: none;
-  color: #9a9aa3;
+  color: #9d9d9d;
   font-size: 12px;
   font-weight: 500;
   line-height: inherit;
@@ -4545,20 +4545,20 @@ body.box-dragging * {
   padding: 7px 8px;
   border: 0;
   border-radius: 8px;
-  background: #efece6;
+  background: #efefef;
   font-size: 13px;
   line-height: 1.2;
 }
 .export-panel .chips button:hover {
-  background: #dcdce0;
+  background: #e5e5e5;
 }
 .export-panel .chips button.on {
-  background: #dcdcf7;
+  background: #e5e5e5;
   color: #2a2aa8;
 }
 .export-panel .chip-sub {
   font-size: 11.5px;
-  color: #6a6a74;
+  color: #6d6d6d;
   font-variant-numeric: tabular-nums;
 }
 .export-panel .chips button.on .chip-sub {
@@ -4603,12 +4603,12 @@ aside[hidden] {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #55555f;
+  color: #585858;
   cursor: pointer;
 }
 .side-toggle:hover {
-  background: #dcdce0;
-  color: #1c1b18;
+  background: #e5e5e5;
+  color: #1a1a1a;
 }
 .side-toggle:focus-visible {
   outline: 2px solid #5b5bf0;
@@ -4626,8 +4626,8 @@ aside[hidden] {
   display: flex;
   justify-content: center;
   padding-top: 16px;
-  border-right: 1px solid #d9d9dd;
-  background: #efece6;
+  border-right: 1px solid #e5e5e5;
+  background: #efefef;
 }
 
 /* ---- Top bar: the project's name, Edit / Style, then review status, Versions, Undo, Saved and
@@ -4681,8 +4681,8 @@ aside[hidden] {
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: #ececf0;
-  color: #1c1b18;
+  background: #efefef;
+  color: #1a1a1a;
   cursor: pointer;
 }
 .ptl-head .icon-btn:hover {
@@ -4701,11 +4701,11 @@ aside[hidden] {
   min-width: 92px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  color: #ececf0;
+  color: #efefef;
   white-space: nowrap;
 }
 .ptl-clock span {
-  color: #a9a9b3;
+  color: #acacac;
 }
 .ptl-head .tl-toolbar {
   display: inline-flex;
@@ -4725,36 +4725,31 @@ aside[hidden] {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #ececf0;
+  color: #efefef;
   font: inherit;
   font-size: 13px;
   white-space: nowrap;
   cursor: pointer;
 }
 .ptl-head .tl-toolbar button:hover:not(:disabled) {
-  background: #4c4c54;
+  background: #4f4f4f;
 }
 .ptl-head .tl-toolbar button:disabled {
-  color: #8a8a94;
+  color: #8d8d8d;
   cursor: default;
 }
 /* A tool that's switched on (Comment) or open (Text's menu). */
-.ptl-head .tl-toolbar button.on,
-.ptl-head .tl-toolbar button.on:hover:not(:disabled) {
-  background: rgba(138, 138, 255, 0.24);
-  color: #dcdcff;
-}
 .ptl-head .tl-toolbar button:focus-visible {
   outline: 2px solid #8a8aff;
   outline-offset: -2px;
 }
 .ptl-head .tl-toolbar kbd {
   margin-left: 5px;
-  color: #a9a9b3;
+  color: #acacac;
 }
 .ptl-busy {
   font-size: 12px;
-  color: #a9a9b3;
+  color: #acacac;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4817,7 +4812,7 @@ aside[hidden] {
 }
 .ptl-more.open {
   background: #fff;
-  color: #1c1b18;
+  color: #1a1a1a;
 }
 .ptl-more:focus-visible {
   outline: 2px solid #8a8aff;
@@ -4987,13 +4982,13 @@ aside[hidden] {
   padding: 0;
   border: 0;
   border-radius: 8px;
-  background: #efece6;
-  color: #3a3a44;
+  background: #efefef;
+  color: #3d3d3d;
   font: inherit;
   cursor: pointer;
 }
 .side-icon:hover:not(:disabled) {
-  background: #dedee2;
+  background: #e5e5e5;
 }
 .side-icon:disabled {
   opacity: 0.4;
@@ -5013,7 +5008,7 @@ aside[hidden] {
 .side-icon.quiet,
 .versions .status-btn.side-icon {
   background: transparent;
-  color: #6b6862;
+  color: #676767;
 }
 span.side-icon.quiet {
   cursor: default;
@@ -5021,7 +5016,7 @@ span.side-icon.quiet {
 .side-icon.quiet:hover:not(:disabled),
 .versions .status-btn.side-icon:hover,
 .versions .status-btn.side-icon[aria-expanded='true'] {
-  background: #f0f0f2;
+  background: #efefef;
 }
 span.side-icon.quiet:hover {
   background: transparent;
@@ -5037,22 +5032,22 @@ span.side-icon.quiet:hover {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #b4b4bc;
+  background: #b7b7b7;
 }
 
 /* ---- Light timeline (the sun / moon button in its top row): a light grey panel for footage
    that's light itself. Text keeps at least 4.5:1 on the panel and its lanes. ---- */
 .timeline.ptl.light {
-  background: #f0f0f3;
-  color: #1c1b18;
+  background: #efefef;
+  color: #1a1a1a;
   box-shadow: inset 0 0 0 1px rgba(28, 27, 24, 0.1);
 }
 .timeline.ptl.light .tl-lanename {
-  color: #50505a;
+  color: #535353;
 }
 .timeline.ptl.light .tl-label {
-  border-left-color: #c4c4cc;
-  color: #5a5a64;
+  border-left-color: #c7c7c7;
+  color: #5d5d5d;
 }
 .timeline.ptl.light .tl-comment {
   background: #5b5bf0;
@@ -5066,13 +5061,13 @@ span.side-icon.quiet:hover {
 }
 .timeline.ptl.light .tl-lane,
 .timeline.ptl.light .ov-row {
-  background: #e4e4e9;
+  background: #e5e5e5;
 }
 .timeline.ptl.light .ptl-join {
-  border-left-color: #cfcfd6;
+  border-left-color: #d1d1d1;
 }
 .timeline.ptl.light .tl-block.zoom {
-  background: #d9d9fa;
+  background: #e5e5e5;
   color: #2a2a78;
 }
 .timeline.ptl.light .tl-block.zoom.focused {
@@ -5102,7 +5097,7 @@ span.side-icon.quiet:hover {
   background: #a8d8ef;
 }
 .timeline.ptl.light .tl-block.text {
-  background: #d6dce8;
+  background: #e5e5e5;
   color: #26324a;
 }
 .timeline.ptl.light .tl-block.text.on {
@@ -5128,19 +5123,19 @@ span.side-icon.quiet:hover {
   background: #1f9a68;
 }
 .timeline.ptl.light .tl-back {
-  background: #e2e2e7;
-  color: #1c1b18;
+  background: #e5e5e5;
+  color: #1a1a1a;
 }
 .timeline.ptl.light .tl-back:hover {
-  background: #d6d6dc;
+  background: #e5e5e5;
 }
 .timeline.ptl.light .ov-tracks.empty,
 .timeline.ptl.light .ptl-drop-slot {
-  border-color: #c4c4cc;
+  border-color: #c7c7c7;
 }
 .timeline.ptl.light .ov-hint,
 .timeline.ptl.light .ptl-drop-slot {
-  color: #7a7a84;
+  color: #7d7d7d;
 }
 .timeline.ptl.light .ptl-drop-slot.on,
 .timeline.ptl.light .ov-hint.on {
@@ -5149,13 +5144,13 @@ span.side-icon.quiet:hover {
 }
 .timeline.ptl.light .ptl-clip,
 .timeline.ptl.light .tl-block.layer {
-  background: #d4d4da;
+  background: #d6d6d6;
 }
 .timeline.ptl.light .ptl-joint {
-  box-shadow: 0 0 0 1px #d4d4da, 0 1px 3px rgba(0, 0, 0, 0.16);
+  box-shadow: 0 0 0 1px #d6d6d6, 0 1px 3px rgba(0, 0, 0, 0.16);
 }
 .timeline.ptl.light .ptl-cut::before {
-  background: #a4a4ae;
+  background: #a7a7a7;
 }
 .timeline.ptl.light .ptl-cut.on::before {
   background: #5b5bf0;
@@ -5172,44 +5167,11 @@ span.side-icon.quiet:hover {
 .timeline.ptl.light .tl-pop {
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.08);
 }
-.timeline.ptl.light .ptl-head .icon-btn {
-  background: #1c1b18;
-  color: #fff;
-}
-.timeline.ptl.light .ptl-head .icon-btn:hover {
-  background: #3a3a42;
-}
 .timeline.ptl.light .ptl-clock {
-  color: #1c1b18;
+  color: #1a1a1a;
 }
 .timeline.ptl.light .ptl-clock span {
-  color: #5f5f69;
-}
-.timeline.ptl.light .ptl-head .tl-toolbar {
-  background: #e4e4e9;
-}
-.timeline.ptl.light .ptl-head .tl-toolbar button {
-  color: #1c1b18;
-}
-.timeline.ptl.light .ptl-head .tl-toolbar button:hover:not(:disabled) {
-  background: #d6d6dc;
-}
-.timeline.ptl.light .ptl-head .tl-toolbar button:disabled {
-  color: #85858f;
-}
-.timeline.ptl.light .ptl-head .tl-toolbar button.on,
-.timeline.ptl.light .ptl-head .tl-toolbar button.on:hover:not(:disabled) {
-  background: #dcdcfb;
-  color: #3434b8;
-}
-.timeline.ptl.light .ptl-head .tl-toolbar kbd,
-.timeline.ptl.light .ptl-busy {
-  color: #5f5f69;
-}
-.timeline.ptl.light .ptl-head .tl-toolbar button:focus-visible,
-.timeline.ptl.light .ptl-head .icon-btn:focus-visible,
-.timeline.ptl.light .ptl-cut:focus-visible {
-  outline-color: #5b5bf0;
+  color: #626262;
 }
 
 /* The sun / moon switch at the right end of the timeline's top row. */
@@ -5224,11 +5186,11 @@ span.side-icon.quiet:hover {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #b7b7c1;
+  color: #bababa;
   cursor: pointer;
 }
 .ptl-theme:hover {
-  background: #4c4c54;
+  background: #4f4f4f;
   color: #fff;
 }
 .ptl-theme:focus-visible {
@@ -5236,11 +5198,11 @@ span.side-icon.quiet:hover {
   outline-offset: -2px;
 }
 .timeline.ptl.light .ptl-theme {
-  color: #50505a;
+  color: #535353;
 }
 .timeline.ptl.light .ptl-theme:hover {
-  background: #e2e2e7;
-  color: #1c1b18;
+  background: #e5e5e5;
+  color: #1a1a1a;
 }
 
 /* Hints that were words are now a picture (with the words as its tooltip). */
@@ -5290,31 +5252,31 @@ span.side-icon.quiet:hover {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #1c1b18;
+  color: #1a1a1a;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 .ctx-menu button:hover:not(:disabled),
 .ctx-menu button:focus-visible {
-  background: #eeeef1;
+  background: #efefef;
   outline: none;
 }
 .ctx-menu button:disabled {
-  color: #9a9aa2;
+  color: #9d9d9d;
   cursor: default;
 }
 .ctx-menu kbd {
   font: inherit;
   font-size: 12px;
-  color: #6a6a74;
+  color: #6d6d6d;
 }
 /* A thin line between groups of a menu. */
 .ctx-sep {
   height: 1px;
   margin: 4px 6px;
   border: 0;
-  background: #ececf0;
+  background: #efefef;
 }
 
 /* ---- Dragging a clip or layer: a lifted copy follows the pointer anywhere (fixed to the
@@ -5327,7 +5289,7 @@ span.side-icon.quiet:hover {
   box-sizing: border-box;
   border-radius: 8px;
   overflow: hidden;
-  background: #d4d4da;
+  background: #d6d6d6;
   opacity: 0.9;
   box-shadow: 0 0 0 2px #5b5bf0, 0 14px 32px rgba(0, 0, 0, 0.32), 0 3px 8px rgba(0, 0, 0, 0.2);
   pointer-events: none;
@@ -5347,7 +5309,7 @@ span.side-icon.quiet:hover {
   font-size: 12px;
   line-height: 15px;
   border-radius: 6px;
-  color: #1c1b18;
+  color: #1a1a1a;
 }
 /* Several at once: two edges peek out behind it, and a count. */
 .drag-ghost.stack {
@@ -5432,12 +5394,12 @@ aside > * {
   background: transparent;
   font: inherit;
   font-size: 13px;
-  color: #55555f;
+  color: #585858;
   cursor: pointer;
 }
 .help-link:hover {
-  background: #dcdce0;
-  color: #1c1b18;
+  background: #e5e5e5;
+  color: #1a1a1a;
 }
 .help-link:focus-visible,
 .help-close:focus-visible {
@@ -5465,7 +5427,7 @@ aside > * {
   border-radius: 12px;
   background: #fff;
   box-shadow: 0 18px 48px rgba(20, 20, 40, 0.18), 0 2px 8px rgba(20, 20, 40, 0.08);
-  color: #1c1b18;
+  color: #1a1a1a;
   font-size: 13px;
   line-height: 1.4;
   transform-origin: 0 100%;
@@ -5513,18 +5475,18 @@ aside > * {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #6a6a74;
+  color: #6d6d6d;
   cursor: pointer;
 }
 .help-close:hover {
-  background: #f0f0f2;
-  color: #1c1b18;
+  background: #efefef;
+  color: #1a1a1a;
 }
 .help-pop p {
   margin: 0;
 }
 .help-loop {
-  color: #3a3a44;
+  color: #3d3d3d;
 }
 .help-pop h3 {
   margin: 14px 0 2px;
@@ -5532,7 +5494,7 @@ aside > * {
   font-weight: 600;
 }
 .help-muted {
-  color: #6a6a74;
+  color: #6d6d6d;
 }
 .help-steps {
   margin: 8px 0 0;
@@ -5552,7 +5514,7 @@ aside > * {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #ededfd;
+  background: #efefef;
   color: #3d3dc4;
   font-size: 11px;
   font-weight: 600;
@@ -5573,14 +5535,14 @@ aside > * {
   padding: 0 8px 0 12px;
   border: 0;
   border-radius: 8px;
-  background: #f2f2f4;
-  color: #1c1b18;
+  background: #efefef;
+  color: #1a1a1a;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 .help-cmd:hover {
-  background: #efece6;
+  background: #efefef;
 }
 .help-cmd code,
 .help-files code {
@@ -5600,7 +5562,7 @@ aside > * {
   place-items: center;
   min-width: 20px;
   font-size: 12px;
-  color: #6a6a74;
+  color: #6d6d6d;
 }
 .help-cmd.done .help-copy {
   color: #3d3dc4;
@@ -5613,7 +5575,7 @@ aside > * {
 .help-extra {
   margin: 12px 0 0;
   padding: 12px 0 0 20px;
-  border-top: 1px solid #f0f0f2;
+  border-top: 1px solid #efefef;
   list-style: none;
 }
 .help-extra li {
@@ -5624,12 +5586,12 @@ aside > * {
   margin-top: 8px;
 }
 .help-extra span {
-  color: #6a6a74;
+  color: #6d6d6d;
 }
 /* Shortcuts and Files: folded rows, closed to start with. */
 .help-more {
   margin-top: 10px;
-  border-top: 1px solid #f0f0f2;
+  border-top: 1px solid #efefef;
 }
 .help-more + .help-more {
   margin-top: 0;
@@ -5647,7 +5609,7 @@ aside > * {
   display: none;
 }
 .help-chev {
-  color: #6b6862;
+  color: #676767;
   transition: transform 0.15s ease;
 }
 .help-more[open] .help-chev {
@@ -5670,7 +5632,7 @@ aside > * {
   margin: 0;
 }
 .help-keys dd {
-  color: #3a3a44;
+  color: #3d3d3d;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5680,8 +5642,8 @@ aside > * {
   min-width: 14px;
   padding: 1px 5px;
   border-radius: 5px;
-  background: #f0f0f2;
-  box-shadow: inset 0 -1px 0 #dcdce0;
+  background: #efefef;
+  box-shadow: inset 0 -1px 0 #e5e5e5;
   font: inherit;
   font-size: 11.5px;
   text-align: center;
@@ -5691,7 +5653,7 @@ aside > * {
   margin: 0 0 8px;
   padding: 0;
   list-style: none;
-  color: #3a3a44;
+  color: #3d3d3d;
 }
 .help-files li + li {
   margin-top: 4px;
@@ -5714,13 +5676,13 @@ aside > * {
 }
 .comment-list li.done .comment-body,
 .comment-list li.done .comment-time {
-  color: #6b6862;
+  color: #676767;
 }
 .pin-note p {
   margin: 0;
 }
 .pin-note.done p {
-  color: #6b6862;
+  color: #676767;
   text-decoration: line-through;
 }
 .pin-note .comment-actions {
@@ -5759,11 +5721,11 @@ aside > * {
   user-select: none;
 }
 .ptl .tl-lanename.movable:hover {
-  color: #ececf0;
+  color: #efefef;
 }
 .ptl .tl-lanename.lifted {
   z-index: 10;
-  color: #ececf0;
+  color: #efefef;
   cursor: grabbing;
 }
 .row-grip {
@@ -5772,7 +5734,7 @@ aside > * {
   top: 50%;
   display: flex;
   margin-top: -6px;
-  color: #8a8a94;
+  color: #8d8d8d;
   opacity: 0;
   transition: opacity 0.12s ease;
 }
@@ -5782,7 +5744,7 @@ aside > * {
 }
 .ptl .row-lifted {
   position: relative;
-  background: #38383f;
+  background: #3a3a3a;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
   opacity: 0.94;
 }
@@ -5799,13 +5761,13 @@ aside > * {
 }
 .timeline.ptl.light .tl-lanename.movable:hover,
 .timeline.ptl.light .tl-lanename.lifted {
-  color: #1c1b18;
+  color: #1a1a1a;
 }
 .timeline.ptl.light .row-grip {
-  color: #6b6862;
+  color: #676767;
 }
 .timeline.ptl.light .row-lifted {
-  background: #e4e4e9;
+  background: #e5e5e5;
   box-shadow: 0 10px 28px rgba(26, 26, 31, 0.18);
 }
 .timeline.ptl.light .row-drop {
@@ -5904,8 +5866,8 @@ aside > * {
   padding: 0 12px;
   border: 0;
   border-radius: 8px;
-  background: #efece6;
-  color: #1c1b18;
+  background: #efefef;
+  color: #1a1a1a;
   font: inherit;
   font-size: 12px;
   cursor: pointer;
@@ -5914,7 +5876,7 @@ aside > * {
   margin-left: 4px;
 }
 .toast-act:hover {
-  background: #dcdce0;
+  background: #e5e5e5;
 }
 .toast-act:focus-visible {
   outline: 2px solid #5b5bf0;
@@ -5983,8 +5945,8 @@ aside > * {
   padding: 7px 12px;
   border: 0;
   border-radius: 8px;
-  background: #f1f1f3;
-  color: #1c1b18;
+  background: #efefef;
+  color: #1a1a1a;
   font: inherit;
   font-size: 13px;
   line-height: 1.35;
@@ -5992,7 +5954,7 @@ aside > * {
   outline: none;
 }
 .marker-pop .text::placeholder {
-  color: #9a9aa3;
+  color: #9d9d9d;
 }
 .marker-pop .text:focus {
   outline: 2px solid #5b5bf0;
@@ -6057,19 +6019,19 @@ aside > * {
 }
 .timeline.ptl .ptl-undo:disabled:hover {
   background: transparent;
-  color: #b7b7c1;
+  color: #bababa;
 }
 .timeline.ptl.light .ptl-undo:disabled:hover {
-  color: #50505a;
+  color: #535353;
 }
 .ptl-pref {
-  color: #6e6e78;
+  color: #717171;
 }
 .ptl-pref.on {
   color: #c8c8ff;
 }
 .timeline.ptl.light .ptl-pref {
-  color: #a5a5ad;
+  color: #a8a8a8;
 }
 .timeline.ptl.light .ptl-pref.on {
   color: #5b5bf0;
@@ -6093,13 +6055,14 @@ aside > * {
    by the line under it), then the timeline and everything else in their own scroll area, with the
    timeline's tool row pinned to its top. ---- */
 main:has(> .preview) {
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   padding-top: 16px;
-  padding-bottom: 0;
+  padding-bottom: 40px;
 }
 .preview {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: none;
+  max-width: none;
 }
 .view-divider {
   position: relative;
@@ -6119,7 +6082,7 @@ main:has(> .preview) {
   height: 3px;
   margin-left: -20px;
   border-radius: 2px;
-  background: #d4d4d9;
+  background: #d6d6d6;
   transition: background 0.15s;
 }
 .view-divider:hover::before,
@@ -6130,30 +6093,14 @@ main:has(> .preview) {
   outline: none;
 }
 .work {
-  flex: 1 1 0;
-  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding-bottom: 16px;
+  gap: 16px;
 }
 .work > * {
   flex: none;
-}
-.work .ptl-head {
-  position: sticky;
-  top: 0;
-  z-index: 25;
-  margin: -10px -18px -4px calc(-1 * var(--gutter) - 18px);
-  padding: 12px 18px 8px;
-  border-radius: 12px 12px 0 0;
-  background: #2c2c31;
-}
-.work .timeline.ptl.light .ptl-head {
-  background: #f0f0f3;
-  box-shadow: inset 1px 1px 0 rgba(28, 27, 24, 0.1), inset -1px 0 0 rgba(28, 27, 24, 0.1);
+  align-self: center;
+  width: var(--col-w);
 }
 /* A segmented control as wide as its options, not the whole field. */
 .tabs.fit {
@@ -6171,7 +6118,7 @@ details.more > summary {
   width: fit-content;
   list-style: none;
   font-size: 13px;
-  color: #6a6a74;
+  color: #6d6d6d;
   cursor: pointer;
 }
 details.more > summary::-webkit-details-marker {
@@ -6235,14 +6182,14 @@ details.more > .fields {
 }
 .ptl .tl-block.text.tl-mask {
   background: repeating-linear-gradient(135deg, rgba(130, 130, 245, 0.3) 0 6px, rgba(130, 130, 245, 0.42) 6px 12px);
-  color: #e4e4ff;
+  color: #e5e5e5;
 }
 .ptl .tl-block.text.tl-mask.spotlight {
   background: rgba(240, 180, 60, 0.36);
   color: #ffe6b8;
 }
 .timeline.ptl.light .tl-block.text.tl-mask {
-  background: repeating-linear-gradient(135deg, #dcdcfb 0 6px, #cfcff8 6px 12px);
+  background: repeating-linear-gradient(135deg, #e5e5e5 0 6px, #cfcff8 6px 12px);
   color: #34349a;
 }
 .timeline.ptl.light .tl-block.text.tl-mask.spotlight {
@@ -6282,7 +6229,7 @@ details.more > .fields {
   padding-bottom: 4px;
 }
 .text-menu button:disabled {
-  color: #9a9aa2;
+  color: #9d9d9d;
   cursor: default;
 }
 .text-menu button:disabled:hover {
@@ -6303,12 +6250,12 @@ details.more > .fields {
   height: 24px;
   padding: 0 8px 1px;
   border-radius: 8px;
-  background: #efece6;
+  background: #efefef;
   font-size: 12px;
   white-space: nowrap;
 }
 .tools-menu .chips.mini .chip-len {
-  color: #6a6a74;
+  color: #6d6d6d;
   font-variant-numeric: tabular-nums;
 }
 .tools-menu .chips.mini button.on .chip-len {
@@ -6324,7 +6271,7 @@ details.more > .fields {
   display: grid;
   gap: 0;
   font-size: 12px;
-  color: #6a6a74;
+  color: #6d6d6d;
 }
 .pause-custom .stepper {
   margin-top: 2px;
@@ -6350,15 +6297,15 @@ details.more > .fields {
   font-size: 12px;
 }
 .tools-menu .chips.mini button:hover:not(.on) {
-  background: #dcdce0;
+  background: #e5e5e5;
 }
 .tools-menu .chips.mini button.on {
-  background: #dcdcf7;
+  background: #e5e5e5;
   color: #3a3ab8;
 }
 /* The blurred-last-frame end screen in the Text menu. */
 .tpl-end.blurred {
-  background: linear-gradient(135deg, #c9c3cf, #8f8a99);
+  background: linear-gradient(135deg, #c9c9c9, #8f8a99);
 }
 .tpl-end.blurred span {
   background: #fff;
@@ -6381,11 +6328,11 @@ details.more > .fields {
   background: none;
   font: inherit;
   font-size: 13px;
-  color: #6a6a74;
+  color: #6d6d6d;
   cursor: pointer;
 }
 .more-toggle:hover {
-  color: #1c1b18;
+  color: #1a1a1a;
 }
 .more-toggle .caret {
   width: 12px;
@@ -6426,7 +6373,7 @@ details.more > .fields {
   max-width: 240px;
   padding: 5px 8px 8px;
   border-radius: 6px;
-  background: #1d1d22;
+  background: #1f1f1f;
   color: #fff;
   font: 500 12px/1.35 -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
   letter-spacing: 0.005em;
@@ -6473,22 +6420,22 @@ details.more > .fields {
 .ctx-chips > span {
   flex: 1;
   margin-right: 8px;
-  color: #1c1b18;
+  color: #1a1a1a;
 }
 .ctx-menu .ctx-chips button {
   height: 22px;
   min-width: 0;
   padding: 0 8px 1px;
   border-radius: 6px;
-  background: #efece6;
-  color: #1c1b18;
+  background: #efefef;
+  color: #1a1a1a;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   justify-content: center;
   gap: 0;
 }
 .ctx-menu .ctx-chips button:hover:not(:disabled) {
-  background: #dcdce0;
+  background: #e5e5e5;
 }
 .ctx-menu .ctx-chips button.on,
 .ctx-menu .ctx-chips button.on:hover {
@@ -6548,7 +6495,7 @@ details.more > .fields {
 }
 .timeline.ptl.light .vol-line:hover::before,
 .timeline.ptl.light .vol-line.dragging::before {
-  background: #1c1b18;
+  background: #1a1a1a;
 }
 
 /* ---- Clip audio: a clip's sound detached into blocks of its own, green like Final Cut's ---- */
@@ -6706,15 +6653,15 @@ details.more > .fields {
 }
 .import-btn {
   background: #fff;
-  color: #1c1b18;
+  color: #1a1a1a;
   box-shadow: 0 0 0 1px rgba(28, 27, 24, 0.08);
 }
 .import-btn:hover:not(:disabled) {
-  background: #fbfaf7;
+  background: #f8f8f8;
 }
 .import-btn:disabled {
   background: #fff;
-  color: #6b6862;
+  color: #676767;
 }
 @media (prefers-reduced-motion: reduce) {
   html :is(button, a[href], [role='tab'], [role='menuitem'], input, select, summary):not(:where(.stage *)) {
@@ -6728,4 +6675,397 @@ details.more > .fields {
 /* Headings and bold text are 600, never 700 (the weight set is 400 / 500 / 600). */
 :where(h1, h2, h3, h4, strong, b):not(:where(.stage *)) {
   font-weight: 600;
+}
+
+/* ---- Ramp layout (17 Dec): one column, the page scrolls, no scroll bars --------------------- */
+html,
+body,
+* {
+  scrollbar-width: none;
+}
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.stage-row {
+  gap: 16px;
+}
+.side-col .tools-host,
+.side-col .icons-host {
+  width: 100%;
+}
+.side-col .tl-toolbar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  margin-top: 12px;
+}
+.side-col .tl-toolbar > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #1a1a1a;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.side-col .tl-toolbar > button:hover:not(:disabled),
+.side-col .tl-toolbar > button.on {
+  background: #e5e5e5;
+}
+.side-col .tl-toolbar kbd {
+  color: #6b6b6b;
+  font: inherit;
+  font-size: 11px;
+}
+.side-col.right .icons-host {
+  display: flex;
+  justify-content: flex-end;
+}
+.icons-host .ptl-icons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.icons-host .ptl-theme {
+  color: #4a4a4a;
+  background: transparent;
+}
+.icons-host .ptl-theme:hover:not(:disabled) {
+  background: #e5e5e5;
+}
+.icons-host .ptl-pref.on {
+  color: #5b5bf0;
+}
+.transport {
+  align-self: center;
+  width: var(--col-w);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  min-height: 40px;
+  margin: 8px 0 4px;
+}
+.transport-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.transport .icon-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  color: #1a1a1a;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+}
+.transport .icon-btn:hover {
+  background: #e5e5e5;
+}
+.transport .icon-btn svg {
+  width: 14px;
+  height: 14px;
+}
+.transport .ptl-clock {
+  color: #1a1a1a;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.transport .ptl-clock span {
+  color: #6b6b6b;
+}
+.transport .tl-toolbar {
+  display: flex;
+  gap: 4px;
+}
+.transport .tl-toolbar > button {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #1a1a1a;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.transport .tl-toolbar > button:hover:not(:disabled) {
+  background: #e5e5e5;
+}
+.transport .tl-toolbar kbd {
+  color: #6b6b6b;
+  font: inherit;
+  font-size: 11px;
+}
+
+/* ---- Find music / Find sounds: the button widens into the search box, in place ---------------
+   The box starts the button's size (98px) and grows to fill the row on a fast ease-out; the
+   magnifier is already there, the placeholder and close button fade in as it arrives. Closing
+   plays it backwards, quicker. Nothing below moves: the row's height never changes. */
+.audio-search {
+  animation: search-grow 320ms cubic-bezier(0.4, 0, 0.2, 1) both;
+  overflow: hidden;
+}
+.audio-search input,
+.audio-search-close,
+.audio-search .small {
+  animation: search-fade 320ms ease-out both;
+}
+.audio-search.leaving {
+  animation: search-shrink 160ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+.audio-search.leaving input,
+.audio-search.leaving .audio-search-close {
+  animation: none;
+  opacity: 0;
+  transition: opacity 80ms;
+}
+@keyframes search-grow {
+  from {
+    min-width: 98px;
+    max-width: 98px;
+  }
+  to {
+    min-width: 200px;
+    max-width: 100%;
+  }
+}
+@keyframes search-shrink {
+  from {
+    min-width: 200px;
+    max-width: 100%;
+  }
+  to {
+    min-width: 98px;
+    max-width: 98px;
+  }
+}
+@keyframes search-fade {
+  0%,
+  45% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .audio-search,
+  .audio-search input,
+  .audio-search-close,
+  .audio-search .small {
+    animation: none;
+  }
+}
+
+/* ---- Project list: rows apart, one neutral selected fill ------------------------------------ */
+aside ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+aside li:hover,
+aside li.active {
+  background: #e5e5e5;
+}
+
+/* The drop target at the end of the clips row answers the pointer with the same neutral grey as everything else. */
+.ptl .ptl-drop-slot:hover,
+.timeline.ptl.light .ptl-drop-slot:hover {
+  border-color: #9d9d9d;
+  color: #1a1a1a;
+  background: #e5e5e5;
+}
+
+/* ---- Tighter stack under the video: video → play row → timeline are one block ---------------- */
+.preview {
+  gap: 8px;
+}
+.transport {
+  min-height: 32px;
+  margin: 0;
+}
+.timeline.ptl {
+  padding-top: 2px;
+}
+.view-divider {
+  margin: -8px 0 -6px;
+}
+
+/* ---- Left column: title, Edit / Style and the tools are one list, boxes and text on shared edges ---- */
+.side-col.left {
+  gap: 8px;
+}
+.side-col .title-btn {
+  max-width: 100%;
+  margin-left: 0;
+  padding: 4px 12px;
+}
+
+.side-col.left .tools-host {
+  margin-top: 4px;
+}
+.side-col.left .tl-toolbar {
+  margin-top: 0;
+}
+/* Right column: one stack of icons on one right edge. */
+.side-col.right {
+  align-items: flex-end;
+}
+.side-col.right .icons-host .ptl-icons {
+  flex-direction: column;
+  align-items: flex-end;
+  flex-wrap: nowrap;
+}
+.side-col.right .icons-host {
+  justify-content: flex-end;
+}
+
+/* ---- 18 Dec: the timeline and panels run edge to edge; only the video scales ------------------ */
+.work > * {
+  align-self: stretch;
+  width: auto;
+}
+.transport {
+  width: 100%;
+}
+.row-grip {
+  opacity: 0.45;
+}
+/* On top: short blocks, like title labels. The filmstrip and wave would just be noise at this height. */
+.ov-tracks .tl-block.layer .ptl-wave,
+.ov-tracks .tl-block.layer .vol-line {
+  display: none;
+}
+.ov-tracks .tl-block.layer .ptl-name {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  max-width: calc(100% - 8px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 7px;
+  line-height: 20px;
+  height: 20px;
+  border-radius: 6px;
+  pointer-events: none;
+}
+.ov-tracks .tl-block.layer .ptl-more {
+  top: 4px;
+  right: 12px;
+  width: 24px;
+  height: 20px;
+}
+.ov-tracks .tl-block.layer.on .ptl-name {
+  max-width: calc(100% - 52px);
+}
+/* Edit / Style: one white track with the chosen one filled, so it reads as a switch, not another list.
+   The same in the side column and in the top bar. */
+.mode-tabs {
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(26, 26, 26, 0.08);
+}
+.mode-tabs button {
+  justify-content: center;
+  height: 28px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: transparent;
+  color: #6b6b6b;
+  font-size: 13px;
+}
+.mode-tabs button.on {
+  background: #e5e5e5;
+  color: #1a1a1a;
+  font-weight: 600;
+  box-shadow: none;
+}
+.mode-tabs button:hover:not(.on) {
+  background: #efefef;
+}
+.side-col.left .mode-tabs.vertical {
+  flex-direction: row;
+  width: 100%;
+}
+.side-col.left .mode-tabs.vertical button {
+  flex: 1;
+  justify-content: center;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+/* ---- 19 Dec: stacked text rows, and a purple shadow where something will land ----------------- */
+.ptl .tl-lane.text,
+.timeline.ptl.light .tl-lane.text {
+  background: none;
+}
+.ptl .tl-stripe {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.045);
+  pointer-events: none;
+}
+.timeline.ptl.light .tl-stripe {
+  background: #e5e5e5;
+}
+/* The landing shadow: a soft purple fill the size of what's moving, in the slot it will take. */
+.ptl .ptl-clip.placeholder,
+.ptl .tl-block.layer.moving,
+.timeline.ptl.light .ptl-clip.placeholder,
+.timeline.ptl.light .tl-block.layer.moving {
+  background: rgba(91, 91, 240, 0.3);
+  box-shadow: 0 0 18px rgba(91, 91, 240, 0.35), inset 0 0 0 1.5px rgba(138, 138, 255, 0.55);
+}
+.ptl-insert {
+  top: 0;
+  bottom: 0;
+  width: 96px;
+  margin-left: 0;
+  border-radius: 8px;
+  background: rgba(91, 91, 240, 0.3);
+  box-shadow: 0 0 18px rgba(91, 91, 240, 0.35), inset 0 0 0 1.5px rgba(138, 138, 255, 0.55);
+}
+.row-shadow {
+  position: absolute;
+  left: calc(-1 * var(--gutter) - 6px);
+  right: 0;
+  z-index: 1;
+  border-radius: 10px;
+  background: rgba(91, 91, 240, 0.28);
+  box-shadow: 0 0 18px rgba(91, 91, 240, 0.35), inset 0 0 0 1.5px rgba(138, 138, 255, 0.55);
+  pointer-events: none;
+  transition: top 0.18s cubic-bezier(0.2, 0, 0, 1);
+}
+.row-drop {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .row-shadow {
+    transition: none;
+  }
 }

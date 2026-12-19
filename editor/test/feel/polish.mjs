@@ -42,8 +42,10 @@ const T = {
   maxBorder: 1, // 1px hairlines only
   borderContrastMax: 1.6, // a border is barely darker than its surface
   maxHueBuckets: 3, hueBucket: 45, hueMinArea: 300, // saturated colour families (j2 j4: <= 3 accents)
-  warmMin: 2, warmMax: 14, // page background R-B (warm off-white, never cool)
-  bgMinLuma: 0.9,
+  // 17 Dec: Ellie asked for the Jaezen product-demo scheme, a plain grey page under white panels,
+  // in place of the warm off-white. So the page is neutral (R-B within 3), never tinted.
+  warmMin: -3, warmMax: 3, // page background R-B (neutral grey)
+  bgMinLuma: 0.84,
   inkMaxLuma: 0.12, // near-black, never pure #000
   contrastShare: 0.95, contrast: 4.5, inkContrast: 10,
   rhythmShare: 0.7, // padding and gaps on a 4px base (j1 j4)
@@ -208,7 +210,7 @@ const checks = [
     const fam = Object.entries(r).filter(([, a]) => a >= t.hueMinArea)
     return [fam.length <= t.maxHueBuckets, `${fam.length} families: ${fam.map(([k, a]) => `${k * t.hueBucket}°+ (${Math.round(a)}px²)`).join(' ')}`]
   }],
-  ['Warm neutrals', `page bg warm off-white (R−B ${T.warmMin}..${T.warmMax}, luma ≥${T.bgMinLuma}); ink not #000, luma ≤${T.inkMaxLuma}`, async (_, t = T) => {
+  ['Neutral grey page', `page bg neutral grey (R−B ${T.warmMin}..${T.warmMax}, luma ≥${T.bgMinLuma}); ink not #000, luma ≤${T.inkMaxLuma}`, async (_, t = T) => {
     const r = await ev(() => { const bg = window.__p.parse(getComputedStyle(document.body).backgroundColor); const ink = window.__p.parse(getComputedStyle(document.documentElement).color); return { bg, ink, bgL: window.__p.luma(bg), inkL: window.__p.luma(ink) } })
     const d = r.bg.r - r.bg.b
     const ok = d >= t.warmMin && d <= t.warmMax && r.bgL >= t.bgMinLuma && r.inkL <= t.inkMaxLuma && (r.ink.r + r.ink.g + r.ink.b > 0)
