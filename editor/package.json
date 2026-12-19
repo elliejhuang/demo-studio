@@ -9,7 +9,9 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "node --import ./test/resolve-ts.mjs --test \"test/**/*.test.ts\"",
-    "test:feel": "node test/feel/feel.mjs"
+    "test:feel": "node test/feel/feel.mjs",
+    "test:polish": "node test/feel/polish.mjs",
+    "test:ramp": "node test/feel/ramp.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

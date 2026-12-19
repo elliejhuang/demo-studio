@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useRef } from 'react'
 import { fmt } from './edit'
 import { Slider, Toggle } from './ui'
 import { MIN_GLIDE, resolveZoom, ZOOM_MAX, ZOOM_MIN, type PanPoint, type Zoom, type ZoomSettings } from './zoom'
@@ -13,10 +13,41 @@ export type Sel = {
   id: string
   clip?: string
   ids?: string[]
+  // Picked on the video together with `ids`, of the other kind (an After label and the picture it
+  // labels): text and layers can be moved as one group on the canvas.
+  mix?: { kind: 'text' | 'layer'; ids: string[] }
 }
 
 // Every clip tile key (or layer id) a selection holds.
 export const selIds = (sel: Sel | null, kind: 'clip' | 'layer'): string[] => (sel?.kind === kind ? (sel.ids?.length ? sel.ids : [sel.id]) : [])
+
+// Everything of one kind that is picked on the video: the selection's own ids, plus the ones picked
+// with it from the other kind.
+export const pickedOf = (sel: Sel | null, kind: 'text' | 'layer'): string[] => [
+  ...(sel?.kind === kind ? (sel.ids?.length ? sel.ids : [sel.id]) : []),
+  ...(sel?.mix?.kind === kind ? sel.mix.ids : []),
+]
+
+// Shift- or ⌘-click on a picture or text on the video: adds it to what's picked, or takes it out,
+// whatever mix of text and pictures that makes.
+export function togglePick(sel: Sel | null, kind: 'text' | 'layer', id: string): Sel | null {
+  const other = kind === 'text' ? 'layer' : 'text'
+  const mine = pickedOf(sel, kind)
+  const theirs = pickedOf(sel, other)
+  const nowMine = mine.includes(id) ? mine.filter((x) => x !== id) : [...mine, id]
+  const adding = !mine.includes(id)
+  const primaryKind = nowMine.length && (adding || !theirs.length) ? kind : other
+  const prim = primaryKind === kind ? nowMine : theirs
+  const sec = primaryKind === kind ? theirs : nowMine
+  if (!prim.length) return null
+  const secKind = primaryKind === 'text' ? 'layer' : 'text'
+  return {
+    kind: primaryKind,
+    id: primaryKind === kind && adding ? id : prim[prim.length - 1],
+    ...(prim.length > 1 ? { ids: prim } : {}),
+    ...(sec.length ? { mix: { kind: secKind as 'text' | 'layer', ids: sec } } : {}),
+  }
+}
 
 // Shift- or ⌘-click on a clip or a layer: adds it to what's picked, or takes it out if it's in.
 export function toggleSel(sel: Sel | null, kind: 'clip' | 'layer', id: string): Sel | null {
@@ -38,14 +69,10 @@ export function zoomOfSel(zooms: Zoom[], sel: Sel | null, clipId?: string): Zoom
 
 export const MIN_TOTAL = 0.2 // a zoom can drop any of its three parts, but never be shorter than this
 
-// Scrolls the pop-up fully into view once it has finished appearing.
+// The ref every pop-up hangs on. It used to scroll the pop-up into view once it had appeared, which
+// moved the viewport under the user whenever they picked something; the view is never moved for them now.
 export function useReveal() {
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const id = window.setTimeout(() => ref.current?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }), 340)
-    return () => window.clearTimeout(id)
-  }, [])
-  return ref
+  return useRef<HTMLDivElement>(null)
 }
 
 const PART_DEFAULTS = { easeIn: 0.6, hold: 1, easeOut: 0.7 }

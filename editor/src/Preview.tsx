@@ -41,7 +41,7 @@ import {
   zoomLimit,
   type Layout,
 } from './sequence.js'
-import { selIds, toggleSel, zoomOfSel, type Sel } from './Timeline'
+import { pickedOf, selIds, toggleSel, togglePick, zoomOfSel, type Sel } from './Timeline'
 import { normalizeOverlay, overlayOpacity, TEXT_TEMPLATES, type TextOverlay } from './overlay'
 import { TextLayer } from './TextLayer'
 import {
@@ -310,12 +310,16 @@ function defaultCover(data: EventsFile): Cover {
 
 // The narrowest the columns beside the video can be (the name, Edit / Style, and icon buttons for
 // Export and the rest), and the gap between them and the video.
-const SIDE_MIN = 48
+const SIDE_MIN = 96 // room for the tools column beside the video
 const SIDE_GAP = 12
+// The video and the timeline are one column, one width. It's what the video gets (no taller than its
+// share of the window), but never narrower than this, so a tall video doesn't squeeze the timeline.
+// The video's width: what its height allows (a tall one is narrow), never wider than the room. The timeline under it is always the full width.
+const colWidth = (room: number, ideal: number) => Math.min(room, ideal)
 // How tall the video may be, as a share of the window. The rest goes to the timeline, as in
 // iMovie; drag the line between them to trade space (remembered on this Mac, double-click resets).
 const VIEW_KEY = 'demo-studio:viewer-height'
-const VIEW_DEFAULT = 0.55
+const VIEW_DEFAULT = 0.44
 const VIEW_MIN = 0.25
 const VIEW_MAX = 0.8
 const readView = () => {
@@ -1687,7 +1691,7 @@ export function Preview({
   // away by it: C takes you back to its text box instead.
   const toggleCommenting = () => {
     if (draft?.text.trim()) {
-      document.querySelector<HTMLTextAreaElement>('.pin-form textarea')?.focus()
+      document.querySelector<HTMLTextAreaElement>('.pin-form textarea')?.focus({ preventScroll: true })
       return
     }
     if (commenting) cancelCommenting()
@@ -3677,22 +3681,41 @@ export function Preview({
     const r = el.getBoundingClientRect()
     const box = { x: (r.left - a.left) / a.width, y: (r.top - a.top) / a.height, w: r.width / a.width, h: r.height / a.height }
     const shift = o.align === 'left' ? 0 : o.align === 'right' ? box.w : box.w / 2
+    // Other text and pictures picked with it (an After label and the image it labels) showing now
+    // move by as much as this one does.
+    const together = groupOnVideo > 1 && pickedOf(selected, 'text').includes(o.id)
+    const texts0 = new Map(
+      together ? doc.edit.overlays.filter((t) => t.id !== o.id && pickedOf(selected, 'text').includes(t.id) && time >= t.start && time < t.end).map((t) => [t.id, { x: t.x, y: t.y }]) : [],
+    )
+    const layers0 = new Map(together ? doc.layers.filter((l) => pickedOf(selected, 'layer').includes(l.id) && layerShowsNow(l)).map((l) => [l.id, l.box]) : [])
     dragBox(e, {
       box,
       mode: 'move',
       keep: 24,
-      others: boxesNow(o.id),
+      others: boxesNow([o.id, ...texts0.keys(), ...layers0.keys()]),
       area: screenBox,
       frame: layoutFrame.area,
       onGuides: setGuides,
       onStart: beginGesture,
       onEnd: endGesture,
       onClick,
-      onChange: (b) => patchText(o.id, { x: Math.round((b.x + shift) * 1e4) / 1e4, y: Math.round((b.y + b.h / 2) * 1e4) / 1e4 }),
+      onChange: (b) => {
+        const x = Math.round((b.x + shift) * 1e4) / 1e4
+        const y = Math.round((b.y + b.h / 2) * 1e4) / 1e4
+        if (!texts0.size && !layers0.size) return patchText(o.id, { x, y })
+        const dx = x - o.x
+        const dy = y - o.y
+        setProject((ed) => ({
+          ...ed,
+          overlays: ed.overlays.map((t) => (t.id === o.id ? { ...t, x, y } : texts0.has(t.id) ? { ...t, x: texts0.get(t.id)!.x + dx, y: texts0.get(t.id)!.y + dy } : t)),
+        }))
+        if (layers0.size) setLayers((ls) => ls.map((l) => (layers0.has(l.id) ? { ...l, box: { ...layers0.get(l.id)!, x: layers0.get(l.id)!.x + dx, y: layers0.get(l.id)!.y + dy } } : l)))
+      },
     })
   }
   // Several layers picked: each shows an outline on the video.
-  const pickedLayers = selIds(selected, 'layer')
+  const pickedLayers = pickedOf(selected, 'layer')
+  const groupOnVideo = pickedLayers.length + pickedOf(selected, 'text').length
   const layerCardsEl = drawOrder(doc.layers).map((l) => {
     const data = mediaMap[l.media]
     if (!data) return null
@@ -3700,7 +3723,7 @@ export function Preview({
     return (
       <div
         key={l.id}
-        className={`layer-card ${pickedLayers.length > 1 && pickedLayers.includes(l.id) ? 'picked' : ''}`}
+        className={`layer-card ${groupOnVideo > 1 && pickedLayers.includes(l.id) ? 'picked' : ''}`}
         data-id={l.id}
         ref={(el) => {
           if (el) layerCards.current.set(l.id, el)
@@ -3779,13 +3802,16 @@ export function Preview({
     if (e.shiftKey || e.metaKey) {
       e.preventDefault()
       e.stopPropagation()
-      setSelected(toggleSel(selected, kind, id))
+      setSelected(kind === 'layer' ? togglePick(selected, 'layer', id) : toggleSel(selected, kind, id))
       return
     }
     pause()
-    const group = selIds(selected, kind)
+    const group = kind === 'layer' ? pickedOf(selected, 'layer') : selIds(selected, kind)
     const together = group.length > 1 && group.includes(id) ? group : [id]
-    if (together.length === 1) setSelected(kind === 'clip' ? { kind: 'clip', id } : { kind: 'layer', id })
+    // A layer picked together with text moves with it too.
+    const withText = kind === 'layer' && group.includes(id) ? pickedOf(selected, 'text') : []
+    const inGroup = together.length > 1 || withText.length > 0
+    if (!inGroup) setSelected(kind === 'clip' ? { kind: 'clip', id } : { kind: 'layer', id })
     const onClick = () => {
       // A click on one of several picks just that one; two clicks open its settings.
       const now = Date.now()
@@ -3795,7 +3821,7 @@ export function Preview({
         videoTap.current = null
         setSelected(kind === 'clip' ? { kind: 'clip', id } : { kind: 'layer', id })
         cardApi.current?.(`${kind}:${id}`)
-      } else if (together.length > 1) setSelected(kind === 'clip' ? { kind: 'clip', id } : { kind: 'layer', id })
+      } else if (inGroup) setSelected(kind === 'clip' ? { kind: 'clip', id } : { kind: 'layer', id })
     }
     if (kind === 'clip') {
       const main = mainBoxNow()
@@ -3806,15 +3832,17 @@ export function Preview({
     if (!me) return
     // The other picked layers showing now move by as much as this one.
     const others0 = new Map(doc.layers.filter((x) => x.id !== id && together.includes(x.id) && layerShowsNow(x)).map((x) => [x.id, x.box]))
+    const texts0 = new Map(doc.edit.overlays.filter((t) => withText.includes(t.id) && time >= t.start && time < t.end).map((t) => [t.id, { x: t.x, y: t.y }]))
     const onChange = (box: Box) => {
       const dx = box.x - me.box.x
       const dy = box.y - me.box.y
+      if (texts0.size) setProject((ed) => ({ ...ed, overlays: ed.overlays.map((t) => (texts0.has(t.id) ? { ...t, x: texts0.get(t.id)!.x + dx, y: texts0.get(t.id)!.y + dy } : t)) }))
       setLayers((ls) => ls.map((x) => (x.id === id ? { ...x, box } : others0.has(x.id) ? { ...x, box: { ...others0.get(x.id)!, x: others0.get(x.id)!.x + dx, y: others0.get(x.id)!.y + dy } } : x)))
     }
     dragBox(e, {
       box: me.box,
       mode: 'move',
-      others: boxesNow([id, ...others0.keys()]),
+      others: boxesNow([id, ...others0.keys(), ...texts0.keys()]),
       area: screenBox,
       frame: layoutFrame.area,
       onGuides: setGuides,
@@ -3994,10 +4022,12 @@ export function Preview({
           place={{ left: layoutFrame.screen.left, top: layoutFrame.screen.top, width: layoutFrame.screen.width, height: layoutFrame.screen.height }}
           overlays={doc.edit.overlays}
           selectedId={selected?.kind === 'text' ? selected.id : null}
+          picked={pickedOf(selected, 'text')}
           editingId={exportMode ? null : editingText}
           interactive={!exportMode && !commenting}
           register={textRef}
           onSelect={(id) => setSelected({ kind: 'text', id })}
+          onToggle={(id) => setSelected(togglePick(selected, 'text', id))}
           onDrag={dragTextOnVideo}
           onEdit={setEditingText}
           onText={(id, text) => patchText(id, { text })}
@@ -4027,6 +4057,13 @@ export function Preview({
   useEffect(() => {
     if (workRef.current) workRef.current.scrollTop = 0
   }, [mode])
+  // Where the play button, the tools and the timeline's little switches are drawn: under and beside
+  // the video (the timeline box itself holds only the tracks).
+  const [transportEl, setTransportEl] = useState<HTMLElement | null>(null)
+  const [sideToolsEl, setSideToolsEl] = useState<HTMLElement | null>(null)
+  const [stripToolsEl, setStripToolsEl] = useState<HTMLElement | null>(null)
+  const [sideIconsEl, setSideIconsEl] = useState<HTMLElement | null>(null)
+  const [stripIconsEl, setStripIconsEl] = useState<HTMLElement | null>(null)
   const [room, setRoom] = useState({ w: 0, vh: window.innerHeight })
   useEffect(() => {
     const el = previewRef.current
@@ -4041,7 +4078,7 @@ export function Preview({
       window.removeEventListener('resize', measure)
     }
   }, [])
-  const stageW = Math.min(room.w, viewH * room.vh * layoutFrame.aspect)
+  const stageW = colWidth(room.w, viewH * room.vh * layoutFrame.aspect)
   const sides = room.w > 0 && (room.w - stageW) / 2 - SIDE_GAP >= SIDE_MIN
   // The line under the video: drag it to make the video taller or shorter.
   const dragDivider = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -4092,7 +4129,7 @@ export function Preview({
         openMenu(e.clientX, e.clientY)
       }}
       // The video is capped by height (its share of the window), so the timeline keeps its room.
-      style={{ width: `min(100%, ${viewH * 100 * layoutFrame.aspect}vh)` }}
+      style={{ width: 'var(--col-w)' }}
     >
       {stageEl}
       <div className="edit-plane">
@@ -4431,7 +4468,11 @@ export function Preview({
   )
 
   return (
-    <div className={`preview ${sides ? 'sides' : ''}`} ref={previewRef}>
+    <div
+      className={`preview ${sides ? 'sides' : ''}`}
+      ref={previewRef}
+      style={{ '--col-w': `min(100%, ${viewH * 100 * layoutFrame.aspect}vh)` } as React.CSSProperties}
+    >
       {!sides && (
         <div className="mode-bar">
           {headLeft}
@@ -4470,10 +4511,27 @@ export function Preview({
         </div>
       )}
       <div className="stage-row">
-        {sides && <div className="side-col left">{headLeft}</div>}
+        {sides && (
+          <div className="side-col left">
+            {headLeft}
+            {mode === 'edit' && <div className="tools-host" ref={setSideToolsEl} />}
+          </div>
+        )}
         {stageWrapEl}
-        {sides && <div className="side-col right">{headRight}</div>}
+        {sides && (
+          <div className="side-col right">
+            {headRight}
+            {mode === 'edit' && <div className="icons-host" ref={setSideIconsEl} />}
+          </div>
+        )}
       </div>
+      {mode === 'edit' && (
+        <div className="transport">
+          <div className="transport-main" ref={setTransportEl} />
+          {!sides && <div className="tools-host" ref={setStripToolsEl} />}
+          {!sides && <div className="icons-host" ref={setStripIconsEl} />}
+        </div>
+      )}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.pin, menu.sel)} onClose={() => setMenu(null)} label="At the playhead" />}
       {toast && (
         <div className={`toast ${toast.actions?.length ? 'with-actions' : ''}`} role="status">
@@ -4519,13 +4577,14 @@ export function Preview({
         }}
       />
 
-      {/* Everything under the video scrolls on its own, so the video and the top bar stay put. */}
+      {/* The page scrolls as a whole (no inner scroll boxes, no scroll bars). */}
       <div className="work" ref={workRef}>
       {mode === 'edit' && (
         <>
           <ProjectTimeline
             undo={{ can: canUndo, run: undo }}
-            header={
+            hosts={{ transport: transportEl, tools: sides ? sideToolsEl : stripToolsEl, icons: sides ? sideIconsEl : stripIconsEl }}
+            transport={
               <>
                 {playBtn}
                 <span className="ptl-clock" aria-label="Playhead">
@@ -4537,6 +4596,10 @@ export function Preview({
                     {rateBadge}
                   </span>
                 )}
+                {(adding || addingLayer) && <span className="ptl-busy">{adding ?? addingLayer}</span>}
+              </>
+            }
+            toolbar={
                 <div className="tl-toolbar">
                   <button onClick={addZoom} title="Zoom in at the playhead">
                     Zoom
@@ -4726,8 +4789,6 @@ export function Preview({
                     </FloatingCard>
                   )}
                 </div>
-                {(adding || addingLayer) && <span className="ptl-busy">{adding ?? addingLayer}</span>}
-              </>
             }
             total={lay.total}
             time={time}
