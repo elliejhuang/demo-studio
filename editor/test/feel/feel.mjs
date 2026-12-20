@@ -616,7 +616,9 @@ check(7, 'Sharp filmstrip thumbnails', `each frame >= CSS size x ${DPR} x 0.95 n
 })
 
 // Group B
-check(2, 'Edge hit zones, narrow clips stay deletable', '6-8px zone inside each edge; on a <24px clip each zone <=25% of it; middle click selects, Delete removes', async () => {
+// Ellie, 20 Dec: "I need a slightly bigger touch point" for clip edges: the zone inside each edge
+// went from 6-8px to 10-14px (the gap just outside the edge grabs it too).
+check(2, 'Edge hit zones, narrow clips stay deletable', '10-14px zone inside each edge; on a <24px clip each zone <=25% of it; middle click selects, Delete removes', async () => {
   const c1 = await tileByKey('c1#0')
   await page.mouse.click(c1.cx, c1.cy)
   await sleep(150)
@@ -652,7 +654,7 @@ check(2, 'Edge hit zones, narrow clips stay deletable', '6-8px zone inside each 
   const after = await tilesNow()
   const removed = !after.some((t) => t.key === 'c4#0') && after.length === n0 - 1
   const lim = narrow * 0.25
-  const ok = zl >= 6 && zl <= 8 && zr >= 6 && zr <= 8 && narrow < 24 && nzl <= lim && nzr <= lim && selected1 && selected2 && removed
+  const ok = zl >= 10 && zl <= 14 && zr >= 10 && zr <= 14 && narrow < 24 && nzl <= lim && nzr <= lim && selected1 && selected2 && removed
   return [ok, `c1 zones L ${zl}px R ${zr}px; narrow clip ${r2(narrow)}px wide (its middle is ${/ptl-clip/.test(mid.el) ? 'the clip' : mid.el}): zones L ${nzl}px R ${nzr}px (limit ${r2(lim)}px), selected on click ${selected1}, still selected on 2nd middle click ${selected2}, Delete removed it ${removed}`]
 }, { reset: true })
 

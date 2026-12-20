@@ -56,7 +56,7 @@ const CLIP_GAP = 14 // clearly divided, like iMovie
 const CUT_CARD_W = 168
 // The trim zone inside each edge of a clip: 7px, or under a quarter of a narrow clip (half a
 // pixel spare for where the browser rounds the edge to), so its middle still selects it.
-const edgeZone = (boxPx: number) => `${Math.max(1, Math.min(7, Math.floor(boxPx * 0.25 - 0.5)))}px`
+const edgeZone = (boxPx: number) => `${Math.max(1, Math.min(12, Math.floor(boxPx * 0.25 - 0.5)))}px`
 const THEME_KEY = 'demo-studio:timeline-theme'
 
 const ROW_MS = 180
@@ -339,11 +339,24 @@ export function ProjectTimeline(p: Props) {
 
   // While a clip's edge is dragged the scale holds still, so the edge stays under the pointer.
   const [frozen, setFrozen] = useState<number | null>(null)
+  const [trim, setTrim] = useState<{ key: string; which: 'l' | 'r'; r: number; len0: number } | null>(null)
+  // Trimming a clip's start works like iMovie: the clip's end and everything after it stay put
+  // and the clips before it slide along instead. The whole view moves by how much the clip
+  // grew or shrank; after letting go it glides back to the start (settleShift).
+  const [settleShift, setSettleShift] = useState(0)
+  const trimShift = (() => {
+    if (!trim || trim.which !== 'l') return 0
+    const t = tiles.find((x) => x.key === trim.key)
+    return t ? t.end - t.start - trim.len0 : 0
+  })()
+  const shiftRef = useRef(0)
+  shiftRef.current = trimShift
   // The scale never shrinks while the project is open: trimming, cutting or removing clips
   // leaves empty room at the end instead of stretching what's left. It refits on the next open.
   const widest = useRef(total)
   widest.current = Math.max(widest.current, total)
-  const len = Math.max(total, frozen ?? 0, widest.current, 0.01)
+  // While an edge is dragged the scale holds still, even when the clip grows past the end.
+  const len = frozen ?? Math.max(total, widest.current, 0.01)
 
   // The stretch on screen: everything, a stretch zoomed into, or the zoom that's open.
   const selZoomClip = selected?.clip ? clipIndex(selected.clip) : -1
@@ -361,7 +374,7 @@ export function ProjectTimeline(p: Props) {
   // Fitted to the whole video, the clips row keeps a little room at its end for dropping files.
   const room = w > 200 ? (len * END_ROOM) / (w - END_ROOM) : 0
   const view = focusView ?? win ?? { vs: 0, len: len + room }
-  const vs = view.vs
+  const vs = view.vs + trimShift + settleShift
   const vlen = Math.max(view.len, 0.01)
   const frac = (t: number) => (t - vs) / vlen
   const lp = (t: number) => `${frac(t) * 100}%`
@@ -495,11 +508,11 @@ export function ProjectTimeline(p: Props) {
   // Scrubbing the ruler moves the playhead.
   const scrub = (e: React.PointerEvent) => {
     if (!focusView) setSelected(null)
-    let at = timeAt(e.clientX)
+    let at = playTimeAt(e.clientX)
     p.onSeek(at)
     track(
       e,
-      (x) => p.onSeek((at = timeAt(x))),
+      (x) => p.onSeek((at = playTimeAt(x))),
       () => focusClipAt(at),
     )
   }
@@ -514,6 +527,7 @@ export function ProjectTimeline(p: Props) {
   // time (where a cut would go) and the viewer keeps showing the playhead.
   // Skim seeks go out at most once a frame, the latest pointer position winning.
   const skimT = useRef<number | null>(null)
+  const hoverFree = useRef(false)
   const skimRaf = useRef(0)
   const skimTo = (t: number) => {
     skimT.current = t
@@ -529,7 +543,10 @@ export function ProjectTimeline(p: Props) {
   const onHover = (e: React.PointerEvent) => {
     if (dragging || e.buttons !== 0) return
     if ((e.target as Element).closest('.tl-pop, .cut-card, .ptl-more')) return endHover()
-    const t = Math.min(timeAt(e.clientX), total)
+    // Over a block in its own row (a layer, text, a zoom) the time is exactly under the pointer,
+    // so a layer previews its own frames; elsewhere a gap between clips jumps to the next clip.
+    hoverFree.current = !!(e.target as Element).closest('.tl-block')
+    const t = Math.min(hoverFree.current ? timeAt(e.clientX) : playTimeAt(e.clientX), total)
     if (p.playing || !prefOn('skimming')) {
       if (hovering.current) endHover()
       if (!p.playing) snapAt.current = null // so a drag snaps to the playhead where it is
@@ -610,7 +627,7 @@ export function ProjectTimeline(p: Props) {
     return t
   }
   const commitHover = (e?: React.PointerEvent) => {
-    const t = e ? atEnds(Math.min(timeAt(e.clientX), total)) : hovering.current && hoverT !== null ? atEnds(skimT.current ?? hoverT) : skimT.current
+    const t = e ? atEnds(Math.min(playTimeAt(e.clientX), total)) : hovering.current && hoverT !== null ? atEnds(skimT.current ?? hoverT) : skimT.current
     if (t !== null && (hovering.current || e)) p.onSeek(t)
     skimT.current = null
     if (hovering.current) {
@@ -1220,11 +1237,53 @@ export function ProjectTimeline(p: Props) {
     return { left: `calc(${lp(at)} + ${g}px)`, width: `max(6px, calc(${lw(at, at + t.end - t.start)} - ${2 * g}px))` }
   }
 
+  // The playhead never sits in the gap between two clips, like iMovie: near a join it jumps from
+  // the end of one clip straight to the start of the next. joinAt gives the join whose gap a time
+  // falls in on screen: the last few px of the clip before it (ga, drawn in the gap) and the first
+  // few of the clip after it (gb).
+  const joinAt = (T: number) => {
+    if (drag) return null
+    const spp = vlen / Math.max(w, 1)
+    for (let k = 0; k < tiles.length - 1; k++) {
+      const a = tiles[k]
+      const b = tiles[k + 1]
+      const ga = Math.min(edgeGap(k, 'r'), ((a.end - a.start) / spp) * 0.25) * spp
+      const gb = Math.min(edgeGap(k + 1, 'l'), ((b.end - b.start) / spp) * 0.25) * spp
+      if (T >= a.end - ga && T < b.start + gb) return { k, cut: b.start, ga, gb }
+      if (T < a.end - ga) return null
+    }
+    return null
+  }
+  // Where a time is drawn: a time in a gap is held at the edge of the clip it belongs to.
+  const phLeft = (T: number) => {
+    const j = joinAt(T)
+    if (!j) return lp(T)
+    return T < j.cut ? lp(j.cut - j.ga) : lp(j.cut + j.gb)
+  }
+  // The time under the pointer: in a gap, the start of the clip after it.
+  const onClips = (x: number) => joinAt(x)?.cut ?? x
+  const playTimeAt = (clientX: number) => onClips(timeAt(clientX))
+  // Just outside a clip's edge, in the gap, still grabs that edge (7px out, on top of the 12px
+  // inside it), so edges are easy to catch.
+  const edgeNear = (clientX: number): { t: Tile; side: 'l' | 'r' } | null => {
+    if (drag) return null
+    let best: { t: Tile; side: 'l' | 'r'; d: number } | null = null
+    for (const t of tiles) {
+      const el = ref.current?.querySelector<HTMLElement>(`.ptl-clip[data-key="${CSS.escape(t.key)}"]`)
+      const r = el?.getBoundingClientRect()
+      if (!r || r.width < 8) continue
+      const dl = r.left - clientX
+      const dr = clientX - r.right
+      if (dl >= 0 && dl <= 7 && (!best || dl < best.d)) best = { t, side: 'l', d: dl }
+      if (dr >= 0 && dr <= 7 && (!best || dr < best.d)) best = { t, side: 'r', d: dr }
+    }
+    return best && { t: best.t, side: best.side }
+  }
+
   // Trimming works like iMovie: the clip stays where it is while you drag its edge, the bar
   // moves to the new in or out point and the part that will go is greyed out. Letting go cuts it
   // and closes the gap. Dragging out past the edge brings back footage trimmed earlier (the clip
   // grows as you go). Esc puts it back as it was.
-  const [trim, setTrim] = useState<{ key: string; which: 'l' | 'r'; r: number; len0: number } | null>(null)
   // For a moment after letting go, the clips slide into place instead of jumping.
   const [settling, setSettling] = useState(false)
   const settleTimer = useRef<number | undefined>(undefined)
@@ -1233,7 +1292,35 @@ export function ProjectTimeline(p: Props) {
   // after it slide along as you drag, with the new length and the change shown by the edge.
   // With snapping on (Option skips it) the edge snaps to the playhead and markers within 8px,
   // with the snap line shown. Esc puts it back as it was. Pressing an edge selects the clip.
+  const glideRaf = useRef(0)
+  const glideTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => {
+    cancelAnimationFrame(glideRaf.current)
+    window.clearTimeout(glideTimer.current)
+  }, [])
+  const glideBack = (from: number) => {
+    cancelAnimationFrame(glideRaf.current)
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return setSettleShift(0)
+    const t0 = performance.now()
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / 240)
+      const e = 1 - Math.pow(1 - k, 3)
+      setSettleShift(k >= 1 ? 0 : from * (1 - e))
+      if (k < 1) glideRaf.current = requestAnimationFrame(step)
+    }
+    setSettleShift(from)
+    glideRaf.current = requestAnimationFrame(step)
+    // If frames don't come (a hidden tab), it still ends at the start.
+    window.clearTimeout(glideTimer.current)
+    glideTimer.current = window.setTimeout(() => {
+      cancelAnimationFrame(glideRaf.current)
+      setSettleShift(0)
+    }, 320)
+  }
   const trimTile = (t: Tile, which: 'l' | 'r') => (e: React.PointerEvent) => {
+    cancelAnimationFrame(glideRaf.current)
+    window.clearTimeout(glideTimer.current)
+    setSettleShift(0)
     if (!selKeys.includes(t.key)) setSelected({ kind: 'clip', id: t.key })
     p.onTrimTile(t, which, 'start', 0)
     setFrozen(len)
@@ -1257,21 +1344,29 @@ export function ProjectTimeline(p: Props) {
         let dt = dt0
         let hit: number | null = null
         if (snapOn && !ev?.altKey) {
-          for (const x of targets) if (Math.abs(edge0 + dt0 - x) < thr && (hit === null || Math.abs(edge0 + dt0 - x) < Math.abs(edge0 + dt0 - hit))) hit = x
+          for (const x of targets) if ((which === 'r' || x > edge0 + 1e-6) && Math.abs(edge0 + dt0 - x) < thr && (hit === null || Math.abs(edge0 + dt0 - x) < Math.abs(edge0 + dt0 - hit))) hit = x
           if (hit !== null) dt = hit - edge0
         }
-        setSnap(hit !== null ? { t: hit, hit: true } : null)
         const r = p.onTrimTile(t, which, 'move', dt)
+        // On a start trim the view moves by how much the clip changed, so the line is drawn
+        // where the target now sits.
+        // On a start trim the view moves with the clip's length, so the clip's start (and the line
+        // on it) stays at the same time, edge0, while it sits on screen where the target is.
+        setSnap(hit !== null ? { t: which === 'l' ? edge0 : hit, hit: true } : null)
         setTrim(r === null ? null : { key: t.key, which, r, len0 })
       },
       () => {
         window.removeEventListener('keydown', esc, true)
+        const shift = cancelled ? 0 : shiftRef.current
         setTrim(null)
         setSnap(null)
         setFrozen(null)
         window.clearTimeout(settleTimer.current)
-        setSettling(true)
-        settleTimer.current = window.setTimeout(() => setSettling(false), 260)
+        if (shift) glideBack(shift)
+        else {
+          setSettling(true)
+          settleTimer.current = window.setTimeout(() => setSettling(false), 260)
+        }
         p.onTrimTile(t, which, cancelled ? 'cancel' : 'end', 0)
       },
     )
@@ -2225,6 +2320,8 @@ export function ProjectTimeline(p: Props) {
           // On a block, a clip or an edge, the press is the start of a drag (or a select): those
           // put the playhead where they need it. Skimming, the playhead stays where you pressed.
           if (el.closest('.tl-block, .ptl-clip, .edge, .tl-tick, .tl-pan, .tl-div, .tl-marker, .tl-ph-grip, .tl-ruler')) return commitHover()
+          // Just outside a clip's edge grabs the edge (see edgeNear).
+          if (el.classList.contains('ptl-clips') && edgeNear(e.clientX)) return commitHover()
           commitHover(e)
         }}
         onContextMenu={(e) => {
@@ -2404,7 +2501,16 @@ export function ProjectTimeline(p: Props) {
           )}
         </div>
 
-        <div className={`ptl-clips ${settling ? 'settling' : ''}${rowCls('clips')}`} style={{ height: MAIN_H, ...rowStyle('clips') }} onPointerDown={(e) => e.target === e.currentTarget && scrub(e)}>
+        <div className={`ptl-clips ${settling ? 'settling' : ''}${rowCls('clips')}`} style={{ height: MAIN_H, ...rowStyle('clips') }} onPointerDown={(e) => {
+            if (e.target !== e.currentTarget) return
+            const near = edgeNear(e.clientX)
+            if (near) trimTile(near.t, near.side)(e)
+            else scrub(e)
+          }}
+          onPointerMove={(e) => {
+            if (e.buttons) return
+            e.currentTarget.style.cursor = e.target === e.currentTarget && edgeNear(e.clientX) ? 'ew-resize' : ''
+          }}>
           {tiles.map((t, k) => {
             const on = selKeys.includes(t.key)
             const box = tileBox(t, k)
@@ -2883,24 +2989,24 @@ export function ProjectTimeline(p: Props) {
           </div>
         )}
         {hoverT !== null && !dragging && inV(hoverT) && (
-          <div className={`tl-hover ${hovering.current ? '' : 'line'}`} style={{ left: lp(hoverT) }}>
+          <div className={`tl-hover ${hovering.current ? '' : 'line'}`} style={{ left: hoverFree.current ? lp(hoverT) : phLeft(hoverT) }}>
             {!hovering.current && <span className="tl-hover-time">{fmt(hoverT)}</span>}
           </div>
         )}
         {snap && inV(snap.t) && <div className={`tl-snap ${snap.hit ? 'hit' : ''}`} style={{ left: lp(snap.t) }} />}
         {inV(heldT ?? p.time) && (
           <>
-            <div className="tl-playhead" style={{ left: lp(heldT ?? p.time) }} />
+            <div className="tl-playhead" style={{ left: phLeft(heldT ?? p.time) }} />
             <div
               className="tl-ph-grip"
-              style={{ left: lp(heldT ?? p.time) }}
+              style={{ left: phLeft(heldT ?? p.time) }}
               title="Drag to move the playhead"
               onPointerDown={(e) => {
-                let at = timeAt(e.clientX)
+                let at = playTimeAt(e.clientX)
                 p.onSeek(at)
                 track(
                   e,
-                  (x) => p.onSeek((at = timeAt(x))),
+                  (x) => p.onSeek((at = playTimeAt(x))),
                   () => focusClipAt(at),
                 )
               }}
