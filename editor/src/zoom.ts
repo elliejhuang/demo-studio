@@ -118,6 +118,57 @@ export function zoomSpan(z: Zoom, d: ZoomSettings) {
   return { start: z.t - r.easeIn, end: z.t + r.hold + r.easeOut }
 }
 
+// One zoom per spot: the free stretch around zoom z (other than itself), from where the zoom
+// before it ends to where the one after it starts. Zooms are ordered by their click time.
+export function zoomRoom(zooms: Zoom[], z: Zoom, d: ZoomSettings): { lo: number; hi: number } {
+  let lo = -Infinity
+  let hi = Infinity
+  for (const x of zooms) {
+    if (x.id === z.id) continue
+    const s = zoomSpan(x, d)
+    if (x.t <= z.t) lo = Math.max(lo, s.end)
+    else hi = Math.min(hi, s.start)
+  }
+  return { lo, hi }
+}
+
+// Whether zoom z fits among the others without running into one (a hair of overlap allowed,
+// for rounding).
+export function zoomFits(zooms: Zoom[], z: Zoom, d: ZoomSettings): boolean {
+  const { lo, hi } = zoomRoom(zooms, z, d)
+  const s = zoomSpan(z, d)
+  return s.start >= lo - 1e-3 && s.end <= hi + 1e-3
+}
+
+// The zooms that z would run into.
+export function zoomsHit(zooms: Zoom[], z: Zoom, d: ZoomSettings): Zoom[] {
+  const s = zoomSpan(z, d)
+  return zooms.filter((x) => {
+    if (x.id === z.id) return false
+    const o = zoomSpan(x, d)
+    return o.start < s.end - 1e-3 && o.end > s.start + 1e-3
+  })
+}
+
+// A new zoom at z.t, made to fit between its neighbours: its hold, then its zoom in, give way so
+// it ends before the next one and starts after the one before. Null when there's no room
+// (the playhead is inside another zoom, or the gap is too short to zoom in and out).
+export function fitZoom(zooms: Zoom[], z: Zoom, d: ZoomSettings): Zoom | null {
+  const { lo, hi } = zoomRoom(zooms, z, d)
+  const r = resolveZoom(z, d)
+  if (z.t <= lo || z.t >= hi) return null
+  let out: Zoom = { ...z }
+  if (z.t - r.easeIn < lo) out.easeIn = Math.round(Math.max(0.15, z.t - lo) * 100) / 100
+  if (z.t + r.hold + r.easeOut > hi) {
+    const hold = hi - z.t - r.easeOut
+    if (hold >= 0.1) out.hold = Math.round(hold * 100) / 100
+    else {
+      out = { ...out, hold: 0, easeOut: Math.round(Math.max(0.15, hi - z.t) * 100) / 100 }
+    }
+  }
+  return zoomFits(zooms, out, d) ? out : null
+}
+
 export const MIN_GLIDE = 0.3
 
 // When each of a zoom's pans starts gliding (`from`) and arrives (`at`). Pans are taken in
@@ -186,6 +237,9 @@ export function cameraAt(zooms: Zoom[], t: number, d: ZoomSettings, limit?: numb
   let shrink = 0 // zooms below 1 (zooming out): the deepest one
   let wx = 0
   let wy = 0
+  let active = 0
+  // The one zoom in play (the usual case): its full level and where it looks, for a straight zoom.
+  let one: { level: number; fx: number; fy: number } | null = null
   for (const z of zooms) {
     const r0 = resolveZoom(z, d)
     let r = r0
@@ -216,9 +270,25 @@ export function cameraAt(zooms: Zoom[], t: number, d: ZoomSettings, limit?: numb
     const f = r0.follow && cursor && r.level > 1 ? followFocus(holdFrom, holdFrom + r.hold, r.level, base, cursor, t) : base(t)
     wx += p * (f.x - 0.5)
     wy += p * (f.y - 0.5)
+    active++
+    one = { level: r.level, fx: f.x, fy: f.y }
   }
   if (sumP === 0) return rest
   const scale = 1 + boost + shrink
+  // One zoom zooming in: a straight zoom about one still point. Where the view will be at full
+  // level (kept inside the picture) fixes the point that holds still on screen; every step of the
+  // zoom in or out scales about it, so everything moves along straight lines out from it, at an
+  // even pace, instead of the view sliding sideways on its own curve (and bending where it hits
+  // an edge). During the hold this is exactly the full-level view.
+  if (active === 1 && one && one.level > 1 + 1e-6 && scale >= 1) {
+    const L = one.level
+    const hf = 0.5 / L
+    const still = (f: number) => (clamp(f, hf, 1 - hf) - hf) / (1 - 1 / L)
+    const ax = still(one.fx)
+    const ay = still(one.fy)
+    const k = 1 - 1 / scale
+    return { scale, cx: ax * k + 0.5 / scale, cy: ay * k + 0.5 / scale }
+  }
   // Zoomed out: the point stays where it is on the frame while the picture shrinks around it,
   // so the whole picture stays inside the frame.
   if (scale < 1)

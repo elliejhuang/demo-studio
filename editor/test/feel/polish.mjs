@@ -303,6 +303,8 @@ async function main() {
       return route.continue()
     })
     page = await ctx.newPage()
+    // TIMELINE_THEME=light runs the checks on the light timeline (Ellie's), dark is the default.
+    if (process.env.TIMELINE_THEME) await page.addInitScript((t) => localStorage.setItem('demo-studio:timeline-theme', t), process.env.TIMELINE_THEME)
     await page.goto(BASE)
     await page.waitForSelector('.ptl', { timeout: 20000 }).catch(() => {})
     await sleep(1500)
