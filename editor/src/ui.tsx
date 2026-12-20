@@ -113,13 +113,13 @@ export function Toggle(props: { on: boolean; onChange: (on: boolean) => void; la
   )
 }
 
-// A settings row with an on / off switch: the label in the label column, the switch right after
-// it, and the whole row is the button.
+// A settings row with an on / off switch: the switch, then its label, left
+// aligned, and the whole row is the button.
 export function SwitchRow(props: { on: boolean; onChange: (on: boolean) => void; label: string }) {
   return (
     <button type="button" role="switch" aria-checked={props.on} className={`toggle switch-row row ${props.on ? 'on' : ''}`} onClick={() => props.onChange(!props.on)}>
-      <span>{props.label}</span>
       <span className="knob" aria-hidden />
+      <span>{props.label}</span>
     </button>
   )
 }

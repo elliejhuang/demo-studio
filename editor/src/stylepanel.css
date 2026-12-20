@@ -3,28 +3,34 @@
 :root {
   --label-w: 116px;
 }
-.field.row > span:first-child,
-.switch-row > span:first-child {
+.field.row > span:first-child {
   color: #676767;
   font-size: 13px;
   line-height: 16px;
   text-align: left;
 }
-.panel .field.row,
-.style-panel .field.row,
-.panel .switch-row,
-.style-panel .switch-row {
+.panel .field.row {
   display: grid;
   grid-template-columns: var(--label-w) minmax(0, 280px);
   column-gap: 12px;
   align-items: center;
   min-height: 32px;
 }
-.style-panel .field.row.stack {
-  grid-template-columns: minmax(0, 1fr);
-  row-gap: 4px;
+/* Style: the label above, the control across the whole panel. */
+.style-panel .field.row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
 }
-.panel .fields {
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.panel .fields,
+.panel .fold-body .fields {
   grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
   gap: 8px 24px;
 }
@@ -43,8 +49,8 @@
 .panel .field.row .range,
 .style-panel .field.row .range {
   display: block;
-  flex: 1 1 0;
-  min-width: 0;
+  flex: 1 1 140px;
+  min-width: 80px;
 }
 .panel .ctl,
 .style-panel .ctl {
@@ -115,7 +121,7 @@
 }
 .numbox .unit {
   margin-left: 1px;
-  color: #6d6d6d;
+  color: #5c5c5c;
   font-size: 12px;
 }
 
@@ -128,10 +134,17 @@
   border-radius: 8px;
   text-align: left;
 }
-.panel .switch-row,
 .style-panel .switch-row {
-  grid-template-columns: var(--label-w) 30px;
+  display: grid;
+  grid-template-columns: 30px auto;
+  column-gap: 10px;
   justify-content: start;
+  align-items: center;
+  min-height: 32px;
+}
+.style-panel .switch-row > span:last-child {
+  color: #1a1a1a;
+  font-size: 13px;
 }
 .switch-row:hover {
   background: #e5e5e5;
@@ -180,7 +193,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 16px;
+  padding: 12px;
   border-radius: 12px;
   background: #fff;
   animation: sec-in 180ms ease-out;
@@ -202,14 +215,32 @@
 }
 .sec-panel .tabs.seg {
   display: flex;
-  flex-wrap: wrap;
-  width: fit-content;
-  max-width: 100%;
+  gap: 2px;
+  width: 100%;
 }
 .sec-panel .tabs.seg button {
+  flex: 1 1 auto;
+  justify-content: center;
   gap: 6px;
-  padding: 0 8px 1px;
-  font-size: 13px;
+  min-width: 0;
+  padding: 0 4px 1px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.sec-panel .chips button.on {
+  background: #e5e5e5;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
+  color: #1a1a1a;
+}
+.panel-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.panel-tools .small {
+  margin: 0 auto 0 0;
+  font-size: 12px;
 }
 .sec-panel .chips {
   flex-wrap: wrap;
@@ -234,6 +265,9 @@
   color: #676767;
   font-size: 12px;
   font-weight: 500;
+}
+.sec-panel .fill-row .small {
+  color: #676767;
 }
 .sec-panel .sub-head .small {
   margin: 0;
@@ -262,13 +296,16 @@
 .sec-panel .field .text {
   box-sizing: border-box;
   width: 100%;
+  min-width: 0;
   height: 32px;
-  padding: 0 12px 1px;
+  padding: 0 8px 1px;
 }
-.sec-panel .field .text.letter {
-  width: 40px;
-  padding: 0;
-  text-align: center;
+.sec-panel .color-swatch {
+  width: 100%;
+  box-sizing: border-box;
+}
+.sec-panel .reset-btn.image-pick {
+  width: 100%;
 }
 .style-panel.narrow {
   max-width: 360px;

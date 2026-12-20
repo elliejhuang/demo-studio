@@ -55,13 +55,15 @@ export interface StyleProps {
   resetDefault: () => void
 }
 
-// One labelled row. `stack` puts the label above a control that needs the width.
-const Row = ({ label, stack, children }: { label: string; stack?: boolean; children: ReactNode }) => (
-  <div className={`field row${stack ? ' stack' : ''}`}>
+// One labelled row: the label above, the control across the whole panel.
+const Row = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="field row">
     <span>{label}</span>
     {children}
   </div>
 )
+// Two short rows side by side, equal columns.
+const Pair = ({ children }: { children: ReactNode }) => <div className="pair">{children}</div>
 
 // A segmented choice: one of a few options, picked by fill.
 function Seg<T extends string>(p: { value: T; options: readonly { id: T; label: string; icon?: string }[]; onPick: (id: T) => void; label: string }) {
@@ -139,7 +141,7 @@ export function StylePanel(p: StyleProps) {
   const panels: Record<StyleSection, ReactNode> = {
     look: (
       <>
-        <PresetRow applied={p.preset.applied} onApply={p.preset.apply}>
+        <div className="panel-tools">
           <button
             className="reset-btn default-btn"
             aria-haspopup="menu"
@@ -158,7 +160,8 @@ export function StylePanel(p: StyleProps) {
           <button className="reset-btn" disabled={p.styleIsDefault} onClick={p.resetStyle} title="Shape, background, colour, fades, cursor and shortcuts back to how a new project starts">
             Reset all
           </button>
-        </PresetRow>
+        </div>
+        <PresetRow applied={p.preset.applied} onApply={p.preset.apply} />
         {menu && (
           <ContextMenu
             x={menu.x}
@@ -220,12 +223,14 @@ export function StylePanel(p: StyleProps) {
                 />
               ))}
             </div>
-            <Row label="Colours">
-              <div className="ctl">
+            <Pair>
+              <Row label="From">
                 <ColorSwatch label="From" value={look.colorA} onChange={(v) => setL('colorA', v)} />
+              </Row>
+              <Row label="To">
                 <ColorSwatch label="To" value={look.colorB} onChange={(v) => setL('colorB', v)} />
-              </div>
-            </Row>
+              </Row>
+            </Pair>
             <Slider label="Angle" value={look.angle} min={0} max={360} step={5} unit="°" onChange={(v) => setL('angle', v)} />
           </>
         )}
@@ -256,12 +261,13 @@ export function StylePanel(p: StyleProps) {
     ),
     frame: (
       <>
-        <Head title={p.clipLabel ? `Frame · ${p.clipLabel}` : 'Frame'}>
+        <div className="panel-tools">
+          {p.clipLabel && <span className="muted small">{p.clipLabel}</span>}
           <button className="reset-btn" disabled={p.frameIsDefault} onClick={p.resetFrame}>
             Reset
           </button>
-        </Head>
-        <Row label="Type" stack>
+        </div>
+        <Row label="Type">
           <Seg label="Frame around this clip" value={p.frameKind} options={FRAMES} onPick={(k) => p.setFrame(k)} />
         </Row>
         {p.device && (
@@ -273,16 +279,18 @@ export function StylePanel(p: StyleProps) {
           <>
             <Head title="Browser bar" />
             <Slider label="Height" value={cover.height} min={4} max={30} step={0.5} unit="%" onChange={(v) => p.setC('height', v)} />
-            <Row label="Tab title">
-              <input className="text" type="text" aria-label="Tab title" value={cover.label} placeholder="Site name" onChange={(e) => p.setC('label', e.target.value)} />
-            </Row>
-            <Row label="Address">
-              <input className="text" type="text" aria-label="Address" value={cover.url} placeholder="example.com" onChange={(e) => p.setC('url', e.target.value)} />
-            </Row>
+            <Pair>
+              <Row label="Tab title">
+                <input className="text" type="text" aria-label="Tab title" value={cover.label} placeholder="Site name" onChange={(e) => p.setC('label', e.target.value)} />
+              </Row>
+              <Row label="Address">
+                <input className="text" type="text" aria-label="Address" value={cover.url} placeholder="example.com" onChange={(e) => p.setC('url', e.target.value)} />
+              </Row>
+            </Pair>
             <Row label="Style">
               <Seg label="Browser style" value={cover.theme} options={THEMES} onPick={(k) => p.setC('theme', k)} />
             </Row>
-            <Row label="Profile picture" stack>
+            <Row label="Profile picture">
               <Seg
                 label="Profile picture"
                 value={avatar.kind}
@@ -295,14 +303,16 @@ export function StylePanel(p: StyleProps) {
               />
             </Row>
             {(avatar.kind === 'dot' || avatar.kind === 'initial') && (
-              <Row label="Picture colour">
-                <ColorSwatch label="Colour" value={avatar.color} onChange={(v) => p.setAvatar({ color: v })} />
-              </Row>
-            )}
-            {avatar.kind === 'initial' && (
-              <Row label="Letter">
-                <input className="text letter" type="text" maxLength={1} value={avatar.letter} onChange={(e) => p.setAvatar({ letter: e.target.value.toUpperCase() })} aria-label="Letter on the profile picture" />
-              </Row>
+              <Pair>
+                <Row label="Picture colour">
+                  <ColorSwatch label="Colour" value={avatar.color} onChange={(v) => p.setAvatar({ color: v })} />
+                </Row>
+                {avatar.kind === 'initial' && (
+                  <Row label="Letter">
+                    <input className="text" type="text" maxLength={1} value={avatar.letter} onChange={(e) => p.setAvatar({ letter: e.target.value.toUpperCase() })} aria-label="Letter on the profile picture" />
+                  </Row>
+                )}
+              </Pair>
             )}
             {avatar.kind === 'image' && avatar.image && (
               <Row label="Picture">
@@ -320,7 +330,7 @@ export function StylePanel(p: StyleProps) {
       <>
         {p.hasCursor && (
           <>
-            <Row label="Smoothing" stack>
+            <Row label="Smoothing">
               <Seg label="Cursor smoothing" value={p.cursor.smoothing} options={SMOOTHINGS} onPick={(id) => p.setCursor({ ...p.cursor, smoothing: id })} />
             </Row>
             <Slider label="Size" value={p.cursor.size} min={SIZE_MIN} max={SIZE_MAX} step={0.25} unit="×" onChange={(v) => p.setCursor({ ...p.cursor, size: v })} />
