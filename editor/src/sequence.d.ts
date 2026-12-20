@@ -32,7 +32,11 @@ export function layout(clips: { id: string; edit: Timing }[]): Layout
 export function locate(lay: Layout, clips: { edit: Timing }[], T: number): { index: number; r: number }
 export function projectTime(lay: Layout, clips: { edit: Timing }[], index: number, r: number): number
 
-export function zoomsFromClicks(clicks: ClickPoint[]): Zoom[]
+type ZoomTimes = { easeIn: number; hold: number; easeOut: number }
+export function clickZooms(clicks: ClickPoint[]): Zoom[]
+export const ZOOM_SPAN_DEFAULTS: ZoomTimes
+export function spaceZooms(zooms: Zoom[], d?: ZoomTimes): Zoom[]
+export function zoomsFromClicks(clicks: ClickPoint[], d?: ZoomTimes): Zoom[]
 export const DEFAULT_CLICK_SOUND: ClickSound
 export const DEFAULT_VIDEO_SOUND: VideoSound
 export function fillClipEdit(edit: Partial<EditState> | undefined, duration: number, clicks?: ClickPoint[]): EditState
@@ -42,11 +46,14 @@ type Events = { events: { type: string; t: number }[] }
 export function clicksIn(events: Events): { real: ClickPoint[]; test: ClickPoint[] }
 export function isHiddenClick(edit: Pick<EditState, 'hiddenClicks'> | undefined, t: number): boolean
 export function shownClicks<T extends { t: number }>(clicks: T[], edit: Pick<EditState, 'hiddenClicks'> | undefined): T[]
+export function zoomEnd(clips: { media: string; edit: Pick<EditState, 'trim' | 'cuts' | 'speeds'> }[], lay: Layout, i: number): number
+export function zoomsOn(clips: { media: string; edit: EditState }[], lay: Layout, i: number, d?: ZoomTimes): Zoom[]
 export function zoomLimit(clips: { media: string; edit: Pick<EditState, 'trim'> }[], i: number): number
 export function keptPieces(edit: Pick<EditState, 'trim' | 'cuts'>): { a: number; b: number }[]
 export function openClip(
   clip: { edit?: Partial<EditState>; useTest?: boolean },
   events: Events & { video: { duration: number } },
+  zoomDefaults?: ZoomTimes,
 ): { useTest: boolean; edit: EditState }
 
 export const MUSIC_DEFAULTS: { volume: number; fadeIn: number; fadeOut: number; offset: number }

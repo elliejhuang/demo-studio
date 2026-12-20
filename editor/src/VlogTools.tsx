@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import type { LookSettings } from './look'
 import { PRESETS, type PresetId } from './presets'
 import type { ClipFit } from './types'
-import { Slider, Toggle } from './ui'
+import { Slider, SwitchRow } from './ui'
 import { strengthOf } from './vlog'
 
 // The presets, with the look's own actions (Default, Reset all) at the right of the row.
@@ -28,7 +28,7 @@ export function LookExtras(props: { look: LookSettings; setLook: (f: (l: LookSet
   const { look } = props
   const graded = !!look.grade && look.grade !== 'none'
   return (
-    <div className="row-actions look-extras">
+    <div className="srows look-extras">
       {graded && (
         <Slider
           label="Strength"
@@ -47,9 +47,9 @@ export function LookExtras(props: { look: LookSettings; setLook: (f: (l: LookSet
           }
         />
       )}
-      <Toggle
+      <SwitchRow
         on={!!look.grain}
-        label="Grain"
+        label="Film grain"
         onChange={(on) =>
           props.setLook((l) => {
             const n = { ...l }

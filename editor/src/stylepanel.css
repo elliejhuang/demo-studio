@@ -1,0 +1,130 @@
+/* Style tab: each panel is a group (what it affects), with quiet sub-labels, and every setting
+   is a row: its label on the left, its control on the right. Toggles are switches, the label
+   first and the switch last, so on and off always sit in the same place. */
+
+.panel.style-group {
+  display: flex;
+  flex-direction: column;
+}
+.panel.style-group .panel-head {
+  margin-bottom: 16px;
+}
+.panel.style-group .panel-head .small {
+  margin: 0;
+  font-size: 12px;
+}
+
+/* A quiet sub-label that splits one panel into parts. */
+.panel.style-group .sub-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+  margin: 16px 0 8px;
+}
+.panel.style-group .panel-head + .sub-head {
+  margin-top: 0;
+}
+.panel.style-group .sub-head h4 {
+  margin: 0;
+  color: #676767;
+  font-size: 12px;
+  font-weight: 500;
+}
+.panel.style-group .sub-head .small {
+  margin: 0;
+  font-size: 12px;
+}
+.panel.style-group .sub-head .count {
+  margin-left: 4px;
+  padding: 1px 8px;
+  border-radius: 8px;
+  background: #efefef;
+  color: #3a3ab8;
+}
+/* Settings that only matter for one choice sit under it, set in from the edge. */
+.panel.style-group .sub-group {
+  margin-top: 8px;
+  padding-left: 16px;
+  border-left: 1px solid #e5e5e5;
+}
+.panel.style-group .sub-group .sub-head {
+  margin-top: 0;
+}
+
+/* The rows. */
+.panel.style-group .srows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.panel.style-group .srows > .field,
+.panel.style-group .srows > .switch-row {
+  box-sizing: border-box;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 40px;
+  margin: 0 -8px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.panel.style-group .srows > .field > span:first-child {
+  flex: none;
+}
+.panel.style-group .srows > .field .stepper,
+.panel.style-group .srows > .field .tabs {
+  margin: 0;
+}
+.panel.style-group .srows > .field small {
+  display: none;
+}
+.panel.style-group .srows > .field .text {
+  box-sizing: border-box;
+  width: 240px;
+  max-width: 100%;
+  height: 32px;
+  padding: 0 12px;
+}
+.panel.style-group .srows > .field.avatar-letter .text {
+  width: 40px;
+  padding: 0;
+  text-align: center;
+}
+.panel.style-group .look-extras {
+  margin-top: 8px;
+}
+
+/* A switch row: the whole row is the button. */
+.panel.style-group .srows > .switch-row {
+  width: calc(100% + 16px);
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.panel.style-group .srows > .switch-row:hover {
+  background: #e5e5e5;
+}
+.panel.style-group .srows > .switch-row:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: -2px;
+}
+
+/* The pieces that sit between rows. */
+.panel.style-group .tabs {
+  align-self: flex-start;
+  margin-bottom: 8px;
+}
+.panel.style-group .bg-row {
+  margin-bottom: 8px;
+}
+.panel.style-group .look-chips {
+  margin-top: 0;
+}
+.panel.style-group .fill-row {
+  margin-top: 4px;
+}

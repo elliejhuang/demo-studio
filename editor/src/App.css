@@ -7069,3 +7069,168 @@ aside li.active {
     transition: none;
   }
 }
+
+/* ---- 20 Dec: one even outline, zooms readable at rest, playhead on top ----
+   Ellie: every selected block (clip, zoom, speed, text, sound, layer) has the same plain purple
+   outline all the way round, like iMovie's: no thicker bars at its ends. The ends are still
+   there to drag (the cursor shows it), they just draw nothing. */
+.timeline.ptl .ptl-clip .edge.bar::after {
+  width: 0;
+}
+.timeline.ptl .ptl-clip .edge.trimming::after {
+  width: 2px;
+  border-radius: 0;
+  background: #5b5bf0;
+}
+.timeline.ptl .tl-block .edge.bar {
+  width: var(--edge, 10px);
+  background: transparent;
+  border-radius: 0;
+}
+.timeline.ptl .tl-block .edge.bar::before {
+  content: none;
+}
+.timeline.ptl .tl-block.on {
+  box-shadow: 0 0 0 2px #5b5bf0;
+}
+
+/* A zoom shows where it zooms in, holds and zooms out, selected or not, in its own shade
+   (not the lane's grey). */
+.timeline.ptl .tl-block.zoom .segs {
+  display: flex;
+  position: absolute;
+  inset: 0;
+}
+.timeline.ptl .tl-block.zoom > .tl-text {
+  position: relative;
+  z-index: 1;
+}
+.timeline.ptl .tl-block.zoom .part.in,
+.timeline.ptl .tl-block.zoom .part.out {
+  background: rgba(255, 255, 255, 0.08);
+}
+.timeline.ptl .tl-block.zoom .part.hold {
+  background: transparent;
+}
+.timeline.ptl .tl-block.zoom .part.in {
+  box-shadow: inset -1px 0 rgba(255, 255, 255, 0.1);
+}
+.timeline.ptl .tl-block.zoom .part.out {
+  box-shadow: inset 1px 0 rgba(255, 255, 255, 0.1);
+}
+.timeline.ptl.light .tl-block.zoom,
+.timeline.ptl.light .tl-block.zoom.on {
+  background: #d6d6d6;
+  color: #1a1a1a;
+}
+.timeline.ptl.light .tl-block.zoom .part.in,
+.timeline.ptl.light .tl-block.zoom .part.out {
+  background: #e5e5e5;
+  box-shadow: none;
+}
+.timeline.ptl.light .tl-block.zoom .part.in,
+.timeline.ptl.light .tl-block.zoom .part.hold,
+.timeline.ptl.light .tl-block.zoom .part.out {
+  color: #1a1a1a;
+}
+.timeline.ptl.light .tl-block.zoom.focused {
+  background: #d6d6d6;
+}
+
+/* A click whose zoom was left out (it would sit on another zoom): a small dotted circle at the
+   click, on top of the zoom, to swap that zoom in instead. */
+.timeline.ptl .tl-ghost {
+  top: calc(50% - 9px);
+  height: 18px;
+  margin-left: 0;
+  z-index: 5;
+  border-radius: 50%;
+  font-size: 12px;
+}
+.timeline.ptl.light .tl-ghost {
+  background: #fff;
+}
+
+/* The playhead is never behind anything: not a selected clip, not a block's ends. */
+.timeline.ptl .tl-playhead {
+  z-index: 20;
+}
+/* The shadow playhead: follows the pointer over the timeline (and the viewer shows that frame),
+   while the real playhead stays where you clicked. */
+.timeline.ptl .tl-hover:not(.line) {
+  z-index: 19;
+  width: 2px;
+  margin-left: -1px;
+  background: rgba(91, 91, 240, 0.35);
+}
+.timeline.ptl .tl-hover:not(.line)::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(91, 91, 240, 0.35);
+}
+.timeline.ptl .tl-hover.line {
+  z-index: 19;
+}
+
+/* Light timeline: no box round it. It runs edge to edge under the video, its rows white on the
+   page's grey, so nothing at the ends of the rows (handles, the playhead's knob) sits on a box's
+   edge. */
+.timeline.ptl.light {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  padding-right: 0;
+}
+.timeline.ptl.light .tl-lane,
+.timeline.ptl.light .ov-row {
+  background: #fff;
+}
+
+/* The zoom pop-up's exact seconds: Zoom in, Hold, Zoom out side by side, each a small field. */
+.pop-times {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.pop-time {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.pop-time-box {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 8px;
+  background: #fff;
+  transition: border-color 0.15s ease-out;
+}
+.pop-time-box:focus-within {
+  border-color: #5b5bf0;
+}
+.pop-time-box input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: #1a1a1a;
+  outline: none;
+}
+/* Text rows are white like every other row. */
+.timeline.ptl.light .tl-stripe {
+  background: #fff;
+}

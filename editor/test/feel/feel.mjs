@@ -1099,7 +1099,11 @@ check(21, 'Timeline follows playback smoothly', 'over 3 s: never scrolls back, n
   return [ok, `${s.length} frames; clock ${s[0].clock.split('/')[0].trim()} -> ${s[s.length - 1].clock.split('/')[0].trim()}; biggest backwards move ${fmtPx(back)}; biggest jump ${fmtPx(jump)} (limit ${fmtPx(w / 4)}); frames with playhead off view ${hidden}`]
 }, { reset: true })
 
-check(22, 'Skimming tracks the pointer, layers preview', 'playhead within max(1px, 1 frame) of the pointer at fit and zoomed out; skimming over a layer changes its video frame', async () => {
+// 20 Dec 2026, Ellie: "when I click somewhere, the playhead should stay there. And then another
+// playhead, kind of pseudo shadow playhead, can follow my actual cursor." Skimming used to move
+// the playhead itself; now a shadow playhead (.tl-hover) follows the pointer as tightly as the
+// playhead used to, and the playhead stays where it was.
+check(22, 'Skimming tracks the pointer, layers preview', 'shadow playhead within max(1px, 1 frame) of the pointer at fit and zoomed out, the playhead stays put; skimming over a layer changes its video frame', async () => {
   const sw = page.locator('[aria-label="Skimming"]').first()
   if ((await sw.getAttribute('aria-pressed')) !== 'true') await sw.click()
   await away()
@@ -1110,18 +1114,22 @@ check(22, 'Skimming tracks the pointer, layers preview', 'playhead within max(1p
   // Over the clips themselves; the empty add-media slot at the row's end is not part of the video.
   const lastRight = await ev(() => Math.max(...[...document.querySelectorAll('.ptl-clip')].map((e) => e.getBoundingClientRect().right)))
   const clips = { ...clips0, w: lastRight - clips0.x }
+  let stayed = 0 // how far the playhead itself moved while skimming
   const measure = async () => {
     let worst = 0
+    const ph0 = (await rectOf('.tl-playhead'))?.cx ?? null
     for (const f of [0.08, 0.21, 0.37, 0.52, 0.66, 0.8]) {
       const x = clips.x + clips.w * f
       await page.mouse.move(x, clips.cy, { steps: 2 })
       let ph = null
       for (let i = 0; i < 10; i++) {
         await sleep(40)
-        ph = (await rectOf('.tl-playhead'))?.cx ?? null
+        ph = (await rectOf('.tl-hover'))?.cx ?? null
         if (ph !== null && Math.abs(ph - x) <= Math.max(1, framePx)) break
       }
       worst = Math.max(worst, ph === null ? Infinity : Math.abs(ph - x))
+      const real = (await rectOf('.tl-playhead'))?.cx ?? null
+      if (ph0 !== null && real !== null) stayed = Math.max(stayed, Math.abs(real - ph0))
     }
     return worst
   }
@@ -1153,8 +1161,8 @@ check(22, 'Skimming tracks the pointer, layers preview', 'playhead within max(1p
   const expected = lb ? (lb.w * 0.5) / pps : 0
   const layerOk = lt.length === 2 && lt[0] && lt[1] && lt[0].shown && lt[1].shown && Math.abs(lt[1].t - lt[0].t - expected) < 0.25
   const lim = Math.max(1, framePx)
-  const ok = fit <= lim && out <= lim && layerOk
-  return [ok, `fit: worst ${fmtPx(fit)}, zoomed out: worst ${fmtPx(out)} (limit ${fmtPx(lim)}); layer video ${lt.map((x) => (x ? `${r2(x.t)}s${x.shown ? '' : ' (hidden)'}` : 'n/a')).join(' -> ')} (expected +${r2(expected)}s)`]
+  const ok = fit <= lim && out <= lim && stayed <= 1 && layerOk
+  return [ok, `shadow playhead fit: worst ${fmtPx(fit)}, zoomed out: worst ${fmtPx(out)} (limit ${fmtPx(lim)}); playhead moved ${fmtPx(stayed)} while skimming (limit 1px); layer video ${lt.map((x) => (x ? `${r2(x.t)}s${x.shown ? '' : ' (hidden)'}` : 'n/a')).join(' -> ')} (expected +${r2(expected)}s)`]
 })
 
 check(25, 'Chapter (marker) name field is styled', 'not the browser default: radius >=4px, padding >=4px, no inset border; matches the app\'s .text inputs', async () => {
@@ -1336,6 +1344,8 @@ async function main() {
       return route.continue()
     })
     page = await context.newPage()
+    // TIMELINE_THEME=light runs the checks on the light timeline (Ellie's), dark is the default.
+    if (process.env.TIMELINE_THEME) await page.addInitScript((t) => localStorage.setItem('demo-studio:timeline-theme', t), process.env.TIMELINE_THEME)
     page.on('dialog', (d) => d.dismiss().catch(() => {}))
     await page.goto(BASE)
     await ready({ thumbs: true })

@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { fmt } from './edit'
 import { Slider, Toggle } from './ui'
 import { MIN_GLIDE, resolveZoom, ZOOM_MAX, ZOOM_MIN, type PanPoint, type Zoom, type ZoomSettings } from './zoom'
@@ -75,7 +75,6 @@ export function useReveal() {
   return useRef<HTMLDivElement>(null)
 }
 
-const PART_DEFAULTS = { easeIn: 0.6, hold: 1, easeOut: 0.7 }
 
 export function ZoomPopover(props: {
   zoom: Zoom
@@ -90,6 +89,7 @@ export function ZoomPopover(props: {
   onPickPan: (p: PanPoint | null) => void
   onPan: (id: string, patch: Partial<PanPoint>) => void
   onRemovePan: () => void
+  onRemove?: () => void
 }) {
   const { zoom, pan, defaults, onChange, onParts } = props
   const pans = [...(zoom.pans ?? [])].sort((a, b) => a.t - b.t)
@@ -100,38 +100,34 @@ export function ZoomPopover(props: {
     <div className="tl-pop" style={props.style} ref={ref}>
       <div className="pop-head">
         <strong>Zoom at {fmt(props.at ?? zoom.t)}</strong>
-        {edited && (
-          <span className="pop-actions">
-            <button onClick={() => onChange({ level: undefined, easeIn: undefined, hold: undefined, easeOut: undefined })}>
-              Reset timing
+        <span className="pop-actions">
+          {edited && <button onClick={() => onChange({ level: undefined, easeIn: undefined, hold: undefined, easeOut: undefined })}>Reset</button>}
+          {props.onRemove && (
+            <button title="Remove this zoom (Delete)" onClick={props.onRemove}>
+              Remove
             </button>
-          </span>
-        )}
+          )}
+        </span>
       </div>
-      <div className="pop-parts">
-        <span className="muted small">Parts</span>
+      {/* Exact seconds for each part: type them, or use ↑ ↓ (0.1s). 0 leaves a part out. */}
+      <div className="pop-times">
         {(
           [
             ['easeIn', 'Zoom in'],
             ['hold', 'Hold'],
             ['easeOut', 'Zoom out'],
           ] as const
-        ).map(([k, label]) => {
-          const on = r[k] > 0.001
-          const total = r.easeIn + r.hold + r.easeOut
-          const lastOne = on && total - r[k] < MIN_TOTAL
-          return (
-            <button
-              key={k}
-              className={on ? 'on' : ''}
-              disabled={lastOne}
-              title={lastOne ? 'A zoom needs at least one part' : on ? `Remove the ${label.toLowerCase()} part` : `Add a ${label.toLowerCase()} part`}
-              onClick={() => onParts({ [k]: on ? 0 : (defaults[k] || PART_DEFAULTS[k]) })}
-            >
-              {label}
-            </button>
-          )
-        })}
+        ).map(([k, label]) => (
+          <TimeField
+            key={k}
+            label={label}
+            value={r[k]}
+            onCommit={(v) => {
+              const rest = r.easeIn + r.hold + r.easeOut - r[k]
+              onParts({ [k]: Math.max(v, rest < MIN_TOTAL ? MIN_TOTAL - rest : 0) })
+            }}
+          />
+        ))}
       </div>
       <div className="pop-parts pop-pans">
         <span className="muted small">Pans</span>
@@ -168,6 +164,48 @@ export function ZoomPopover(props: {
         </div>
       )}
     </div>
+  )
+}
+
+// A length in seconds you can type: Enter or leaving the field sets it, Esc puts it back, ↑ ↓
+// step 0.1s (Shift: 1s). Shows the real value again if a change couldn't be made (it would run
+// into the next zoom, say).
+function TimeField(props: { label: string; value: number; onCommit: (v: number) => void }) {
+  const [text, setText] = useState<string | null>(null)
+  const shown = text ?? props.value.toFixed(1)
+  const commit = (raw: string) => {
+    setText(null)
+    const v = Number.parseFloat(raw.replace(',', '.'))
+    if (Number.isFinite(v) && v >= 0 && Math.abs(v - props.value) > 1e-4) props.onCommit(Math.round(Math.min(v, 30) * 100) / 100)
+  }
+  return (
+    <label className="pop-time">
+      <span className="muted small">{props.label}</span>
+      <span className="pop-time-box">
+        <input
+          inputMode="decimal"
+          aria-label={`${props.label}, seconds`}
+          value={shown}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => setText(e.currentTarget.value)}
+          onBlur={(e) => commit(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+            else if (e.key === 'Escape') {
+              e.stopPropagation()
+              setText(null)
+              e.currentTarget.blur()
+            } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+              e.preventDefault()
+              const step = (e.shiftKey ? 1 : 0.1) * (e.key === 'ArrowUp' ? 1 : -1)
+              setText(null)
+              props.onCommit(Math.max(0, Math.round((props.value + step) * 100) / 100))
+            }
+          }}
+        />
+        <span className="muted small">s</span>
+      </span>
+    </label>
   )
 }
 

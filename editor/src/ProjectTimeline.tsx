@@ -9,10 +9,10 @@ import type { TextOverlay } from './overlay'
 import { MASK_TITLES, type MaskBox } from './masks'
 import type { CaptionPopProps } from './CaptionsPanel'
 import { LAYER_POP_W, LayerPopover, MusicPopover, SoundPopover, TEXT_POP_W, TextPopover, type LayerInfo } from './Popovers'
-import { freeTrack, inSection, isHiddenClick, layoutBoxes, projectTime, recordingTimeAt, shownClicks, zoomsFromClicks, type Layout } from './sequence.js'
+import { freeTrack, inSection, isHiddenClick, layoutBoxes, projectTime, recordingTimeAt, shownClicks, clickZooms, type Layout } from './sequence.js'
 import { dropEmpty, MIN_TOTAL, round3, selIds, SpeedPopover, toggleSel, useReveal, ZoomPopover, zoomOfSel, type Sel } from './Timeline'
 import type { Layer, LayerLayout, Marker, ProjectEdit } from './types'
-import { focusAt as panFocusAt, newId, panTimes, resolveZoom, zoomSpan, type ClickPoint, type PanPoint, type Zoom, type ZoomSettings } from './zoom'
+import { focusAt as panFocusAt, newId, panTimes, resolveZoom, zoomFits, zoomRoom, zoomsHit, zoomSpan, type ClickPoint, type PanPoint, type Zoom, type ZoomSettings } from './zoom'
 import { shortcutLetter, typingIn } from './keys'
 import { togglePref, prefOn, usePref } from './prefs'
 import { ContextMenu, Slider, Toggle, UndoGlyph } from './ui'
@@ -137,6 +137,8 @@ interface Props {
   onAddFiles: (files: File[], to?: number) => void
   onAddLayerFiles: (files: File[], at: number, track: number) => void
   hoverSave: () => void
+  // A row to bring up under the clips (a toolbar button that picked something already there).
+  raise?: { row: 'zoom'; n: number } | null
   hoverRestore: () => void
   hoverCommit: () => void
   library: LibraryItem[]
@@ -201,11 +203,15 @@ export function ProjectTimeline(p: Props) {
   const rootRef = useRef<HTMLDivElement>(null)
   const [w, setW] = useState(0)
   const [dragging, setDragging] = useState(false)
+  const [dragMoved, setDragMoved] = useState(false)
   const [snap, setSnap] = useState<{ t: number; hit: boolean } | null>(null)
   const addInput = useRef<HTMLInputElement>(null)
   // A speed block being dragged: where its outline is drawn until release.
   const [speedGhost, setSpeedGhost] = useState<{ key: string; pa: number; pb: number; label: string } | null>(null)
   const [hoverT, setHoverT] = useState<number | null>(null)
+  // Where the playhead was when skimming began: it stays drawn there (the shadow playhead follows
+  // the pointer) until you click, which moves it.
+  const [heldT, setHeldT] = useState<number | null>(null)
   const hovering = useRef(false)
   const snapAt = useRef<number | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
@@ -395,6 +401,9 @@ export function ProjectTimeline(p: Props) {
     // say), so Delete, ⌘B and ⌘Z reach the timeline instead of editing that text.
     blurField()
     setDragging(true)
+    setDragMoved(false)
+    const sx = e.clientX
+    const sy = e.clientY
     live.current.onGesture?.(true)
     let done = false
     const end = () => {
@@ -412,6 +421,7 @@ export function ProjectTimeline(p: Props) {
     // Each move is drawn right away (in the same frame as the pointer), not a frame later.
     const mv = (ev: PointerEvent) => {
       if (ev.buttons === 0) return end()
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 3) setDragMoved(true)
       flushSync(() => onMove(ev.clientX, ev.clientY, ev))
     }
     const esc = (ev: KeyboardEvent) => {
@@ -528,6 +538,7 @@ export function ProjectTimeline(p: Props) {
     if (!hovering.current) {
       hovering.current = true
       snapAt.current = null
+      setHeldT(p.time)
       p.hoverSave()
     }
     setHoverT(t)
@@ -539,6 +550,7 @@ export function ProjectTimeline(p: Props) {
     if (hovering.current) p.hoverRestore()
     hovering.current = false
     setHoverT(null)
+    setHeldT(null)
   }
   // Skimming out of the lanes through their left or right side (past the start or the end, into
   // the row names, say) holds the playhead at that end. It only goes back to where it was once
@@ -561,7 +573,27 @@ export function ProjectTimeline(p: Props) {
     }
     window.addEventListener('pointermove', sideAway.current)
   }
-  // Playing from a skimmed spot keeps it (Space plays from the skimmer, as in Final Cut).
+  // A key that acts at the playhead (Space, arrows, ⌘B, M, T, Delete…) acts at the real
+  // playhead, not the shadow one: skimming ends first and the viewer goes back to the playhead.
+  // S and N (skimming, snapping) and the modifier keys alone leave it be.
+  const heldRef = useRef<number | null>(null)
+  heldRef.current = heldT
+  const endHoverRef = useRef(endHover)
+  endHoverRef.current = endHover
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!hovering.current || typingIn(e.target)) return
+      if (['Shift', 'Meta', 'Control', 'Alt', 'CapsLock'].includes(e.key)) return
+      if (!e.metaKey && !e.ctrlKey && (e.key === 's' || e.key === 'S' || e.key === 'n' || e.key === 'N')) return
+      // The keys below read the time from here before the next render: the playhead's.
+      if (heldRef.current !== null) live.current = { ...live.current, time: heldRef.current }
+      endHoverRef.current()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
+  // Playing from a skimmed spot keeps it (Space plays from the skimmer, as in Final Cut). Keys
+  // now end skimming first (above), so this only catches playing started some other way.
   useEffect(() => {
     if (!p.playing || !hovering.current) return
     hovering.current = false
@@ -569,17 +601,46 @@ export function ProjectTimeline(p: Props) {
     p.hoverCommit()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.playing])
-  const commitHover = () => {
-    if (skimT.current !== null && hovering.current) {
-      p.onSeek(skimT.current)
-      skimT.current = null
-    }
+  // A press on the timeline puts the playhead where you pressed, and it stays there. Within 8px
+  // of the very start or end it lands exactly on it.
+  const atEnds = (t: number) => {
+    const px = (vlen / Math.max(w, 1)) * 8
+    if (vs <= 1e-6 && t < px) return 0
+    if (Math.abs(t - total) < px) return total
+    return t
+  }
+  const commitHover = (e?: React.PointerEvent) => {
+    const t = e ? atEnds(Math.min(timeAt(e.clientX), total)) : hovering.current && hoverT !== null ? atEnds(skimT.current ?? hoverT) : skimT.current
+    if (t !== null && (hovering.current || e)) p.onSeek(t)
+    skimT.current = null
     if (hovering.current) {
-      snapAt.current = live.current.time
+      snapAt.current = t ?? live.current.time
       p.hoverCommit()
     }
     hovering.current = false
     setHoverT(null)
+    setHeldT(null)
+  }
+  // The row names, left of the start: a click there (not a drag to reorder rows) takes the
+  // playhead to the start.
+  const pressGutter = (e: React.PointerEvent) => {
+    const x0 = e.clientX
+    const y0 = e.clientY
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointerup', up, true)
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 4) return
+      const t = Math.max(0, vs)
+      p.onSeek(t)
+      snapAt.current = t
+    }
+    window.addEventListener('pointerup', up, true)
+    if (hovering.current) {
+      hovering.current = false
+      skimT.current = null
+      p.hoverCommit()
+      setHoverT(null)
+      setHeldT(null)
+    }
   }
 
   // Pulls a time onto the playhead when it is within about 10px of it.
@@ -799,6 +860,12 @@ export function ProjectTimeline(p: Props) {
     const next = raiseRow(rowOrder, row)
     if (!sameOrder(next, rowOrder)) keepOrder(next)
   })
+  useEffect(() => {
+    if (!p.raise) return
+    const next = raiseRow(rowOrder, p.raise.row)
+    if (!sameOrder(next, rowOrder)) keepOrder(next)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.raise?.n])
   // The rows as they are now, for drags that started a few renders ago.
   const rows = useRef({ tracks, mainTop, ovTop, ovH })
   rows.current = { tracks, mainTop, ovTop, ovH }
@@ -810,6 +877,9 @@ export function ProjectTimeline(p: Props) {
     const inMain = y >= mainTop - LANE_GAP / 2 && y <= mainTop + MAIN_H + LANE_GAP / 2
     const inOv = y >= ovTop - LANE_GAP / 2 && y <= ovTop + ovH + LANE_GAP / 2
     if (inMain) return 'main'
+    // With no layer rows yet, a clip only goes up into one when it's clearly lifted above the
+    // clips row, not on a small wobble while moving it along.
+    if (!tracks && y > mainTop - 28) return 'main'
     if (!inOv && Math.abs(y - (mainTop + MAIN_H / 2)) <= Math.abs(y - (ovTop + ovH / 2))) return 'main'
     if (!tracks) return 0
     if (y < ovTop) return tracks
@@ -1123,11 +1193,19 @@ export function ProjectTimeline(p: Props) {
     if (drag.zone === 'main' && drag.kind === 'layer' && drag.to >= order.length) insertAt = acc
     if (drag.zone === 'main' && drag.kind === 'tile' && moving) insertAt = landing.get(movers[0]?.key ?? moving.key) ?? null
   }
+  // The room either side of a clip: a gap between clips (wider at a cut), none at the very start
+  // or end, so the first clip starts exactly at 0:00 under the playhead and the last one ends
+  // exactly where the video does.
+  const edgeGap = (k: number, side: 'l' | 'r') => {
+    const n = side === 'l' ? k - 1 : k + 1
+    if (n < 0 || n >= tiles.length) return 0
+    return (tiles[n].clip.id === tiles[k].clip.id ? CUT_GAP : CLIP_GAP) / 2
+  }
   const tileBox = (t: Tile, k: number) => {
     if (!drag) {
       // Wider gaps either side of a cut (the tile next door is more of the same clip).
-      const l = (k > 0 && tiles[k - 1].clip.id === t.clip.id ? CUT_GAP : CLIP_GAP) / 2
-      const r = (k < tiles.length - 1 && tiles[k + 1].clip.id === t.clip.id ? CUT_GAP : CLIP_GAP) / 2
+      const l = edgeGap(k, 'l')
+      const r = edgeGap(k, 'r')
       // A tiny clip gives up at most a quarter of itself to each gap, so it never overlaps its neighbours.
       const W = lw(t.start, t.end)
       const gl = `min(${l}px, calc(${W} * 0.25))`
@@ -1208,8 +1286,40 @@ export function ProjectTimeline(p: Props) {
   }
 
   // ---- Zooms -------------------------------------------------------------------------------
+  // A change that would run a zoom into its neighbour is left out: never two zooms on top of each other.
   const patchZoom = (clipId: string, id: string, patch: Partial<Zoom>) =>
-    p.setClipEdit(clipId, (e) => ({ ...e, zooms: e.zooms.map((z) => (z.id === id ? { ...z, ...patch } : z)) }))
+    p.setClipEdit(clipId, (e) => {
+      const old = e.zooms.find((z) => z.id === id)
+      if (!old) return e
+      const next = { ...old, ...patch }
+      if (!zoomFits(e.zooms, next, defaults) && zoomFits(e.zooms, old, defaults)) return e
+      return { ...e, zooms: e.zooms.map((z) => (z.id === id ? next : z)) }
+    })
+  // A zoom can run on past the end of its clip into the clips after it (see zoomsOn). These
+  // are P and R for clip i's zooms, going on past its end at one second a second.
+  const runsOn = (i: number) => {
+    const a = clips[i]
+    const b = clips[i + 1]
+    return !(b && b.media === a.media && Math.abs(b.edit.trim.start - a.edit.trim.end) <= 1e-6)
+  }
+  const PX = (i: number, r: number) => {
+    const end = clips[i].edit.trim.end
+    return r > end && runsOn(i) ? P(i, end) + (r - end) : P(i, r)
+  }
+  const RX = (i: number, T: number) => {
+    const end = clips[i].edit.trim.end
+    const Te = P(i, end)
+    return T > Te && runsOn(i) ? end + (T - Te) : R(i, T)
+  }
+  // How far on a zoom of clip i may run: to the first zoom of a later clip, or the end of the video.
+  const zoomRunLimit = (i: number) => {
+    let T = total
+    for (let k = i + 1; k < clips.length; k++) for (const x of clips[k].edit.zooms) {
+      const sp = zoomSpan(x, defaults)
+      if (sp.end > clips[k].edit.trim.start) T = Math.min(T, P(k, Math.max(sp.start, clips[k].edit.trim.start)))
+    }
+    return RX(i, T)
+  }
   const zoomPos = (i: number, z: Zoom) => {
     const e = clips[i].edit
     const s = zoomSpan(z, defaults)
@@ -1217,7 +1327,14 @@ export function ProjectTimeline(p: Props) {
     const b = Math.min(s.end, e.trim.end)
     if (b <= a) return null
     const pa = P(i, a)
-    const pb = P(i, b)
+    // Past its clip's end it carries on, unless the next clip has its own copy (a split clip).
+    const nx = clips[i + 1]
+    const copied = nx?.edit.zooms.some((x) => {
+      if (x.id !== z.id) return false
+      const sp = zoomSpan(x, defaults)
+      return sp.end > nx.edit.trim.start + 1e-6 && sp.start < nx.edit.trim.end - 1e-6
+    })
+    const pb = s.end > e.trim.end && runsOn(i) && !copied ? Math.min(total, PX(i, s.end)) : P(i, b)
     return pb - pa > 1e-4 ? { pa, pb } : null
   }
   // Press a zoom to select it (the playhead goes where you pressed), drag it to move it,
@@ -1237,7 +1354,12 @@ export function ProjectTimeline(p: Props) {
         if (Math.abs(x - x0) > 3) moved = true
         if (!moved) return
         setSelected({ kind: 'zoom', id: z.id, clip: c.id })
-        const nt = round3(R(i, p0 + ((x - x0) / rect.width) * vlen))
+        // It stops against the zooms either side of it.
+        const rz = resolveZoom(z, defaults)
+        const room = zoomRoom(clips[i].edit.zooms, z, defaults)
+        const lo = room.lo + rz.easeIn
+        const hi = room.hi - rz.hold - rz.easeOut
+        const nt = round3(lo <= hi ? clamp(R(i, p0 + ((x - x0) / rect.width) * vlen), lo, hi) : t0)
         // Its pans move with it.
         patchZoom(c.id, z.id, { t: nt, ...(pans0 ? { pans: pans0.map((q) => ({ ...q, t: round3(q.t + nt - t0) })) } : {}) })
         p.onSeekClip(i, nt, true)
@@ -1247,9 +1369,10 @@ export function ProjectTimeline(p: Props) {
         const now = Date.now()
         const prev = lastTap.current
         setSelected({ kind: 'zoom', id: z.id, clip: c.id })
+        // Editing happens in place (a selected zoom shows its parts to drag): a second press
+        // doesn't rescale the timeline or grow the row any more.
         if (prev && prev.id === z.id && now - prev.at < 400) {
           lastTap.current = null
-          setOpenZoom({ id: z.id, clip: c.id })
         } else {
           lastTap.current = { id: z.id, at: now }
           const pos = zoomPos(i, z)
@@ -1268,18 +1391,20 @@ export function ProjectTimeline(p: Props) {
     const holdEnd0 = t0 + r.hold
     const MIN_HOLD = Math.max(0, MIN_TOTAL - r.easeIn - r.easeOut)
     const ps = P(i, t0 - r.easeIn)
-    const pe = P(i, holdEnd0 + r.easeOut)
-    const dur = p.meta(c).duration
+    const pe = PX(i, holdEnd0 + r.easeOut)
+    const room = zoomRoom(c.edit.zooms, z, defaults)
+    // Its end can go on into the clips after it, up to their first zoom.
+    const most = Math.min(room.hi, zoomRunLimit(i))
     startDrag(e, (dt) => {
       if (which === 'l') {
-        const start = clamp(R(i, ps + dt), 0, Math.max(0, holdEnd0 - MIN_HOLD - r.easeIn))
+        const start = clamp(R(i, ps + dt), Math.max(0, Math.min(room.lo, t0 - r.easeIn)), Math.max(0, holdEnd0 - MIN_HOLD - r.easeIn))
         const t = start + r.easeIn
         patchZoom(c.id, z.id, { t: round(t), hold: round(holdEnd0 - t) })
         p.onSeekClip(i, start, true)
       } else {
-        const end = clamp(R(i, pe + dt), t0 + MIN_HOLD + r.easeOut, dur)
+        const end = clamp(RX(i, pe + dt), t0 + MIN_HOLD + r.easeOut, Math.max(holdEnd0 + r.easeOut, most))
         patchZoom(c.id, z.id, { hold: round(end - r.easeOut - t0) })
-        p.onSeekClip(i, end, true)
+        p.onSeek(Math.min(total, PX(i, end)))
       }
     })
   }
@@ -1292,9 +1417,9 @@ export function ProjectTimeline(p: Props) {
     const start0 = t0 - r.easeIn
     const holdEnd0 = t0 + r.hold
     const end0 = holdEnd0 + r.easeOut
-    const at0 = [P(i, start0), P(i, t0), P(i, holdEnd0), P(i, end0)][which]
+    const at0 = [PX(i, start0), PX(i, t0), PX(i, holdEnd0), PX(i, end0)][which]
     startDrag(e, (dt) => {
-      const x = R(i, at0 + dt)
+      const x = RX(i, at0 + dt)
       let t = t0
       let easeIn = r.easeIn
       let hold = r.hold
@@ -1899,6 +2024,12 @@ export function ProjectTimeline(p: Props) {
         cur.onSeek(clamp(cur.time + step, 0, cur.total))
         return
       }
+      // Home and End: the start and the end of the video.
+      if (e.key === 'Home' || e.key === 'End') {
+        e.preventDefault()
+        cur.onSeek(e.key === 'Home' ? 0 : cur.total)
+        return
+      }
       if (e.key === '+' || e.key === '=') return keyApi.current.zoomBy(1.6, keyApi.current.playAnchor())
       if (e.key === '-' || e.key === '_') return keyApi.current.zoomBy(1 / 1.6, keyApi.current.playAnchor())
       if (e.key === '0') return setWin(null)
@@ -1944,10 +2075,10 @@ export function ProjectTimeline(p: Props) {
   // Auto zooms you removed, as small dotted buttons at their click to add them back (for clicks
   // you didn't hide). Small, so they don't get in the way of adding other zooms around them; ones
   // close together are nudged apart so each can still be clicked.
-  const GHOST_W = 24
+  const GHOST_W = 18
   const ghosts: { i: number; z: Zoom; at: number; x: number }[] = []
   clips.forEach((c, i) => {
-    const cand = zoomsFromClicks(shownClicks(p.meta(c).clicks, c.edit))
+    const cand = clickZooms(shownClicks(p.meta(c).clicks, c.edit))
     for (const z of cand) {
       if (c.edit.zooms.some((x) => x.id === z.id) || z.t < c.edit.trim.start || z.t > c.edit.trim.end || inSection(c.edit.cuts, z.t)) continue
       const at = P(i, z.t)
@@ -2086,7 +2217,16 @@ export function ProjectTimeline(p: Props) {
         style={{ '--strip-top': `${RULER_H}px`, '--strip-h': `${MAIN_H}px` } as React.CSSProperties}
         onPointerMove={onHover}
         onPointerLeave={leaveLanes}
-        onPointerDownCapture={(e) => ((e.target as Element).closest('.tl-gutter') ? endHover() : commitHover())}
+        onPointerDownCapture={(e) => {
+          const el = e.target as Element
+          if (el.closest('.tl-gutter')) return pressGutter(e)
+          // Pop-ups and their buttons keep the playhead where it is.
+          if (el.closest('.tl-pop, .cut-card, .ptl-more, .tl-ghost, button, input, select, textarea')) return commitHover()
+          // On a block, a clip or an edge, the press is the start of a drag (or a select): those
+          // put the playhead where they need it. Skimming, the playhead stays where you pressed.
+          if (el.closest('.tl-block, .ptl-clip, .edge, .tl-tick, .tl-pan, .tl-div, .tl-marker, .tl-ph-grip, .tl-ruler')) return commitHover()
+          commitHover(e)
+        }}
         onContextMenu={(e) => {
           // Text boxes and the pop-ups keep the browser's own menu.
           if (!p.onMenu || typingIn(e.target) || (e.target as Element).closest('.tl-pop, .cut-card')) return
@@ -2275,8 +2415,8 @@ export function ProjectTimeline(p: Props) {
             const cutAway = trimCut(t)
             const tilePx = ((t.end - t.start) / vlen) * w
             // Its width on screen, less the gaps either side.
-            const gapL = Math.min((k > 0 && tiles[k - 1].clip.id === t.clip.id ? CUT_GAP : CLIP_GAP) / 2, tilePx * 0.25)
-            const gapR = Math.min((k < tiles.length - 1 && tiles[k + 1].clip.id === t.clip.id ? CUT_GAP : CLIP_GAP) / 2, tilePx * 0.25)
+            const gapL = Math.min(edgeGap(k, 'l'), tilePx * 0.25)
+            const gapR = Math.min(edgeGap(k, 'r'), tilePx * 0.25)
             const boxPx = Math.max(6, tilePx - gapL - gapR)
             return (
               <div
@@ -2558,7 +2698,11 @@ export function ProjectTimeline(p: Props) {
                     blurField()
                   }}
                   onClick={() => {
-                    p.setClipEdit(clips[g.i].id, (e) => ({ ...e, zooms: [...e.zooms, g.z] }))
+                    // One zoom per spot: it takes the place of any zoom it would run into.
+                    p.setClipEdit(clips[g.i].id, (e) => {
+                      const hit = new Set(zoomsHit(e.zooms, g.z, defaults).map((x) => x.id))
+                      return { ...e, zooms: [...e.zooms.filter((x) => !hit.has(x.id)), g.z] }
+                    })
                     setSelected({ kind: 'zoom', id: g.z.id, clip: clips[g.i].id })
                   }}
                 >
@@ -2574,29 +2718,33 @@ export function ProjectTimeline(p: Props) {
               if (!pos) return null
               const r = resolveZoom(z, defaults)
               const on = selZoomIdx === i && selZoom?.id === z.id
-              const open = !!focusView && on
+              // Selected, a zoom opens in place: its zoom in, hold and zoom out, with the lines
+              // between them to drag. Nothing else on the timeline moves.
+              const open = on
               const span = zoomSpan(z, defaults)
               // Where its parts meet, along the block.
-              const at = (x: number) => ((P(i, clamp(x, span.start, span.end)) - pos.pa) / Math.max(pos.pb - pos.pa, 1e-6)) * 100
+              const at = (x: number) => ((PX(i, clamp(x, span.start, span.end)) - pos.pa) / Math.max(pos.pb - pos.pa, 1e-6)) * 100
               const d1 = at(z.t)
               const d2 = at(z.t + r.hold)
+              // A part's label shows when the part is wide enough to hold it.
+              const fits = (pct: number) => (((pos.pb - pos.pa) / vlen) * w * pct) / 100 >= 52
               return (
                 <div
                   key={`${c.id}:${z.id}`}
-                  className={`tl-block zoom ${on ? 'on' : ''} ${open ? 'focused' : ''} ${focusView && !on ? 'hidden' : ''}`}
+                  className={`tl-block zoom ${on ? 'on' : ''} ${focusView && !on ? 'hidden' : ''}`}
                   style={blockAt(pos.pa, pos.pb)}
-                  onPointerDown={open ? scrub : pressZoom(i, z)}
+                  onPointerDown={pressZoom(i, z)}
                 >
-                  {!on && <span className="tl-text">{r.level.toFixed(1)}×</span>}
+                  {!open && <span className="tl-text">{r.level.toFixed(1)}×</span>}
                   <span className="segs">
                     <span className="part in" style={{ flexGrow: Math.max(d1, 0.001) }}>
-                      {open ? `Zoom in ${r.easeIn.toFixed(1)}s` : ''}
+                      {open && fits(d1) ? `In ${r.easeIn.toFixed(1)}s` : ''}
                     </span>
                     <span className="part hold" style={{ flexGrow: Math.max(d2 - d1, 0.001) }}>
-                      {open && r.hold >= 0.4 ? `Hold ${r.hold.toFixed(1)}s` : ''}
+                      {open && fits(d2 - d1) ? `Hold ${r.hold.toFixed(1)}s` : ''}
                     </span>
                     <span className="part out" style={{ flexGrow: Math.max(100 - d2, 0.001) }}>
-                      {open ? `Zoom out ${r.easeOut.toFixed(1)}s` : ''}
+                      {open && fits(100 - d2) ? `Out ${r.easeOut.toFixed(1)}s` : ''}
                     </span>
                   </span>
                   {open && (
@@ -2616,13 +2764,13 @@ export function ProjectTimeline(p: Props) {
                   ))}
                   <span
                     className={`edge l ${on ? 'bar' : ''}`}
-                    title={open ? 'Drag to change how long the zoom in takes' : 'Drag to change where the zoom starts'}
-                    onPointerDown={open ? dragDivider(i, 0, z) : dragZoomEdge(i, 'l', z)}
+                    title="Drag to change where the zoom starts"
+                    onPointerDown={dragZoomEdge(i, 'l', z)}
                   />
                   <span
                     className={`edge r ${on ? 'bar' : ''}`}
-                    title={open ? 'Drag to change how long the zoom out takes' : 'Drag to change where the zoom ends'}
-                    onPointerDown={open ? dragDivider(i, 3, z) : dragZoomEdge(i, 'r', z)}
+                    title="Drag to change where the zoom ends"
+                    onPointerDown={dragZoomEdge(i, 'r', z)}
                   />
                 </div>
               )
@@ -2740,12 +2888,12 @@ export function ProjectTimeline(p: Props) {
           </div>
         )}
         {snap && inV(snap.t) && <div className={`tl-snap ${snap.hit ? 'hit' : ''}`} style={{ left: lp(snap.t) }} />}
-        {inV(p.time) && (
+        {inV(heldT ?? p.time) && (
           <>
-            <div className="tl-playhead" style={{ left: lp(p.time) }} />
+            <div className="tl-playhead" style={{ left: lp(heldT ?? p.time) }} />
             <div
               className="tl-ph-grip"
-              style={{ left: lp(p.time) }}
+              style={{ left: lp(heldT ?? p.time) }}
               title="Drag to move the playhead"
               onPointerDown={(e) => {
                 let at = timeAt(e.clientX)
@@ -2818,7 +2966,8 @@ export function ProjectTimeline(p: Props) {
             onHide={(hide) => p.onHideClick(selClick.clip.id, selClick.t, hide)}
           />
         )}
-        {selZoom && w > 0 && (
+        {/* Out of the way while a zoom is dragged, back where it was when you let go. */}
+        {selZoom && w > 0 && !(dragging && dragMoved) && (
           <ZoomPopover
             key={`${clips[selZoomIdx].id}:${selZoom.id}`}
             zoom={selZoom}
@@ -2845,6 +2994,7 @@ export function ProjectTimeline(p: Props) {
             }}
             onPan={(id, patch) => patchPan(clips[selZoomIdx].id, selZoom.id, id, patch)}
             onRemovePan={() => deleteSel()}
+            onRemove={() => deleteSel()}
           />
         )}
         {selSpeed && w > 0 && (

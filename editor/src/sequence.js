@@ -92,8 +92,9 @@ export function projectTime(lay, clips, index, r) {
   return s.start + outputTime(clips[index].edit, r)
 }
 
-// Auto zooms from a recording's clicks: one per click, skipping clicks less than 0.6 s apart.
-export function zoomsFromClicks(clicks) {
+// A zoom for every click (clicks closer than 0.6s count as one), before any are left out for
+// running into each other. The ones left out show on the timeline as dotted buttons to add back.
+export function clickZooms(clicks) {
   const sorted = clicks.filter((c) => c.x >= 0 && c.x <= 1 && c.y >= 0 && c.y <= 1).sort((a, b) => a.t - b.t)
   const zooms = []
   for (const c of sorted) {
@@ -102,6 +103,39 @@ export function zoomsFromClicks(clicks) {
     zooms.push({ id: `auto-${Math.round(c.t * 1000)}`, t: c.t, x: c.x, y: c.y })
   }
   return zooms
+}
+
+// The zoom timings a zoom leaves out, when the project's aren't to hand (DEFAULT_ZOOM's).
+export const ZOOM_SPAN_DEFAULTS = { easeIn: 0.6, hold: 1.0, easeOut: 0.7 }
+const spanOf = (z, d) => ({ start: z.t - (z.easeIn ?? d.easeIn), end: z.t + (z.hold ?? d.hold) + (z.easeOut ?? d.easeOut) })
+
+// One zoom per spot, never two on top of each other. Zooms you made yourself all stay; an auto
+// zoom (one per click) that would run into one before it, or into one you made, is left out.
+// An auto zoom still as it was made: at its click (the id's milliseconds), nothing changed on it.
+// One you've moved or changed counts as yours.
+const untouchedAuto = (z) =>
+  String(z.id).startsWith('auto-') &&
+  Math.round(z.t * 1000) === Number(String(z.id).slice(5)) &&
+  ['level', 'easeIn', 'hold', 'easeOut', 'follow'].every((k) => z[k] === undefined) &&
+  !(z.pans && z.pans.length)
+export function spaceZooms(zooms, d = ZOOM_SPAN_DEFAULTS) {
+  const mine = zooms.filter((z) => !untouchedAuto(z))
+  const kept = [...mine]
+  const autos = zooms.filter(untouchedAuto).sort((a, b) => a.t - b.t)
+  for (const z of autos) {
+    const s = spanOf(z, d)
+    const hit = kept.some((x) => {
+      const o = spanOf(x, d)
+      return o.start < s.end - 1e-3 && o.end > s.start + 1e-3
+    })
+    if (!hit) kept.push(z)
+  }
+  return zooms.filter((z) => kept.includes(z))
+}
+
+// Auto zooms for a recording's clicks: one per click, spaced so none run into each other.
+export function zoomsFromClicks(clicks, d = ZOOM_SPAN_DEFAULTS) {
+  return spaceZooms(clickZooms(clicks), d)
 }
 
 export const DEFAULT_CLICK_SOUND = { on: false, sound: 'builtin/click', volume: 0.6 }
@@ -166,12 +200,15 @@ export function clicksIn(events) {
 
 // A clip's full edit, as the editor opens it: a clip saved without an edit (just added to a
 // project) starts untrimmed, with zooms from its clicks (or test clicks if it has none).
-export function openClip(clip, events) {
+// Auto zooms saved before they were spaced out (two on top of each other) are spaced out as the
+// clip opens: the later one becomes a dotted button on the timeline, to add back if wanted.
+export function openClip(clip, events, zoomDefaults = ZOOM_SPAN_DEFAULTS) {
   const duration = events.video.duration
   const { real, test } = clicksIn(events)
   const useTest = clip.useTest ?? (clip.edit ? false : real.length === 0)
   const fresh = fillClipEdit(undefined, duration, useTest ? test : real)
-  const e = clip.edit ? { ...fresh, ...clip.edit } : fresh
+  const e0 = clip.edit ? { ...fresh, ...clip.edit } : fresh
+  const e = Array.isArray(e0.zooms) ? { ...e0, zooms: spaceZooms(e0.zooms, zoomDefaults) } : e0
   return {
     useTest,
     edit: {
@@ -200,6 +237,58 @@ export function zoomLimit(clips, i) {
     end = b.edit.trim.end
   }
   return end
+}
+
+// The last clip of the run clip i is in: the clips after it that carry straight on in the same
+// recording (a clip split in two with ⌘B).
+function runLast(clips, i) {
+  let k = i
+  while (k + 1 < clips.length && clips[k + 1].media === clips[k].media && Math.abs(clips[k + 1].edit.trim.start - clips[k].edit.trim.end) <= 1e-6) k++
+  return k
+}
+
+// Like zoomLimit, but a zoom runs on past the end of its clip into the clips after it (another
+// recording, or the same one after a gap): it only has to be zoomed out by the end of the video.
+// In clip i's recording time.
+export function zoomEnd(clips, lay, i) {
+  const last = runLast(clips, i)
+  const runEnd = clips[last].edit.trim.end
+  const Tend = projectTime(lay, clips, last, runEnd)
+  return runEnd + Math.max(0, (lay.total ?? Tend) - Tend)
+}
+
+// The zooms on clip i: its own, and any from clips before it that run on past their clip's end
+// into this one (moved onto this clip's clock, same framing; they don't follow this clip's cursor).
+export function zoomsOn(clips, lay, i, d = ZOOM_SPAN_DEFAULTS) {
+  const own = clips[i].edit.zooms
+  const out = [...own]
+  const carried = []
+  const trimI = clips[i].edit.trim
+  // A copy of a zoom (from ⌘B) only stands in for it if it plays in this clip at all.
+  const seen = new Set(own.filter((z) => {
+    const sp = spanOf(z, d)
+    return sp.end > trimI.start + 1e-6 && sp.start < trimI.end - 1e-6
+  }).map((z) => z.id))
+  const slotI = lay.slots[i]?.start ?? 0
+  for (let j = 0; j < i; j++) {
+    const last = runLast(clips, j)
+    if (last >= i) continue // the same run: its own copy of the zoom, and zoomLimit, see to it
+    const runEnd = clips[last].edit.trim.end
+    const Tend = projectTime(lay, clips, last, runEnd)
+    for (const z of clips[j].edit.zooms) {
+      if (seen.has(z.id)) continue
+      const sp = spanOf(z, d)
+      if (sp.end <= runEnd + 1e-6) continue
+      const t = trimI.start + (Tend - (runEnd - z.t)) - slotI
+      const shift = t - z.t
+      if (sp.end + shift <= trimI.start + 1e-6) continue
+      seen.add(z.id)
+      carried.push({ ...z, id: z.id, t, follow: false, ...(z.pans ? { pans: z.pans.map((q) => ({ ...q, t: q.t + shift })) } : {}) })
+    }
+  }
+  // A copy that never plays here gives way to the zoom carried on into this clip.
+  const ids = new Set(carried.map((z) => z.id))
+  return [...out.filter((z) => !ids.has(z.id)), ...carried]
 }
 
 // The kept pieces of a clip, in recording time: its trim with the cuts taken out.

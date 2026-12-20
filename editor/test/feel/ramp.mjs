@@ -189,7 +189,15 @@ const checks = [
     const r = await ev(() => { const bad = []; for (const e of [document.documentElement, document.body, ...document.querySelectorAll('*')]) { const cs = getComputedStyle(e); if (!/(auto|scroll|overlay)/.test(cs.overflowY + cs.overflowX)) continue; if (e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1) continue; const wk = getComputedStyle(e, '::-webkit-scrollbar'); const hidden = cs.scrollbarWidth === 'none' || wk.display === 'none' || parseFloat(wk.width) === 0; if (!hidden) bad.push(e.tagName.toLowerCase() + (e.className && typeof e.className === 'string' ? '.' + e.className.split(' ')[0] : '')) } return bad })
     return [!r.length, r.length ? `visible: ${[...new Set(r)].slice(0, 5).join(', ')}` : 'none visible']
   }],
-  ['Timeline keeps its rounded corners', `radius ≥${T.radiusMin}px on all four corners, nothing sticky on it, corners cut at any scroll`, async () => {
+  // 20 Dec 2026, Ellie: the light timeline "doesn't need the gray box … just stretch the whole
+  // way". With no box (no fill, no outline) there are no corners to keep; nothing on it may be
+  // sticky either way. The dark timeline keeps its box and this whole check.
+  ['Timeline keeps its rounded corners', `radius ≥${T.radiusMin}px on all four corners (when it has a box), nothing sticky on it, corners cut at any scroll`, async () => {
+    const bare = await ev(() => { const cs = getComputedStyle(document.querySelector('.timeline.ptl')); return cs.backgroundColor === 'rgba(0, 0, 0, 0)' && cs.boxShadow === 'none' })
+    if (bare) {
+      const sticky = await ev(() => { const t = document.querySelector('.timeline.ptl'); return [t, ...t.querySelectorAll('*')].filter((e) => getComputedStyle(e).position === 'sticky').length })
+      return [sticky === 0, `no box round the light timeline (by request); sticky ${sticky}`]
+    }
     const m = await ev((min) => { const t = document.querySelector('.timeline.ptl'); const cs = getComputedStyle(t); const rs = ['TopLeft', 'TopRight', 'BottomLeft', 'BottomRight'].map((c) => parseFloat(cs[`border${c}Radius`])); const sticky = [t, ...t.querySelectorAll('*')].filter((e) => getComputedStyle(e).position === 'sticky').length; return { rs, sticky } }, T.radiusMin)
     const samples = []
     for (const target of [0, 160]) {
@@ -609,6 +617,8 @@ async function main() {
       return route.continue()
     })
     page = await ctx.newPage()
+    // TIMELINE_THEME=light runs the checks on the light timeline (Ellie's), dark is the default.
+    if (process.env.TIMELINE_THEME) await page.addInitScript((t) => localStorage.setItem('demo-studio:timeline-theme', t), process.env.TIMELINE_THEME)
     await open(WIDE)
     if (process.env.RAMP_SHOT) await page.screenshot({ path: process.env.RAMP_SHOT })
     if (process.env.RAMP_SHOTS_DIR) {

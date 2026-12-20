@@ -38,7 +38,8 @@ import {
   mainBoxAt,
   openClip,
   shownClicks,
-  zoomLimit,
+  zoomEnd,
+  zoomsOn,
   type Layout,
 } from './sequence.js'
 import { pickedOf, selIds, toggleSel, togglePick, zoomOfSel, type Sel } from './Timeline'
@@ -113,7 +114,7 @@ import { quietParts, savedBy, QUIET, type Motion } from './quiet'
 import { defaultFrom, newClipFrame, newProjectLook, saveDefaultLook, savedDefault } from './defaultLook'
 import { GIF_SIZES, gifEstimate, sizeLabel } from './gif'
 import { shortcutLetter, typingIn } from './keys'
-import { AlertGlyph, CheckGlyph, ColorSwatch, ContextMenu, CopyGlyph, CrossGlyph, ExportGlyph, FolderGlyph, Slider, Toggle, type MenuItem } from './ui'
+import { AlertGlyph, CheckGlyph, ColorSwatch, ContextMenu, CopyGlyph, CrossGlyph, ExportGlyph, FolderGlyph, Slider, SwitchRow, Toggle, type MenuItem } from './ui'
 import {
   DEFAULT_ZOOM,
   activeFocus,
@@ -124,6 +125,8 @@ import {
   ZOOM_MAX,
   ZOOM_MIN,
   resolveZoom,
+  fitZoom,
+  zoomFits,
   zoomSpan,
   zoomsFromClicks,
   type Camera,
@@ -152,6 +155,7 @@ import {
   type KeySettings,
 } from './recorder'
 import './recorder.css'
+import './stylepanel.css'
 
 const RIPPLE_SECONDS = 0.6
 // Seeks a paused video without piling seeks up (skimming fast, or far zoomed out): while one is
@@ -509,7 +513,7 @@ export function Preview({
 
   const loadClip = (c: Clip): ClipState => {
     const info = infoOf(c.media)
-    const { useTest, edit } = openClip(c, info.data)
+    const { useTest, edit } = openClip(c, info.data, zoomSettingsOf(saved?.zoom))
     // A new project's clips get the default look's header style and device frame.
     const fresh = isNew && !c.cover ? newClipFrame(savedDefault(), { browser: defaultCover(info.data).enabled, aspect: info.data.video.width / info.data.video.height }) : null
     const device = normalizeDevice(c.device) ?? fresh?.device
@@ -1058,11 +1062,13 @@ export function Preview({
   // The camera on clip i at recording time r. Zoom targets are spots on the clip; the camera
   // moves over the whole frame.
   const clipCamera = (i: number, r: number) => {
-    const { doc, zoom } = live.current
+    const { doc, zoom, lay } = live.current
     const c = doc.clips[i]
     const rect = rectOf(c)
-    const zooms = rect.full ? c.edit.zooms : c.edit.zooms.map((z) => zoomOnFrame(z, rect))
-    return cameraAt(zooms, r, zoom, zoomLimit(doc.clips, i), camCursor(c))
+    // Its own zooms, and any from earlier clips that run on into it.
+    const own = zoomsOn(doc.clips, lay, i, zoom)
+    const zooms = rect.full ? own : own.map((z) => zoomOnFrame(z, rect))
+    return cameraAt(zooms, r, zoom, zoomEnd(doc.clips, lay, i), camCursor(c))
   }
 
   // Where clip c's cursor is on the frame (the space its zooms move over), for zooms that
@@ -1111,8 +1117,9 @@ export function Preview({
     content.style.height = `${rect.h * 100}%`
     content.style.borderRadius = gc.device ? screenCorners(gc.device.kind, aspectOf(gc)) : ''
     content.style.overflow = gc.device ? 'hidden' : ''
-    const zooms = rect.full ? gc.edit.zooms : gc.edit.zooms.map((z) => zoomOnFrame(z, rect))
-    box.style.transform = cameraTransform(cameraAt(zooms, r, zoom, zoomLimit(doc.clips, g.clip), camCursor(gc)))
+    const own = zoomsOn(doc.clips, live.current.lay, g.clip, zoom)
+    const zooms = rect.full ? own : own.map((z) => zoomOnFrame(z, rect))
+    box.style.transform = cameraTransform(cameraAt(zooms, r, zoom, zoomEnd(doc.clips, live.current.lay, g.clip), camCursor(gc)))
     const pf = pictureFilter(gc.color, look.grade, look.gradeStrength)
     setFilter(v, pf)
     const gf = ghostFillRef.current
@@ -1705,7 +1712,7 @@ export function Preview({
   const [confirmRegen, setConfirmRegen] = useState(false)
   const regenerate = (fromTest = focus.useTest) => {
     const info = infoOf(focus.media)
-    setClipEdit(focus.id, (e) => ({ ...e, zooms: zoomsFromClicks(shownClicks(fromTest ? info.testClicks : info.realClicks, e)) }))
+    setClipEdit(focus.id, (e) => ({ ...e, zooms: zoomsFromClicks(shownClicks(fromTest ? info.testClicks : info.realClicks, e), live.current.zoom) }))
     setSelected(null)
   }
 
@@ -2060,11 +2067,25 @@ export function Preview({
     return { i, r, c }
   }
 
+  const [raise, setRaise] = useState<{ row: 'zoom'; n: number } | null>(null)
   const addZoom = () => {
     const { r, c } = here()
     const p = cursorAt(infoOf(c.media).pointer, r)
     const inside = p && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1
-    const z = { id: newId(), t: r, x: inside ? p.x : 0.5, y: inside ? p.y : 0.5 }
+    const z0 = { id: newId(), t: r, x: inside ? p.x : 0.5, y: inside ? p.y : 0.5 }
+    // One zoom per spot: the playhead already in a zoom selects that one; otherwise the new zoom
+    // is made short enough to fit between its neighbours.
+    const zs = live.current.zoom
+    const inside0 = c.edit.zooms.find((x) => {
+      const s = zoomSpan(x, zs)
+      return r >= s.start && r <= s.end
+    })
+    if (inside0) {
+      setRaise((x) => ({ row: 'zoom', n: (x?.n ?? 0) + 1 }))
+      return setSelected({ kind: 'zoom', id: inside0.id, clip: c.id })
+    }
+    const z = fitZoom(c.edit.zooms, z0, zs)
+    if (!z) return
     setClipEdit(c.id, (e) => ({ ...e, zooms: [...e.zooms, z] }))
     setSelected({ kind: 'zoom', id: z.id, clip: c.id })
   }
@@ -2641,6 +2662,8 @@ export function Preview({
             ...(z.pans ? { pans: z.pans.map((q) => ({ ...q, id: newId(), t: r3(q.t + d) })) } : {}),
           }))
           .filter((z) => z.t >= trim.start && z.t <= trim.end)
+          // Never on top of another zoom.
+          .filter((z, k, all) => zoomFits([...c.edit.zooms, ...all.slice(0, k)], z, zs))
         if (!made.length) return noRoom()
         setClipEdit(c.id, (e) => ({ ...e, zooms: [...e.zooms, ...made] }))
         setSelected({ kind: 'zoom', id: made[0].id, clip: c.id })
@@ -3081,7 +3104,7 @@ export function Preview({
     const b = Math.min(dur, a + (Math.min(l.end, live.current.lay.total) - l.start) * l.rate)
     if (b - a < 0.1) return
     const clicks = infoOf(l.media).realClicks.filter((k) => k.t >= a && k.t <= b)
-    const filled = fillClipEdit({ trim: { start: a, end: b }, speeds: l.rate !== 1 ? [{ id: newId(), start: a, end: b, rate: l.rate }] : [], zooms: zoomsFromClicks(clicks) }, dur)
+    const filled = fillClipEdit({ trim: { start: a, end: b }, speeds: l.rate !== 1 ? [{ id: newId(), start: a, end: b, rate: l.rate }] : [], zooms: zoomsFromClicks(clicks, live.current.zoom) }, dur)
     const clip: ClipState = { id: newId(), media: l.media, edit: { ...filled, videoSound: { on: l.sound.on, volume: l.sound.volume } }, fit: 'blur', useTest: false, cover: defaultCover(data) }
     const segs = segsOf(tilesNow())
     segs.splice(to, 0, { clip, piece: 0, a: clip.edit.trim.start, b: clip.edit.trim.end })
@@ -4588,7 +4611,8 @@ export function Preview({
               <>
                 {playBtn}
                 <span className="ptl-clock" aria-label="Playhead">
-                  {fmt(time)}
+                  {/* The playhead's time, not the shadow playhead's while you skim. */}
+                  {fmt(hoverAt.current ? projectTimeOf(hoverAt.current.i, hoverAt.current.r) : time)}
                   <span> / {fmt(lay.total)}</span>
                 </span>
                 {rateBadge && (
@@ -4829,6 +4853,7 @@ export function Preview({
             onAddFiles={(files, to) => void addFiles(files, to)}
             onAddLayerFiles={(files, at, track) => void addLayerFile(files, at, track)}
             hoverSave={hoverSave}
+            raise={raise}
             hoverRestore={hoverRestore}
             hoverCommit={hoverCommit}
             library={library}
@@ -5029,9 +5054,13 @@ export function Preview({
               ]}
             />
           )}
-          <section className="panel">
+          <section className="panel style-group">
             <div className="panel-head">
-              <h3>Shape</h3>
+              <h3>Canvas</h3>
+              <span className="muted small">The shape and backdrop behind your recording</span>
+            </div>
+            <div className="sub-head">
+              <h4>Shape</h4>
               <span className="muted small">{look.ratio === 'auto' && multi ? 'Fits the first clip' : RATIOS.find((r) => r.id === look.ratio)?.note}</span>
             </div>
             <div className="tabs ratios">
@@ -5043,11 +5072,9 @@ export function Preview({
               ))}
             </div>
             {mixedShapes && <FillChoice fill={look.fill ?? 'blur'} onFill={setFill} />}
-          </section>
 
-          <section className="panel">
-            <div className="panel-head">
-              <h3>Background</h3>
+            <div className="sub-head">
+              <h4>Background</h4>
             </div>
             <div className="tabs">
               {(['gradient', 'solid', 'image'] as BackgroundKind[]).map((k) => (
@@ -5057,24 +5084,26 @@ export function Preview({
               ))}
             </div>
             {look.kind === 'gradient' && (
-              <div className="bg-row">
-                <div className="swatches">
-                  {GRADIENT_PRESETS.map((g) => (
-                    <button
-                      key={g.name}
-                      title={g.name}
-                      className="swatch"
-                      style={{ background: `linear-gradient(${g.angle}deg, ${g.a}, ${g.b})` }}
-                      onClick={() => setLook((l) => ({ ...l, colorA: g.a, colorB: g.b, angle: g.angle }))}
-                    />
-                  ))}
+              <>
+                <div className="bg-row">
+                  <div className="swatches">
+                    {GRADIENT_PRESETS.map((g) => (
+                      <button
+                        key={g.name}
+                        title={g.name}
+                        className="swatch"
+                        style={{ background: `linear-gradient(${g.angle}deg, ${g.a}, ${g.b})` }}
+                        onClick={() => setLook((l) => ({ ...l, colorA: g.a, colorB: g.b, angle: g.angle }))}
+                      />
+                    ))}
+                  </div>
+                  <ColorSwatch label="From" value={look.colorA} onChange={(v) => setL('colorA', v)} />
+                  <ColorSwatch label="To" value={look.colorB} onChange={(v) => setL('colorB', v)} />
                 </div>
-                <ColorSwatch label="From" value={look.colorA} onChange={(v) => setL('colorA', v)} />
-                <ColorSwatch label="To" value={look.colorB} onChange={(v) => setL('colorB', v)} />
-                <div className="angle">
+                <div className="srows">
                   <Slider label="Angle" value={look.angle} min={0} max={360} step={5} unit="°" onChange={(v) => setL('angle', v)} />
                 </div>
-              </div>
+              </>
             )}
             {look.kind === 'solid' && (
               <div className="bg-row">
@@ -5082,34 +5111,165 @@ export function Preview({
               </div>
             )}
             {look.kind === 'image' && (
-              <div className="bg-row">
-                <button className="reset-btn image-pick" onClick={() => bgInput.current?.click()}>
-                  {look.image && <span className="image-thumb" style={{ backgroundImage: `url(${look.image})` }} aria-hidden />}
-                  {look.image ? 'Replace image' : 'Choose image'}
-                </button>
-                <input
-                  ref={bgInput}
-                  type="file"
-                  accept="image/*"
-                  hidden
-                  onChange={(e) => {
-                    pickImage(e.target.files?.[0])
-                    e.target.value = '' // so picking the same file again still counts
-                  }}
-                />
-              </div>
+              <>
+                <div className="bg-row">
+                  <button className="reset-btn image-pick" onClick={() => bgInput.current?.click()}>
+                    {look.image && <span className="image-thumb" style={{ backgroundImage: `url(${look.image})` }} aria-hidden />}
+                    {look.image ? 'Replace image' : 'Choose image'}
+                  </button>
+                  <input
+                    ref={bgInput}
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    onChange={(e) => {
+                      pickImage(e.target.files?.[0])
+                      e.target.value = '' // so picking the same file again still counts
+                    }}
+                  />
+                </div>
+                {look.image && (
+                  <div className="srows">
+                    <Slider label="Blur" value={look.blur} min={0} max={5} step={0.1} unit="" onChange={(v) => setL('blur', v)} />
+                  </div>
+                )}
+              </>
             )}
-            <div className="fields">
-              {look.kind === 'image' && look.image && <Slider label="Blur" value={look.blur} min={0} max={5} step={0.1} unit="" onChange={(v) => setL('blur', v)} />}
+          </section>
+
+          <section className="panel style-group">
+            <div className="panel-head">
+              <h3>Recording window</h3>
+              <span className="muted small">How your recording sits on the canvas</span>
+            </div>
+            <div className="srows">
               <Slider label="Padding" value={look.padding} min={0} max={15} step={0.5} unit="%" onChange={(v) => setL('padding', v)} />
               <Slider label="Rounded corners" value={look.radius} min={0} max={4} step={0.1} unit="" onChange={(v) => setL('radius', v)} />
               <Slider label="Shadow" value={look.shadow} min={0} max={1} step={0.1} unit="" onChange={(v) => setL('shadow', v)} />
             </div>
+            <div className="sub-head">
+              <h4>
+                Frame{multi && ' '}
+                {multi && <span className="count">{clipLabel}</span>}
+              </h4>
+              <button className="reset-btn" disabled={coverIsDefault && !focus.device} onClick={() => setClips((cs) => cs.map((c) => (c.id === focus.id ? { ...c, cover: defaultCover(focusInfo.data), device: undefined } : c)))}>
+                Reset
+              </button>
+            </div>
+            <div className="srows">
+              <div className="field">
+                <span>Type</span>
+                <div className="tabs fit" role="group" aria-label="Frame around this clip">
+                  {(['none', 'browser', 'iphone', 'ipad'] as const).map((k) => (
+                    <button key={k} className={frameKind === k ? 'on' : ''} aria-pressed={frameKind === k} onClick={() => setFrame(k)}>
+                      {{ none: 'None', browser: 'Browser', iphone: 'iPhone', ipad: 'iPad' }[k]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {focus.device && (
+                <div className="field">
+                  <span>Device colour</span>
+                  <div className="tabs fit" role="group" aria-label="Device colour">
+                    {(['dark', 'light'] as const).map((k) => (
+                      <button key={k} className={focus.device!.color === k ? 'on' : ''} aria-pressed={focus.device!.color === k} onClick={() => setFrame(focus.device!.kind, k)}>
+                        {k === 'dark' ? 'Dark' : 'Light'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+            {cover.enabled && (
+              <div className="sub-group">
+                <div className="sub-head">
+                  <h4>Browser bar</h4>
+                </div>
+                <div className="srows">
+                  <Slider label="Height" value={cover.height} min={4} max={30} step={0.5} unit="%" onChange={(v) => setC('height', v)} />
+                  <label className="field">
+                    <span>Tab title</span>
+                    <input className="text" type="text" value={cover.label} placeholder="Site name" onChange={(e) => setC('label', e.target.value)} />
+                  </label>
+                  <label className="field">
+                    <span>Address</span>
+                    <input className="text" type="text" value={cover.url} placeholder="example.com" onChange={(e) => setC('url', e.target.value)} />
+                  </label>
+                  <div className="field">
+                    <span>Style</span>
+                    <div className="tabs fit" role="group" aria-label="Browser style">
+                      {(['light', 'dark'] as const).map((k) => (
+                        <button key={k} className={cover.theme === k ? 'on' : ''} aria-pressed={cover.theme === k} onClick={() => setC('theme', k)}>
+                          {k === 'light' ? 'Light' : 'Dark'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="field">
+                    <span>Profile picture</span>
+                    <div className="tabs fit">
+                      {AVATAR_KINDS.map((k) => (
+                        <button
+                          key={k.id}
+                          className={avatar.kind === k.id ? 'on' : ''}
+                          onClick={() => {
+                            if (k.id === 'image' && !avatar.image) avatarInput.current?.click()
+                            else if (k.id === 'initial' && !avatar.letter.trim()) setAvatar({ kind: 'initial', letter: (cover.label.trim()[0] ?? 'A').toUpperCase() })
+                            else setAvatar({ kind: k.id })
+                          }}
+                        >
+                          {k.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {(avatar.kind === 'dot' || avatar.kind === 'initial') && (
+                    <div className="field">
+                      <span>Picture colour</span>
+                      <ColorSwatch label="Colour" value={avatar.color} onChange={(v) => setAvatar({ color: v })} />
+                    </div>
+                  )}
+                  {avatar.kind === 'initial' && (
+                    <label className="field avatar-letter">
+                      <span>Letter</span>
+                      <input
+                        className="text"
+                        type="text"
+                        maxLength={1}
+                        value={avatar.letter}
+                        onChange={(e) => setAvatar({ letter: e.target.value.toUpperCase() })}
+                        aria-label="Letter on the profile picture"
+                      />
+                    </label>
+                  )}
+                  {avatar.kind === 'image' && avatar.image && (
+                    <div className="field">
+                      <span>Picture</span>
+                      <button className="reset-btn avatar-pick" onClick={() => avatarInput.current?.click()} title="Use another image">
+                        <span className="avatar-thumb" style={{ backgroundImage: `url(${avatar.image})` }} aria-hidden />
+                        Replace image
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+            <input
+              ref={avatarInput}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(e) => {
+                pickAvatar(e.target.files?.[0])
+                e.target.value = ''
+              }}
+            />
           </section>
 
-          <section className="panel">
+          <section className="panel style-group">
             <div className="panel-head">
               <h3>Colour and fades</h3>
+              <span className="muted small">One look for the whole video</span>
             </div>
             <div className="chips look-chips" role="group" aria-label="Colour look for the whole video">
               {LOOKS.map((x) => (
@@ -5125,18 +5285,22 @@ export function Preview({
               ))}
             </div>
             <LookExtras look={look} setLook={setLook} />
-            <div className="row-actions fade-row">
-              <Toggle on={(doc.fades?.in ?? 0) > 0} onChange={(on) => setFades((f) => ({ ...f, in: on ? DEFAULT_FADE_SECONDS : 0 }))} label="Fade in from black" />
-              <Toggle on={(doc.fades?.out ?? 0) > 0} onChange={(on) => setFades((f) => ({ ...f, out: on ? DEFAULT_FADE_SECONDS : 0 }))} label="Fade out to black" />
+            <div className="sub-head">
+              <h4>Fades</h4>
+            </div>
+            <div className="srows">
+              <SwitchRow on={(doc.fades?.in ?? 0) > 0} onChange={(on) => setFades((f) => ({ ...f, in: on ? DEFAULT_FADE_SECONDS : 0 }))} label="Fade in from black" />
+              <SwitchRow on={(doc.fades?.out ?? 0) > 0} onChange={(on) => setFades((f) => ({ ...f, out: on ? DEFAULT_FADE_SECONDS : 0 }))} label="Fade out to black" />
             </div>
           </section>
 
           {hasCursor && (
-            <section className="panel">
+            <section className="panel style-group">
               <div className="panel-head">
                 <h3>Cursor</h3>
+                <span className="muted small">How the pointer moves and looks</span>
               </div>
-              <div className="fields">
+              <div className="srows">
                 <div className="field">
                   <span>Smoothing</span>
                   <div className="tabs fit" role="group" aria-label="Cursor smoothing">
@@ -5148,126 +5312,24 @@ export function Preview({
                   </div>
                 </div>
                 <Slider label="Size" value={cursor.size} min={SIZE_MIN} max={SIZE_MAX} step={0.25} unit="×" onChange={(v) => setCursor({ ...cursor, size: v })} />
-              </div>
-              <div className="row-actions fade-row">
-                <Toggle on={cursor.hideIdle} onChange={(on) => setCursor({ ...cursor, hideIdle: on })} label="Hide when still" />
-                <Toggle on={cursor.press} onChange={(on) => setCursor({ ...cursor, press: on })} label="Press on click" />
+                <SwitchRow on={cursor.hideIdle} onChange={(on) => setCursor({ ...cursor, hideIdle: on })} label="Hide when still" />
+                <SwitchRow on={cursor.press} onChange={(on) => setCursor({ ...cursor, press: on })} label="Press on click" />
               </div>
             </section>
           )}
 
           {hasKeys && (
-            <section className="panel">
+            <section className="panel style-group">
               <div className="panel-head">
                 <h3>Shortcuts</h3>
-                <Toggle on={keySet.show} onChange={(on) => setKeys({ ...keySet, show: on })} label="Show shortcuts" />
+                <span className="muted small">Key presses shown on screen</span>
               </div>
-              <div className="fields" data-disabled={!keySet.show}>
-                <Slider label="Size" value={keySet.size} min={KEY_SIZE_MIN} max={KEY_SIZE_MAX} step={0.25} unit="×" onChange={(v) => setKeys({ ...keySet, size: v })} />
+              <div className="srows">
+                <SwitchRow on={keySet.show} onChange={(on) => setKeys({ ...keySet, show: on })} label="Show shortcuts" />
+                {keySet.show && <Slider label="Size" value={keySet.size} min={KEY_SIZE_MIN} max={KEY_SIZE_MAX} step={0.25} unit="×" onChange={(v) => setKeys({ ...keySet, size: v })} />}
               </div>
             </section>
           )}
-
-          <section className="panel">
-            <div className="panel-head">
-              <h3>
-                Frame{multi && ' '}
-                {multi && <span className="count">{clipLabel}</span>}
-              </h3>
-              <div className="row-actions">
-                <button className="reset-btn" disabled={coverIsDefault && !focus.device} onClick={() => setClips((cs) => cs.map((c) => (c.id === focus.id ? { ...c, cover: defaultCover(focusInfo.data), device: undefined } : c)))}>
-                  Reset
-                </button>
-              </div>
-            </div>
-            <div className="frame-row">
-              <div className="tabs" role="group" aria-label="Frame around this clip">
-                {(['none', 'browser', 'iphone', 'ipad'] as const).map((k) => (
-                  <button key={k} className={frameKind === k ? 'on' : ''} aria-pressed={frameKind === k} onClick={() => setFrame(k)}>
-                    {{ none: 'None', browser: 'Browser', iphone: 'iPhone', ipad: 'iPad' }[k]}
-                  </button>
-                ))}
-              </div>
-              {focus.device && (
-                <div className="tabs" role="group" aria-label="Device colour">
-                  {(['dark', 'light'] as const).map((k) => (
-                    <button key={k} className={focus.device!.color === k ? 'on' : ''} aria-pressed={focus.device!.color === k} onClick={() => setFrame(focus.device!.kind, k)}>
-                      {k === 'dark' ? 'Dark' : 'Light'}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            <div className="fields" style={cover.enabled ? undefined : { display: 'none' }}>
-              <Slider label="Height" value={cover.height} min={4} max={30} step={0.5} unit="%" onChange={(v) => setC('height', v)} />
-              <label className="field">
-                <span>Tab title</span>
-                <input className="text" type="text" value={cover.label} placeholder="Site name" onChange={(e) => setC('label', e.target.value)} />
-              </label>
-              <label className="field">
-                <span>Address</span>
-                <input className="text" type="text" value={cover.url} placeholder="example.com" onChange={(e) => setC('url', e.target.value)} />
-              </label>
-              <div className="field">
-                <span>Style</span>
-                <div className="tabs fit" role="group" aria-label="Browser style">
-                  {(['light', 'dark'] as const).map((k) => (
-                    <button key={k} className={cover.theme === k ? 'on' : ''} aria-pressed={cover.theme === k} onClick={() => setC('theme', k)}>
-                      {k === 'light' ? 'Light' : 'Dark'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-            <div className="avatar-row" style={cover.enabled ? undefined : { display: 'none' }}>
-              <span className="avatar-title">Profile picture</span>
-              <div className="tabs">
-                {AVATAR_KINDS.map((k) => (
-                  <button
-                    key={k.id}
-                    className={avatar.kind === k.id ? 'on' : ''}
-                    onClick={() => {
-                      if (k.id === 'image' && !avatar.image) avatarInput.current?.click()
-                      else if (k.id === 'initial' && !avatar.letter.trim()) setAvatar({ kind: 'initial', letter: (cover.label.trim()[0] ?? 'A').toUpperCase() })
-                      else setAvatar({ kind: k.id })
-                    }}
-                  >
-                    {k.label}
-                  </button>
-                ))}
-              </div>
-              {(avatar.kind === 'dot' || avatar.kind === 'initial') && <ColorSwatch label="Colour" value={avatar.color} onChange={(v) => setAvatar({ color: v })} />}
-              {avatar.kind === 'initial' && (
-                <label className="avatar-letter">
-                  <span>Letter</span>
-                  <input
-                    className="text"
-                    type="text"
-                    maxLength={1}
-                    value={avatar.letter}
-                    onChange={(e) => setAvatar({ letter: e.target.value.toUpperCase() })}
-                    aria-label="Letter on the profile picture"
-                  />
-                </label>
-              )}
-              {avatar.kind === 'image' && avatar.image && (
-                <button className="reset-btn avatar-pick" onClick={() => avatarInput.current?.click()} title="Use another image">
-                  <span className="avatar-thumb" style={{ backgroundImage: `url(${avatar.image})` }} aria-hidden />
-                  Replace image
-                </button>
-              )}
-              <input
-                ref={avatarInput}
-                type="file"
-                accept="image/*"
-                hidden
-                onChange={(e) => {
-                  pickAvatar(e.target.files?.[0])
-                  e.target.value = ''
-                }}
-              />
-            </div>
-          </section>
         </>
       )}
       </div>

@@ -121,6 +121,17 @@ export function Toggle(props: { on: boolean; onChange: (on: boolean) => void; la
   )
 }
 
+// A settings row with an on / off switch: the label on the left, the switch on the right, and
+// the whole row is the button, so the state is always in the same place.
+export function SwitchRow(props: { on: boolean; onChange: (on: boolean) => void; label: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={props.on} className={`toggle switch-row ${props.on ? 'on' : ''}`} onClick={() => props.onChange(!props.on)}>
+      <span>{props.label}</span>
+      <span className="knob" aria-hidden />
+    </button>
+  )
+}
+
 // A menu at the pointer (right-click): a white card of actions, each with its shortcut on the
 // right. It stays on screen near the window's edges, and closes on Esc, a press outside it, a
 // scroll or the window losing focus.
