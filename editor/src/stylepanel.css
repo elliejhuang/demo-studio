@@ -1,130 +1,325 @@
-/* Style tab: each panel is a group (what it affects), with quiet sub-labels, and every setting
-   is a row: its label on the left, its control on the right. Toggles are switches, the label
-   first and the switch last, so on and off always sit in the same place. */
-
-.panel.style-group {
+/* Controls. Every labelled control is a row: the label in a fixed column (--label-w), the control
+   right after it, never stretched across a wide area. Shared by Style, Audio and Auto zoom. */
+:root {
+  --label-w: 116px;
+}
+.field.row > span:first-child,
+.switch-row > span:first-child {
+  color: #676767;
+  font-size: 13px;
+  line-height: 16px;
+  text-align: left;
+}
+.panel .field.row,
+.style-panel .field.row,
+.panel .switch-row,
+.style-panel .switch-row {
+  display: grid;
+  grid-template-columns: var(--label-w) minmax(0, 280px);
+  column-gap: 12px;
+  align-items: center;
+  min-height: 32px;
+}
+.style-panel .field.row.stack {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 4px;
+}
+.panel .fields {
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 8px 24px;
+}
+.ctl {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
-.panel.style-group .panel-head {
-  margin-bottom: 16px;
+
+/* Number box and slider. Where there is little room (pop-ups) only the box shows. */
+.field.row .range {
+  display: none;
 }
-.panel.style-group .panel-head .small {
+.panel .field.row .range,
+.style-panel .field.row .range {
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+}
+.panel .ctl,
+.style-panel .ctl {
+  flex-wrap: nowrap;
+}
+.style-panel .field.row .ctl:has(.color-swatch) {
+  flex-wrap: wrap;
+}
+.range {
+  appearance: none;
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  height: 24px;
   margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, #5b5bf0 var(--p), #d9d9d9 var(--p));
+}
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: transform 120ms ease-out;
+}
+.range:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+.range:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+.numbox {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: #efefef;
+}
+.numbox:focus-within {
+  box-shadow: 0 0 0 2px #5b5bf0;
+}
+.numbox input {
+  box-sizing: border-box;
+  width: 3em;
+  height: 28px;
+  padding: 0 0 1px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  line-height: 28px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.numbox .unit {
+  margin-left: 1px;
+  color: #6d6d6d;
   font-size: 12px;
 }
 
-/* A quiet sub-label that splits one panel into parts. */
-.panel.style-group .sub-head {
+/* A switch row: the whole row is the button; the switch sits right after the label. */
+.toggle.switch-row {
+  box-sizing: border-box;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 0 8px;
+  border-radius: 8px;
+  text-align: left;
+}
+.panel .switch-row,
+.style-panel .switch-row {
+  grid-template-columns: var(--label-w) 30px;
+  justify-content: start;
+}
+.switch-row:hover {
+  background: #e5e5e5;
+}
+.switch-row:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: -2px;
+}
+
+/* ---- Style: section list (the same rows as the Edit tool list) and one panel ---- */
+.style-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  margin-top: 4px;
+}
+.sec-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sec-tabs button {
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 12px 1px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #1a1a1a;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.sec-tabs button:hover,
+.sec-tabs button.on {
+  background: #e5e5e5;
+}
+.sec-tabs button:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: -2px;
+}
+.sec-panel {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 12px;
+  background: #fff;
+  animation: sec-in 180ms ease-out;
+}
+@keyframes sec-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sec-panel {
+    animation: none;
+  }
+}
+.sec-panel .tabs,
+.sec-panel .chips {
+  margin: 0;
+}
+.sec-panel .tabs.seg {
+  display: flex;
+  flex-wrap: wrap;
+  width: fit-content;
+  max-width: 100%;
+}
+.sec-panel .tabs.seg button {
+  gap: 6px;
+  padding: 0 8px 1px;
+  font-size: 13px;
+}
+.sec-panel .chips {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.sec-panel .swatches {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sec-panel .sub-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   min-height: 28px;
-  margin: 16px 0 8px;
+  margin-top: 8px;
 }
-.panel.style-group .panel-head + .sub-head {
+.sec-panel > .sub-head:first-child {
   margin-top: 0;
 }
-.panel.style-group .sub-head h4 {
+.sec-panel .sub-head h4 {
   margin: 0;
   color: #676767;
   font-size: 12px;
   font-weight: 500;
 }
-.panel.style-group .sub-head .small {
+.sec-panel .sub-head .small {
   margin: 0;
   font-size: 12px;
 }
-.panel.style-group .sub-head .count {
-  margin-left: 4px;
-  padding: 1px 8px;
-  border-radius: 8px;
-  background: #efefef;
-  color: #3a3ab8;
+.sec-panel section.preset-panel {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
 }
-/* Settings that only matter for one choice sit under it, set in from the edge. */
-.panel.style-group .sub-group {
-  margin-top: 8px;
-  padding-left: 16px;
-  border-left: 1px solid #e5e5e5;
+.sec-panel .preset-actions {
+  margin-left: 0;
 }
-.panel.style-group .sub-group .sub-head {
+.sec-panel .fill-row {
   margin-top: 0;
-}
-
-/* The rows. */
-.panel.style-group .srows {
-  display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 4px;
 }
-.panel.style-group .srows > .field,
-.panel.style-group .srows > .switch-row {
+.sec-panel .look-extras {
+  margin-top: 0;
+  gap: 8px;
+}
+.sec-panel .field .text {
   box-sizing: border-box;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  min-height: 40px;
-  margin: 0 -8px;
-  padding: 4px 8px;
-  border-radius: 8px;
-  font-size: 13px;
-}
-.panel.style-group .srows > .field > span:first-child {
-  flex: none;
-}
-.panel.style-group .srows > .field .stepper,
-.panel.style-group .srows > .field .tabs {
-  margin: 0;
-}
-.panel.style-group .srows > .field small {
-  display: none;
-}
-.panel.style-group .srows > .field .text {
-  box-sizing: border-box;
-  width: 240px;
-  max-width: 100%;
+  width: 100%;
   height: 32px;
-  padding: 0 12px;
+  padding: 0 12px 1px;
 }
-.panel.style-group .srows > .field.avatar-letter .text {
+.sec-panel .field .text.letter {
   width: 40px;
   padding: 0;
   text-align: center;
 }
-.panel.style-group .look-extras {
-  margin-top: 8px;
+.style-panel.narrow {
+  max-width: 360px;
+  margin: 0 auto;
+}
+.style-panel.narrow .sec-tabs {
+  flex-flow: row wrap;
 }
 
-/* A switch row: the whole row is the button. */
-.panel.style-group .srows > .switch-row {
-  width: calc(100% + 16px);
-  border: 0;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 120ms ease;
+/* ---- Layout: [column 320][free space][video][icons] ---- */
+.stage-block {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
 }
-.panel.style-group .srows > .switch-row:hover {
-  background: #e5e5e5;
+.stage-block > .style-play {
+  box-sizing: border-box;
+  width: var(--col-w, 100%);
 }
-.panel.style-group .srows > .switch-row:focus-visible {
-  outline: 2px solid #5b5bf0;
-  outline-offset: -2px;
+.style-play .scrub {
+  height: 24px;
 }
-
-/* The pieces that sit between rows. */
-.panel.style-group .tabs {
-  align-self: flex-start;
-  margin-bottom: 8px;
+.preview.sides > .stage-row {
+  justify-content: flex-start;
+  gap: 16px;
 }
-.panel.style-group .bg-row {
-  margin-bottom: 8px;
+.preview.sides .side-col.left {
+  flex: none;
+  width: 320px;
 }
-.panel.style-group .look-chips {
-  margin-top: 0;
+.preview.sides .side-col.right {
+  flex: none;
+  width: 48px;
+  min-width: 0;
 }
-.panel.style-group .fill-row {
-  margin-top: 4px;
+.preview.sides .stage-block {
+  margin-left: auto;
+  align-items: stretch;
+}
+/* In Style the column may run past the video without pushing the line under it down. */
+.preview.sides .side-col.left.style {
+  height: 0;
+  overflow: visible;
+}
+.preview.sides .side-col.left.style > * {
+  flex: none;
+}
+.work > .style-narrow {
+  align-self: center;
+  width: 100%;
 }

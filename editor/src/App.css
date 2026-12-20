@@ -1435,70 +1435,6 @@ aside li .confirm-row button.danger {
   background: #5b5bf0;
 }
 
-/* Number steppers in place of sliders. */
-.stepper {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 4px;
-  padding: 2px;
-  border-radius: 8px;
-  background: #efefef;
-  width: fit-content;
-}
-.stepper button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: #1a1a1a;
-  font: inherit;
-  font-size: 15px;
-  line-height: 1;
-  cursor: pointer;
-}
-.stepper button:hover:not(:disabled) {
-  background: #fff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
-}
-.stepper button:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-.stepper label {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 1px;
-  height: 26px;
-  padding: 0 8px;
-  border-radius: 8px;
-  background: #fff;
-}
-.stepper input {
-  /* The label is 26px tall; the input's default 1px padding made it 28 and pushed the number down. */
-  box-sizing: border-box;
-  height: 26px;
-  padding: 0;
-  width: 3.4em;
-  border: 0;
-  outline: none;
-  background: transparent;
-  font: inherit;
-  font-size: 13px;
-  line-height: 26px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.stepper .unit {
-  font-size: 12px;
-  color: #6d6d6d;
-}
-
 /* On / off switch. */
 .toggle {
   display: inline-flex;
@@ -2391,15 +2327,6 @@ details.fold > summary .small {
   justify-content: space-between;
   margin-top: 10px;
 }
-.pop-trio .stepper button {
-  width: 24px;
-}
-.pop-trio .stepper input {
-  width: 2.3em;
-}
-.pop-trio .stepper label {
-  padding: 0 8px;
-}
 
 
 /* Importing media: the sidebar's call to action, in the primary purple */
@@ -3221,19 +3148,6 @@ body.box-dragging * {
   border-radius: inherit;
 }
 
-/* ==== Polish batch: colour swatches, stepper glyphs, profile picture, comment examples,
-   sidebar context menu ==== */
-
-/* Stepper − / + are drawn, so they sit dead centre in the button. */
-.stepper .step-glyph {
-  width: 10px;
-  height: 10px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-}
-
 /* A colour you pick: flat grey button with a rounded square of the colour. The native
    colour input lies invisibly on top of it. */
 .color-swatch {
@@ -3574,18 +3488,11 @@ body.box-dragging * {
 .controls .tabs button {
   padding-bottom: 1px;
 }
-.stepper input {
-  padding-bottom: 1px;
-  line-height: 25px;
-}
 .field .text {
   box-sizing: border-box;
   height: 32px;
   padding: 0 8px 1px;
   line-height: 1;
-}
-.stepper input {
-  padding-right: 3px;
 }
 /* The Angle stepper has its label above it, so the row lines up along the bottom. */
 .bg-row {
@@ -6272,29 +6179,6 @@ details.more > .fields {
   gap: 0;
   font-size: 12px;
   color: #6d6d6d;
-}
-.pause-custom .stepper {
-  margin-top: 2px;
-}
-.tools-menu .pause-custom .stepper button {
-  width: 24px;
-  height: 22px;
-  padding: 0;
-  justify-content: center;
-  border-radius: 8px;
-}
-.tools-menu .pause-custom .stepper button:hover:not(:disabled) {
-  background: #fff;
-}
-.pause-custom .stepper label {
-  height: 22px;
-  padding: 0 8px;
-}
-.pause-custom .stepper input {
-  height: 22px;
-  line-height: 22px;
-  width: 2.2em;
-  font-size: 12px;
 }
 .tools-menu .chips.mini button:hover:not(.on) {
   background: #e5e5e5;

@@ -3,8 +3,9 @@ import { createPortal } from 'react-dom'
 
 const decimalsFor = (step: number) => (step >= 1 ? 0 : step >= 0.1 && Math.abs(step * 10 - Math.round(step * 10)) < 1e-9 ? 1 : 2)
 
-// A number you can step with − / + (or the arrow keys) or type exactly, like 1.1.
-// Typed values aren't snapped to the step; they're only kept between min and max.
+// A number you set by dragging the track or typing it (arrow keys step it). Typed values aren't
+// snapped to the step; they're only kept between min and max. `mixed`: several things with
+// different values; the box shows a dash and typing a number sets them all.
 export function Slider(props: {
   label: string
   value: number
@@ -13,9 +14,6 @@ export function Slider(props: {
   step: number
   unit: string
   onChange: (v: number) => void
-  note?: string
-  // Several things with different values: the box shows a dash; − / + step from `value`, and
-  // typing a number sets them all.
   mixed?: boolean
 }) {
   const { min, max, step, unit } = props
@@ -35,13 +33,21 @@ export function Slider(props: {
   }
 
   return (
-    <div className="field">
+    <div className="field row">
       <span>{props.label}</span>
-      <div className="stepper">
-        <button type="button" aria-label={`Less ${props.label.toLowerCase()}`} disabled={props.value <= min + 1e-9} onClick={() => nudge(-1)}>
-          <StepGlyph plus={false} />
-        </button>
-        <label>
+      <div className="ctl">
+        <input
+          type="range"
+          className="range"
+          aria-label={`${props.label} slider`}
+          min={min}
+          max={max}
+          step={step}
+          value={clamp(props.value)}
+          style={{ ['--p' as string]: `${((clamp(props.value) - min) / (max - min || 1)) * 100}%` }}
+          onChange={(e) => props.onChange(tidy(Number(e.target.value)))}
+        />
+        <label className="numbox">
           <input
             type="text"
             inputMode="decimal"
@@ -68,22 +74,8 @@ export function Slider(props: {
           />
           {unit && <span className="unit">{unit}</span>}
         </label>
-        <button type="button" aria-label={`More ${props.label.toLowerCase()}`} disabled={props.value >= max - 1e-9} onClick={() => nudge(1)}>
-          <StepGlyph plus />
-        </button>
       </div>
-      {props.note && <small className="muted">{props.note}</small>}
     </div>
-  )
-}
-
-// Drawn rather than typed: the − and + characters sit on the font's maths axis, a pixel or so
-// below the middle of the button.
-function StepGlyph({ plus }: { plus: boolean }) {
-  return (
-    <svg className="step-glyph" viewBox="0 0 10 10" aria-hidden>
-      <path d={plus ? 'M1.5 5h7M5 1.5v7' : 'M1.5 5h7'} />
-    </svg>
   )
 }
 
@@ -121,11 +113,11 @@ export function Toggle(props: { on: boolean; onChange: (on: boolean) => void; la
   )
 }
 
-// A settings row with an on / off switch: the label on the left, the switch on the right, and
-// the whole row is the button, so the state is always in the same place.
+// A settings row with an on / off switch: the label in the label column, the switch right after
+// it, and the whole row is the button.
 export function SwitchRow(props: { on: boolean; onChange: (on: boolean) => void; label: string }) {
   return (
-    <button type="button" role="switch" aria-checked={props.on} className={`toggle switch-row ${props.on ? 'on' : ''}`} onClick={() => props.onChange(!props.on)}>
+    <button type="button" role="switch" aria-checked={props.on} className={`toggle switch-row row ${props.on ? 'on' : ''}`} onClick={() => props.onChange(!props.on)}>
       <span>{props.label}</span>
       <span className="knob" aria-hidden />
     </button>
