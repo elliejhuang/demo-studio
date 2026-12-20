@@ -278,13 +278,13 @@ const checks = [
     const rs = Math.max(...rights) - Math.min(...rights)
     return [spread <= T.alignTol && rs <= T.alignTol, `left edges ${lefts.map((v) => v.toFixed(1)).join(' / ')} (spread ${spread.toFixed(1)}); right edges ${rights.map((v) => v.toFixed(1)).join(' / ')}; How it works x ${r.help ? r.help.x.toFixed(1) : 'n/a'}`]
   }],
-  ['Alignment: editor column', `timeline and panels share both edges (±${T.alignTol}px); the video is centred over them; side columns start level with the video`, async () => {
-    const r = await ev(() => { const q = (e) => window.__r.rect(e); const panels = [...document.querySelectorAll('section.panel, details.panel')].map(q); const l = document.querySelector('.side-col.left > *'), rr = document.querySelector('.side-col.right > *'); return { s: q(document.querySelector('.stage-wrap')), t: q(document.querySelector('.timeline.ptl')), panels, lt: l && q(l).y, rt: rr && q(rr).y } })
+  ['Alignment: editor column', `timeline and panels share both edges (±${T.alignTol}px); the video sits right, next to the icon column (20 Dec, Ellie: was centred); side columns start level with the video`, async () => {
+    const r = await ev(() => { const q = (e) => window.__r.rect(e); const panels = [...document.querySelectorAll('section.panel, details.panel')].map(q); const l = document.querySelector('.side-col.left > *'), rr = document.querySelector('.side-col.right > *'); return { s: q(document.querySelector('.stage-wrap')), t: q(document.querySelector('.timeline.ptl')), panels, lt: l && q(l).y, rt: rr && q(rr).y, rc: document.querySelector('.side-col.right') && q(document.querySelector('.side-col.right')).x } })
     const xs = [r.t.x, ...r.panels.map((p) => p.x)], rs = [r.t.r, ...r.panels.map((p) => p.r)]
     const spread = Math.max(...xs) - Math.min(...xs), rspread = Math.max(...rs) - Math.min(...rs)
-    const dCentre = Math.abs(r.s.cx - r.t.cx)
+    const dCentre = Math.abs((r.rc ?? r.t.r) - r.s.r) > 16 || (r.rc ?? r.t.r) < r.s.r ? 99 : 0
     const dTop = Math.max(Math.abs((r.lt ?? r.s.y) - r.s.y), Math.abs((r.rt ?? r.s.y) - r.s.y))
-    return [spread <= T.alignTol && rspread <= T.alignTol && dCentre <= T.alignTol && dTop <= 4, `left spread ${spread.toFixed(1)}px, right spread ${rspread.toFixed(1)}px over ${xs.length} boxes; video centre ${dCentre.toFixed(1)}px off the timeline's; side columns start ${dTop.toFixed(1)}px from the video's top`]
+    return [spread <= T.alignTol && rspread <= T.alignTol && dCentre <= T.alignTol && dTop <= 4, `left spread ${spread.toFixed(1)}px, right spread ${rspread.toFixed(1)}px over ${xs.length} boxes; video right edge ${r.s.r.toFixed(1)} vs icon column ${(r.rc ?? r.t.r).toFixed(1)}; side columns start ${dTop.toFixed(1)}px from the video's top`]
   }],
   ['Find sounds opens in place', `search grows out of the button in ${T.findMs[0]}–${T.findMs[1]}ms, ≥${T.findGrowth}× wider, anchored, nothing below moves`, async () => {
     await open(WIDE)

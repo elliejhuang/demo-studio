@@ -233,10 +233,12 @@ const checks = [
     const off = tally(v.filter((n) => n % 4 !== 0)); const top = Object.entries(off).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, c]) => `${k}×${c}`).join(' ')
     return [ok4 / v.length >= t.rhythmShare, `${ok4}/${v.length} = ${((ok4 / v.length) * 100).toFixed(0)}%; most common off-grid: ${top}`]
   }],
-  ['Preview centred over timeline', `|Δcentre| ≤${T.centreTol}px`, async (_, t = T) => {
-    const r = await ev(() => { const s = document.querySelector('.stage')?.getBoundingClientRect(); const p = document.querySelector('.ptl')?.getBoundingClientRect(); return s && p ? { s: s.left + s.width / 2, p: p.left + p.width / 2 } : null })
-    if (!r) return [false, 'no .stage or .ptl']
-    return [Math.abs(r.s - r.p) <= t.centreTol, `stage ${r.s.toFixed(1)} vs timeline ${r.p.toFixed(1)} (Δ${(r.s - r.p).toFixed(1)})`]
+  // 20 Dec (Ellie): the video moved to the right, beside the icon column, so this no longer asks for it centred.
+  ['Preview on the right of the timeline', `video right edge meets the icon column, whose right edge is the timeline's (±${T.centreTol}px)`, async (_, t = T) => {
+    const r = await ev(() => { const s = document.querySelector('.stage-wrap')?.getBoundingClientRect(); const c = document.querySelector('.side-col.right')?.getBoundingClientRect(); const p = document.querySelector('.ptl')?.getBoundingClientRect(); return s && c && p ? { s: s.right, c: c.left, cr: c.right, p: p.right } : null })
+    if (!r) return [false, 'no .stage-wrap, .side-col.right or .ptl']
+    const gap = r.c - r.s
+    return [gap >= 0 && gap <= 16 && Math.abs(r.cr - r.p) <= t.centreTol, `video ends ${r.s.toFixed(1)}, icons ${r.c.toFixed(1)}–${r.cr.toFixed(1)}, timeline ends ${r.p.toFixed(1)}`]
   }],
   ['Restraint', `≤${T.maxControls} visible controls (outside timeline blocks); ≤${T.maxPrimary} solid-accent button`, async (_, t = T) => {
     const r = await ev(() => { const c = window.__p.chrome().filter((e) => e.matches('button, input, select, textarea, [role="tab"]') && !e.closest('.ptl')); const prim = c.filter((e) => { const b = window.__p.parse(getComputedStyle(e).backgroundColor); if (!b || b.a < 0.9) return false; const h = window.__p.hsl(b); const r = e.getBoundingClientRect(); return h.s > 0.35 && h.l > 0.15 && h.l < 0.9 && r.width * r.height >= 400 }); return { n: c.length, prim: prim.map((e) => (e.textContent || e.getAttribute('aria-label') || e.className).trim().slice(0, 16)) } })
