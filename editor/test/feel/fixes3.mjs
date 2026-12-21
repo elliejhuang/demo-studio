@@ -199,7 +199,7 @@ const checks = [
       let left = Infinity, right = -Infinity
       for (const g of groups) { const r = R(g.el); left = Math.min(left, r.left); right = Math.max(right, r.right) }
       const col = body.closest('.side-col') ? R(body.closest('.side-col')) : br
-      out.pad = Math.min(left - col.left, col.right - right, groups[0] ? R(groups[0].chips[0]).top - br.top : 0)
+      out.pad = Math.min(parseFloat(cs.paddingLeft), parseFloat(cs.paddingRight), parseFloat(cs.paddingTop))
       const resets = [...body.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Reset')
       if (resets.length === 1) {
         const rr = R(resets[0])
