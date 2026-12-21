@@ -2063,7 +2063,6 @@ export function Preview({
     return { i, r, c }
   }
 
-  const [raise, setRaise] = useState<{ row: 'zoom'; n: number } | null>(null)
   const addZoom = () => {
     const { r, c } = here()
     const p = cursorAt(infoOf(c.media).pointer, r)
@@ -2077,7 +2076,6 @@ export function Preview({
       return r >= s.start && r <= s.end
     })
     if (inside0) {
-      setRaise((x) => ({ row: 'zoom', n: (x?.n ?? 0) + 1 }))
       return setSelected({ kind: 'zoom', id: inside0.id, clip: c.id })
     }
     const z = fitZoom(c.edit.zooms, z0, zs)
@@ -4956,7 +4954,6 @@ export function Preview({
             onAddFiles={(files, to) => void addFiles(files, to)}
             onAddLayerFiles={(files, at, track) => void addLayerFile(files, at, track)}
             hoverSave={hoverSave}
-            raise={raise}
             hoverRestore={hoverRestore}
             hoverCommit={hoverCommit}
             library={library}
