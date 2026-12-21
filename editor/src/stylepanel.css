@@ -761,3 +761,147 @@
 .preset-chips .preset.on {
   background: #e5e5e5;
 }
+
+/* ---- Edit's column: the tool list, and settings pages that take the whole column ---- */
+.col-body[hidden],
+.col-body.tools-page[hidden] {
+  display: none;
+}
+.col-body.tools-page:not([hidden]) {
+  position: relative;
+  display: block;
+  overflow: visible;
+}
+.tool-more {
+  position: absolute;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+.tool-more.mz {
+  top: 0;
+}
+.tool-more.ms {
+  top: 60px;
+}
+.tool-more svg {
+  width: 6px;
+  height: 10px;
+  fill: none;
+  stroke: #8a8a8a;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tool-more:hover svg {
+  stroke: #1a1a1a;
+}
+.col-body.drill {
+  gap: 4px;
+}
+.drill-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+}
+.drill-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.drill-back {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+.drill-back:hover {
+  background: #e5e5e5;
+}
+.drill-back svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: #1a1a1a;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.acc-body.drill-body {
+  flex: 1 1 0;
+  margin: 0;
+}
+.drill-body .acc-scroll {
+  flex: 1 1 0;
+}
+
+/* ---- Fields: white with a hairline, like Tab title and Address ---- */
+.acc-body input.text,
+.numbox.pre {
+  border: 0;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px #cfcfcf;
+  color: #1a1a1a;
+}
+.numbox.pre:focus-within,
+.acc-body input.text:focus-visible {
+  box-shadow: inset 0 0 0 1px #5b5bf0;
+  outline: none;
+}
+.numbox.pre > span {
+  color: #6b6b6b;
+}
+.text-reset {
+  color: #555;
+}
+
+/* ---- Look: presets, colours and toggles share one three-column grid of 28px chips ---- */
+.acc-body .preset-chips,
+.acc-body .look-chips,
+.acc-body .pill-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.preset-chips {
+  margin-bottom: 0;
+}
+.acc-body .preset-chips .preset:first-child {
+  grid-column: span 2;
+}
+.preset-chips .preset {
+  display: flex;
+  height: 28px;
+}
+.preset-chips .preset > button:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+}
+.look-chips button,
+.pill {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  width: 100%;
+  height: 28px;
+  box-sizing: border-box;
+}
+.pill {
+  justify-content: center;
+}

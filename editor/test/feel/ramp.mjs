@@ -229,6 +229,8 @@ const checks = [
     return [g.n >= 2 && g.m >= T.clipGapMin, `${g.m.toFixed(1)}px between ${g.n} clips`]
   }],
   ['Neutral grey page, white panels', 'page bg light grey (R−B ≤3, L 0.90–0.97); sidebar the same family; panels white', async () => {
+    // 20 Dec (Ellie): Audio is a settings page in Edit's column now; open it so its panel is there to measure.
+    await page.evaluate(() => document.querySelector('button[aria-label^="Audio settings"]')?.click()); await sleep(300)
     const r = await ev(() => { const bg = window.__r.parse(getComputedStyle(document.body).backgroundColor); const side = window.__r.parse(getComputedStyle(document.querySelector('aside')).backgroundColor); const panel = document.querySelector('section.panel, details.panel'); const pb = panel && window.__r.parse(getComputedStyle(panel).backgroundColor); return { bg, side, pb, bgL: window.__r.hsl(bg).l } }, null)
     const [lo, hi] = T.pageBgLight
     const white = r.pb && r.pb.r >= 253 && r.pb.g >= 253 && r.pb.b >= 253
@@ -290,6 +292,8 @@ const checks = [
   }],
   ['Find sounds opens in place', `search grows out of the button in ${T.findMs[0]}–${T.findMs[1]}ms, ≥${T.findGrowth}× wider, anchored, nothing below moves`, async () => {
     await open(WIDE)
+    // 20 Dec (Ellie): Find sounds is on the Audio settings page, reached by the arrow on the Sound row.
+    await page.evaluate(() => document.querySelector('button[aria-label^="Audio settings"]')?.click()); await sleep(300)
     const btn = await page.evaluateHandle(() => [...document.querySelectorAll('button')].find((b) => /^Find sounds/.test(b.textContent.trim())))
     const ok0 = await btn.evaluate((b) => !!b)
     if (!ok0) return [false, 'no Find sounds button']

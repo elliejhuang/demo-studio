@@ -65,7 +65,7 @@ import {
 import { paintGrain, GRAIN_STYLE } from './grain'
 import { EndScreenGuides } from './EndScreen'
 import { StylePanel, type StyleSection } from './StylePanel'
-import { AccSection, ScrollFade } from './Accordion'
+import { AccSection, Drill, ToolMores } from './Accordion'
 import { AutoZoom } from './AutoZoom'
 import { applyPreset, appliedPreset, withFill, PRESETS, type PresetId, type PresetState } from './presets'
 import { END_SCREEN_SECONDS, endScreenImage } from './EndScreen'
@@ -179,7 +179,6 @@ function seekLatest(el: HTMLVideoElement, t: number) {
   el.currentTime = t
 }
 
-
 // The parts of a to b that aren't cut already.
 function uncut(cuts: Section[], a: number, b: number) {
   let parts = b > a ? [{ a, b }] : []
@@ -257,7 +256,6 @@ const EXPORT_SIZES = [
   { width: 2560, title: 'Large' },
   { width: 3840, title: '4K' },
 ]
-
 
 // Everything that moves together when clips change: text, sounds, comments and markers
 // follow the footage they're on (see followFootage in sequence.js).
@@ -4107,7 +4105,7 @@ export function Preview({
   const previewRef = useRef<HTMLDivElement>(null)
   const [viewH, setViewH] = useState(readView)
   const [styleSection, setStyleSection] = useState<StyleSection | null>('look')
-  const [editOpen, setEditOpen] = useState<'zoom' | 'audio' | null>('audio')
+  const [editView, setEditView] = useState<'zoom' | 'audio' | null>(null)
   // Edit and Style each start at the top of the area under the video.
   const workRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -4279,47 +4277,42 @@ export function Preview({
       preset={{ applied: appliedPreset(presetState()), apply: applyStylePreset, starred, star: (id) => void starPreset(id) }}
     />
   )
-  // Audio and Auto zoom live in the left column, under Edit's Sound and Zoom tools (clicking a tool opens its settings).
-  // Opening a section from its header scrolls it to the top of the column (the tool list is above it).
-  const toggleEdit = (id: 'zoom' | 'audio', el: HTMLElement) => {
-    const opening = editOpen !== id
-    setEditOpen(opening ? id : null)
-    if (opening) requestAnimationFrame(() => el.scrollIntoView({ block: 'start', behavior: 'smooth' }))
-  }
+  // Audio and Auto zoom: settings pages in Edit's column (arrows on the Zoom and Sound rows; back or Esc returns); sections when narrow.
+  const zoomBody = (
+    <AutoZoom
+      zoom={zoom}
+      set={set}
+      clicks={focusClicks.length}
+      clipLabel={multi ? clipLabel : null}
+      regenerate={() => regenerate()}
+      sampleClicks={focusInfo.realClicks.length === 0 && focusInfo.testClicks.length > 0}
+      useSample={focus.useTest}
+      setUseSample={(on) => (patchClip(focus.id, { useTest: on }), regenerate(on))}
+    />
+  )
+  const audioBody = (
+    <AudioPanel
+      edit={doc.edit}
+      setEdit={setProject}
+      clicks={clicksSetting}
+      setClicks={setClicks}
+      library={library}
+      refreshLibrary={refreshLibrary}
+      engine={engine.current!}
+      time={time}
+      total={lay.total}
+      onSelectMusic={(id) => setSelected({ kind: 'music', id })}
+      onPlaceSound={addSound}
+    />
+  )
+  const resetZoom = () => setZoom({ ...DEFAULT_ZOOM })
   const editSettings = (
     <div className="edit-settings">
-      <AccSection title="Auto zoom" open={editOpen === 'zoom'} onToggle={(el) => toggleEdit('zoom', el)} onReset={() => setZoom({ ...DEFAULT_ZOOM })} resetDisabled={zoomIsDefault}>
-        <AutoZoom
-          zoom={zoom}
-          set={set}
-          clicks={focusClicks.length}
-          clipLabel={multi ? clipLabel : null}
-          regenerate={() => regenerate()}
-          sampleClicks={focusInfo.realClicks.length === 0 && focusInfo.testClicks.length > 0}
-          useSample={focus.useTest}
-          setUseSample={(on) => {
-            patchClip(focus.id, { useTest: on })
-            regenerate(on)
-          }}
-        />
+      <AccSection title="Auto zoom" open={editView === 'zoom'} onToggle={() => setEditView((o) => (o === 'zoom' ? null : 'zoom'))} onReset={resetZoom} resetDisabled={zoomIsDefault}>
+        {zoomBody}
       </AccSection>
-      <AccSection title="Audio" open={editOpen === 'audio'} onToggle={(el) => toggleEdit('audio', el)}>
-        <AudioPanel
-          edit={doc.edit}
-          setEdit={setProject}
-          clicks={clicksSetting}
-          setClicks={setClicks}
-          library={library}
-          refreshLibrary={refreshLibrary}
-          engine={engine.current!}
-          time={time}
-          total={lay.total}
-          onSelectMusic={(id) => {
-            setMode('edit')
-            setSelected({ kind: 'music', id })
-          }}
-          onPlaceSound={addSound}
-        />
+      <AccSection title="Audio" open={editView === 'audio'} onToggle={() => setEditView((o) => (o === 'audio' ? null : 'audio'))}>
+        {audioBody}
       </AccSection>
     </div>
   )
@@ -4635,10 +4628,17 @@ export function Preview({
           <div className="side-col left">
             {headLeft}
             {mode === 'edit' ? (
-              <ScrollFade className="col-body scroll">
-                <div className="tools-host" ref={setSideToolsEl} />
-                {editSettings}
-              </ScrollFade>
+              <>
+                <div className="col-body tools-page" hidden={!!editView}>
+                  <div className="tools-host" ref={setSideToolsEl} />
+                  <ToolMores onZoom={() => setEditView('zoom')} onSound={() => setEditView('audio')} />
+                </div>
+                {editView && (
+                  <Drill title={editView === 'zoom' ? 'Auto zoom' : 'Audio'} onBack={() => setEditView(null)} onReset={editView === 'zoom' ? resetZoom : undefined} resetDisabled={zoomIsDefault}>
+                    {editView === 'zoom' ? zoomBody : audioBody}
+                  </Drill>
+                )}
+              </>
             ) : (
               <div className="col-body">{stylePanel}</div>
             )}
@@ -4730,7 +4730,6 @@ export function Preview({
                   <button
                     onClick={() => {
                       addZoom()
-                      setEditOpen('zoom')
                     }}
                     title="Zoom in at the playhead"
                   >
@@ -4742,7 +4741,6 @@ export function Preview({
                   <button
                     onClick={() => {
                       addSound()
-                      setEditOpen('audio')
                     }}
                     title="Put a sound effect at the playhead"
                   >

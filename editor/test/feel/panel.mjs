@@ -257,8 +257,8 @@ const checks = [
     const bad = []
     const judge = (list, where) => { for (const p of list) { const ok = p.sameRow ? p.beside >= -1 && p.beside <= T.besideGap : p.above >= -1 && p.above <= T.aboveGap && p.align <= T.aboveAlign; if (!ok) bad.push(`${p.t} (${where}: ${p.sameRow ? `beside ${p.beside.toFixed(0)}` : `above ${p.above.toFixed(0)}, Δx ${p.align.toFixed(0)}`})`) } }
     await open()
-    // 20 Dec (Ellie): Audio and Auto zoom moved into Edit's column as accordion sections; open each so they are still measured.
-    for (const h of ['Auto zoom', 'Audio']) { await ev((h) => { const b = [...document.querySelectorAll('.side-col.left button[aria-expanded]')].find((x) => x.textContent.trim() === h); if (b && b.getAttribute('aria-expanded') !== 'true') b.click() }, h); await sleep(250); judge(await ev(PAIRS), `edit ${h}`) }
+    // 20 Dec (Ellie): Audio and Auto zoom are settings pages in Edit's column, reached by the arrows on the Zoom and Sound rows; open each so they are still measured.
+    for (const h of ['Auto zoom settings', 'Audio settings: music and sounds']) { await ev((h) => document.querySelector(`button[aria-label="${h}"]`)?.click(), h); await sleep(250); judge(await ev(PAIRS), `edit ${h}`); await ev(() => document.querySelector('button[aria-label="Back to tools"]')?.click()); await sleep(200) }
     await mode('Style')
     let n = 0
     await everywhere(async (w) => { const l = await ev(PAIRS); n += l.length; judge(l, w) })

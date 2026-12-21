@@ -55,3 +55,54 @@ export function AccSection(p: { title: string; open: boolean; onToggle: (head: H
     </section>
   )
 }
+
+// A settings page that takes the whole column under the Edit / Style switch: a back arrow and the title, then the page.
+export function Drill(p: { title: string; onBack: () => void; onReset?: () => void; resetDisabled?: boolean; children: ReactNode }) {
+  const { onBack } = p
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !(e.target as Element | null)?.closest?.('.audio-search')) onBack()
+    }
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [onBack])
+  return (
+    <div className="col-body drill">
+      <div className="drill-head">
+        <button type="button" className="drill-back" aria-label="Back to tools" title="Back to tools (Esc)" onClick={p.onBack}>
+          <svg viewBox="0 0 10 10" aria-hidden>
+            <path d="M6.5 1.5L3 5l3.5 3.5" />
+          </svg>
+        </button>
+        <h3>{p.title}</h3>
+      </div>
+      <div className="acc-body drill-body">
+        <ScrollFade className="acc-scroll">{p.children}</ScrollFade>
+        {p.onReset && (
+          <div className="acc-foot">
+            <button type="button" className="text-reset" disabled={p.resetDisabled} onClick={p.onReset}>
+              Reset
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// The settings arrows on the Zoom and Sound rows of the tool list (laid over the rows by CSS).
+const Arrow = () => (
+  <svg viewBox="0 0 6 10" aria-hidden>
+    <path d="M1 1l4 4-4 4" />
+  </svg>
+)
+export const ToolMores = (p: { onZoom: () => void; onSound: () => void }) => (
+  <>
+    <button className="tool-more mz" aria-label="Auto zoom settings" title="Auto zoom settings" onClick={p.onZoom}>
+      <Arrow />
+    </button>
+    <button className="tool-more ms" aria-label="Audio settings: music and sounds" title="Audio settings: music and sounds" onClick={p.onSound}>
+      <Arrow />
+    </button>
+  </>
+)
