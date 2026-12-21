@@ -927,3 +927,31 @@
 .acc-body .audio-list .audio-meta .small {
   white-space: nowrap;
 }
+
+/* ---- Fixes 3 (20 Dec): Look has room. Chips 32px, 8px between chips, 14px between the groups, 14px of body padding,
+   Reset 8px below the last control. The column keeps its height; the body scrolls inside it. ---- */
+.acc-body:has(.preset-chips) {
+  padding: 14px 14px 0;
+}
+.acc-body:has(.preset-chips) .preset-chips,
+.acc-body:has(.preset-chips) .look-chips,
+.acc-body:has(.preset-chips) .pill-row {
+  gap: 8px;
+}
+.acc-body:has(.preset-chips) .look-chips,
+.acc-body:has(.preset-chips) .pill-row {
+  margin-top: 14px;
+}
+.acc-body:has(.preset-chips) .look-extras {
+  margin-top: 14px;
+}
+.acc-body:has(.preset-chips) .preset-chips .preset,
+.acc-body:has(.preset-chips) .look-chips button,
+.acc-body:has(.preset-chips) .pill,
+.acc-body:has(.preset-chips) .preset-chips .star {
+  height: 32px;
+}
+/* 8px above Reset; its own 2px under it as everywhere. */
+.acc-body:has(.preset-chips) .acc-foot {
+  padding: 8px 0 2px;
+}

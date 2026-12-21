@@ -209,6 +209,7 @@ const checks = [
       return out
     })
     if (r.err) throw new Error(r.err)
+    if (process.env.FIXES3_DEBUG) console.log(JSON.stringify(await ev(() => { const sc = document.querySelector('.acc.open .acc-scroll'); const b = sc.closest('.acc-body'); const c = document.querySelector('.side-col.left'); return { scroll: sc.scrollHeight, client: sc.clientHeight, body: b.getBoundingClientRect().height, col: c.getBoundingClientRect().height, foot: b.querySelector('.acc-foot').getBoundingClientRect().height } })))
     const bad = []
     if (r.chipH < T.chipH) bad.push(`chip height ${f(r.chipH)}`)
     if (r.chipGap < T.chipGap) bad.push(`chip gap ${f(r.chipGap)}`)

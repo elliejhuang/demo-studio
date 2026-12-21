@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from 'react-dom'
 import { avatarOf, BrowserHeader, placeBar, type Avatar, type Cover } from './Chrome'
 import { barPxOf, frameRect } from './frameRect'
+import { boxPaints } from './frameBox'
+
 import { AudioEngine, audioPlan, clipGainAt, normalizeMusic, OverhangPlayer, type AudioPlan, type ClickSound, type LibraryItem, type SoundCue, type SoundId } from './audio'
 import { AudioPanel, type ClicksSetting } from './AudioPanel'
 import { fmt, frameTimes, inSection, keptRuns, normalizeTrim, outputTime, rateAt, type EditState, type Section, type SpeedSection } from './edit'
@@ -988,8 +990,10 @@ export function Preview({
         }
         main.dataset.split = '1'
         main.style.overflow = 'hidden'
-        main.style.borderRadius = `${look.radius * u}cqw`
-        main.style.boxShadow = look.shadow > 0 ? `0 ${look.shadow * 1.6 * u}cqw ${look.shadow * 4 * u}cqw rgba(0,0,0,${0.15 + look.shadow * 0.35})` : 'none'
+        // One box: a clip in Browser, iPad or iPhone is drawn by its frame, which carries the radius and shadow itself.
+        const paints = boxPaints(doc.clips[playing?.i ?? pos.current.i] ?? { cover: { enabled: false } })
+        main.style.borderRadius = paints ? `${look.radius * u}cqw` : ''
+        main.style.boxShadow = !paints ? 'none' : look.shadow > 0 ? `0 ${look.shadow * 1.6 * u}cqw ${look.shadow * 4 * u}cqw rgba(0,0,0,${0.15 + look.shadow * 0.35})` : 'none'
         screen.style.background = 'transparent'
         screen.style.boxShadow = 'none'
         screen.style.overflow = 'visible'
