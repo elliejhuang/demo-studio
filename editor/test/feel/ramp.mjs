@@ -338,7 +338,8 @@ const checks = [
     })
     const spread = (a) => Math.max(...a) - Math.min(...a)
     const sb = spread(r.map((x) => x.box)); const st = spread(r.map((x) => x.text).filter((x) => x != null))
-    return [r.length >= 9 && sb <= T.alignTol && st <= T.alignTol, `${r.length} items; box left spread ${sb.toFixed(1)}px, text left spread ${st.toFixed(1)}px`]
+    // 21 Dec (Ellie): the project name no longer sits above Edit/Style beside the video, so 8 items, not 9.
+    return [r.length >= 8 && sb <= T.alignTol && st <= T.alignTol, `${r.length} items; box left spread ${sb.toFixed(1)}px, text left spread ${st.toFixed(1)}px`]
   }],
   ['Alignment: right column', 'every control in the right column shares one right edge (±1px)', async () => {
     await open(WIDE)
