@@ -114,7 +114,7 @@ import { MaskLayer, paintMasks } from './MaskLayer'
 import { quietParts, savedBy, QUIET, type Motion } from './quiet'
 import { defaultFrom, newClipFrame, newProjectLook, saveDefaultLook, savedDefault } from './defaultLook'
 import { GIF_SIZES } from './gif'
-import { ExportPanel, EXPORT_SIZES, YOUTUBE_WIDTH } from './ExportPanel'
+import { ExportPanel, EXPORT_SIZES, canvasPicture } from './ExportPanel'
 import { shortcutLetter, typingIn } from './keys'
 import { AlertGlyph, CheckGlyph, ContextMenu, CopyGlyph, CrossGlyph, ExportGlyph, FolderGlyph, Slider, type MenuItem } from './ui'
 import {
@@ -2063,7 +2063,6 @@ export function Preview({
     return { i, r, c }
   }
 
-  const [raise, setRaise] = useState<{ row: 'zoom'; n: number } | null>(null)
   const addZoom = () => {
     const { r, c } = here()
     const p = cursorAt(infoOf(c.media).pointer, r)
@@ -2077,7 +2076,6 @@ export function Preview({
       return r >= s.start && r <= s.end
     })
     if (inside0) {
-      setRaise((x) => ({ row: 'zoom', n: (x?.n ?? 0) + 1 }))
       return setSelected({ kind: 'zoom', id: inside0.id, clip: c.id })
     }
     const z = fitZoom(c.edit.zooms, z0, zs)
@@ -3457,6 +3455,15 @@ export function Preview({
     const sizes = gif ? GIF_SIZES : EXPORT_SIZES
     if (!sizes.some((x) => x.width === exportWidth)) setExportWidth(gif ? 800 : 1920)
   }
+  // Once an export has finished, Finder and Copy float beside Export for a while (the panel keeps them too);
+  // Export stays in its slot, so the icon column never changes.
+  const [doneShown, setDoneShown] = useState(false)
+  useEffect(() => {
+    if (exp.state !== 'done') return setDoneShown(false)
+    setDoneShown(true)
+    const id = window.setTimeout(() => setDoneShown(false), 10000)
+    return () => window.clearTimeout(id)
+  }, [exp.state, exp.file])
   const copyExport = async (file: string) => {
     const r = await fetch(`/api/export/copy?file=${encodeURIComponent(file)}`, { method: 'POST' }).catch(() => null)
     showToast(r?.ok ? 'Copied. Paste it into Slack, Figma or Finder.' : "Couldn't copy it to the clipboard")
@@ -3503,9 +3510,9 @@ export function Preview({
 
   const layoutFrame = frameLayout(look, first.width, first.height)
 
-  // youtube: the panel's one button: an MP4 at 1920, the clips' own frame rate, with the thumbnail
-  // (the playhead's frame) and description beside it. Otherwise what More has set.
-  const startExport = async (youtube = false) => {
+  // The panel's one button: what More has set (size, frame rate, loudness, blur, captions), with the
+  // thumbnail (the playhead's frame) and description beside an MP4; a GIF is just the GIF.
+  const startExport = async () => {
     // The server renders what's on disk, so every edit has to be saved first. If the save
     // is refused (the video changed outside the editor) the conflict banner asks which to keep.
     if (!(await saveNow())) {
@@ -3513,11 +3520,11 @@ export function Preview({
       return
     }
     // The size menu is the longest side, so portrait shapes come out e.g. 1080×1920.
-    const gif = !youtube && exportGif
-    const w = youtube ? YOUTUBE_WIDTH : exportWidth
+    const gif = exportGif
+    const w = exportWidth
     const outWidth = layoutFrame.aspect >= 1 || gif ? w : Math.round((w * layoutFrame.aspect) / 2) * 2
     try {
-      const fps = youtube || exportFps === 'match' ? sourceFps : exportFps
+      const fps = exportFps === 'match' ? sourceFps : exportFps
       const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${outWidth}&fps=${fps}${gif ? '&format=gif' : `${motionBlur ? '&blur=1' : ''}${captions.srtParam}&thumb=${nowT().toFixed(3)}`}`, { method: 'POST' })
       if (res.ok) setExp({ state: 'running', name, done: 0, total: 0 })
       else setExp({ state: 'error', name, error: ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not start the export.' })
@@ -4121,6 +4128,7 @@ export function Preview({
   const [viewH, setViewH] = useState(readView)
   const [styleSection, setStyleSection] = useState<StyleSection | null>('look')
   const [editView, setEditView] = useState<'zoom' | 'audio' | null>(null)
+  const [findN, setFindN] = useState(0) // the Music row: open the audio page with its search focused
   // Edit and Style each start at the top of the area under the video.
   const workRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -4206,7 +4214,7 @@ export function Preview({
     >
       {stageEl}
       <div className="edit-plane">
-        {guides && <BoxGrid frame={fa} guides={guides} />}
+        {guides && <BoxGrid frame={fa} guides={guides} thin={safeGuides} />}
         {safeGuides && <SafeGuides aspect={layoutFrame.aspect} />}
         {boxSel && (
           <div className="edit-area" style={{ left: `${fa.x * 100}%`, top: `${fa.y * 100}%`, width: `${fa.w * 100}%`, height: `${fa.h * 100}%` }}>
@@ -4319,6 +4327,7 @@ export function Preview({
       total={lay.total}
       onSelectMusic={(id) => setSelected({ kind: 'music', id })}
       onPlaceSound={addSound}
+      findN={findN}
     />
   )
   const resetZoom = () => setZoom({ ...DEFAULT_ZOOM })
@@ -4411,17 +4420,18 @@ export function Preview({
       </div>
       <div className="export-bar">
         {exp.state === 'running' && sides ? (
-          <>
-            <span className="muted small" title={exp.phase === 'audio' ? 'Adding audio' : `Exporting ${exp.name}`}>
-              {exp.phase === 'audio' ? 'Audio' : exp.phase === 'gif' ? 'GIF' : `${exp.total ? Math.round(((exp.done ?? 0) / exp.total) * 100) : 0}%`}
-            </span>
-            <span className="progress">
-              <span style={{ width: `${exp.total ? ((exp.done ?? 0) / exp.total) * 100 : 0}%` }} />
-            </span>
-            <button className="side-icon" onClick={() => fetch('/api/export', { method: 'DELETE' })} aria-label="Cancel export" title="Cancel export">
-              <CrossGlyph />
-            </button>
-          </>
+          // Progress takes Export's own slot (a ring round a cross: click to cancel), so the column stays put.
+          <button
+            className="side-icon export-run"
+            onClick={() => fetch('/api/export', { method: 'DELETE' })}
+            aria-label="Cancel export"
+            title={`${exp.phase === 'audio' ? 'Adding audio' : exp.phase === 'gif' ? 'Making the GIF' : `Exporting ${exp.total ? Math.round(((exp.done ?? 0) / exp.total) * 100) : 0}%`}. Click to cancel`}
+          >
+            <svg className="export-ring" viewBox="0 0 32 32" aria-hidden>
+              <circle cx="16" cy="16" r="13" pathLength={100} strokeDasharray={100} strokeDashoffset={100 - (exp.phase ? 100 : exp.total ? ((exp.done ?? 0) / exp.total) * 100 : 0)} />
+            </svg>
+            <CrossGlyph />
+          </button>
         ) : exp.state === 'running' ? (
           <>
             <span className="muted small">
@@ -4440,21 +4450,6 @@ export function Preview({
           </>
         ) : (
           <>
-            {exp.state === 'done' && exp.file && sides && (
-              <button
-                className="side-icon"
-                onClick={() => fetch(`/api/export/reveal?file=${encodeURIComponent(exp.file!)}`, { method: 'POST' })}
-                aria-label="Show in Finder"
-                title={exp.credits?.length ? `Show in Finder\nCredits saved next to it:\n${exp.credits.join('\n')}` : 'Show in Finder'}
-              >
-                <FolderGlyph />
-              </button>
-            )}
-            {exp.state === 'done' && exp.file && sides && (
-              <button className="side-icon" onClick={() => void copyExport(exp.file!)} aria-label="Copy to clipboard" title="Copy the file, to paste into Slack or Figma">
-                <CopyGlyph />
-              </button>
-            )}
             {exp.state === 'done' && exp.file && !sides && (
               <>
                 <button className="btn" onClick={() => fetch(`/api/export/reveal?file=${encodeURIComponent(exp.file!)}`, { method: 'POST' })}>
@@ -4479,56 +4474,80 @@ export function Preview({
                 <span className="small bad">{exp.error}</span>
               ))}
             {exp.state === 'cancelled' && !sides && <span className="muted small">Export cancelled</span>}
-            <span className="export-anchor">
-              {sides ? (
-                <button
-                  className="side-icon primary export-btn"
-                  onClick={() => setExportOpen((o) => !o)}
-                  aria-haspopup="dialog"
-                  aria-expanded={exportOpen}
-                  aria-label="Export"
-                  title="Export"
-                >
-                  <ExportGlyph />
-                </button>
-              ) : (
-                <button className="btn primary export-btn" onClick={() => setExportOpen((o) => !o)} aria-haspopup="dialog" aria-expanded={exportOpen}>
-                  Export
-                </button>
-              )}
-              {exportOpen && (
-                <ExportPanel
-                  name={name}
-                  at={nowT()}
-                  save={saveNow}
-                  aspect={layoutFrame.aspect}
-                  total={lay.total}
-                  gif={exportGif}
-                  width={exportWidth}
-                  fps={exportFps}
-                  sourceFps={sourceFps}
-                  loudness={doc.loudness !== false}
-                  motionBlur={motionBlur}
-                  more={exportMore}
-                  savingFrame={savingFrame}
-                  captionsField={captions.exportField}
-                  onFormat={pickFormat}
-                  onWidth={setExportWidth}
-                  onFps={setExportFps}
-                  onLoudness={(on) => setDocState((d) => ({ ...d, loudness: on ? undefined : false }))}
-                  onBlur={setBlurChoice}
-                  onMore={setExportMore}
-                  onSaveFrame={() => {
-                    setExportOpen(false)
-                    void saveFramePng()
-                  }}
-                  onGo={(youtube) => {
-                    setExportOpen(false)
-                    void startExport(youtube)
-                  }}
-                />
-              )}
-            </span>
+              <span className="export-anchor">
+                {exp.state === 'done' && exp.file && sides && doneShown && (
+                  // Finder and Copy float beside Export for a while (the panel keeps them too); Export never leaves its slot.
+                  <span className="export-done">
+                    <button className="side-icon" onClick={() => fetch(`/api/export/reveal?file=${encodeURIComponent(exp.file!)}`, { method: 'POST' })} aria-label="Show in Finder" title={exp.credits?.length ? `Show in Finder\nCredits saved next to it:\n${exp.credits.join('\n')}` : 'Show in Finder'}>
+                      <FolderGlyph />
+                    </button>
+                    <button className="side-icon" onClick={() => void copyExport(exp.file!)} aria-label="Copy to clipboard" title="Copy the file, to paste into Slack or Figma">
+                      <CopyGlyph />
+                    </button>
+                  </span>
+                )}
+                {sides ? (
+                  <button
+                    className="side-icon primary export-btn"
+                    onClick={() => setExportOpen((o) => !o)}
+                    aria-haspopup="dialog"
+                    aria-expanded={exportOpen}
+                    aria-label="Export"
+                    title="Export"
+                  >
+                    <ExportGlyph />
+                  </button>
+                ) : (
+                  <button className="btn primary export-btn" onClick={() => setExportOpen((o) => !o)} aria-haspopup="dialog" aria-expanded={exportOpen}>
+                    Export
+                  </button>
+                )}
+                {exportOpen && (
+                  <ExportPanel
+                    name={name}
+                    at={nowT()}
+                    save={saveNow}
+                    aspect={layoutFrame.aspect}
+                    total={lay.total}
+                    gif={exportGif}
+                    width={exportWidth}
+                    fps={exportFps}
+                    sourceFps={sourceFps}
+                    loudness={doc.loudness !== false}
+                    motionBlur={motionBlur}
+                    more={exportMore}
+                    savingFrame={savingFrame}
+                    captionsField={captions.exportField}
+                    onFormat={pickFormat}
+                    onWidth={setExportWidth}
+                    onFps={setExportFps}
+                    onLoudness={(on) => setDocState((d) => ({ ...d, loudness: on ? undefined : false }))}
+                    onBlur={setBlurChoice}
+                    onMore={setExportMore}
+                    onSaveFrame={() => {
+                      setExportOpen(false)
+                      void saveFramePng()
+                    }}
+                    frame={() => canvasPicture(canvasRef.current)}
+                    result={
+                      exp.state === 'done' && exp.file ? (
+                        <div className="export-result">
+                          <button className="reset-btn" onClick={() => fetch(`/api/export/reveal?file=${encodeURIComponent(exp.file!)}`, { method: 'POST' })}>
+                            Show in Finder
+                          </button>
+                          <button className="reset-btn" onClick={() => void copyExport(exp.file!)} title="Copy the file, to paste into Slack or Figma">
+                            Copy
+                          </button>
+                        </div>
+                      ) : null
+                    }
+                    onGo={() => {
+                      setExportOpen(false)
+                      void startExport()
+                    }}
+                  />
+                )}
+              </span>
           </>
         )}
       </div>
@@ -4586,7 +4605,10 @@ export function Preview({
               <>
                 <div className="col-body tools-page" hidden={!!editView}>
                   <div className="tools-host" ref={setSideToolsEl} />
-                  <ToolMores onZoom={() => setEditView('zoom')} onSound={() => setEditView('audio')} />
+                  <ToolMores onZoom={() => setEditView('zoom')} onSound={() => {
+                      setFindN(0)
+                      setEditView('audio')
+                    }} />
                 </div>
                 {editView && (
                   <Drill title={editView === 'zoom' ? 'Auto zoom' : 'Audio'} onBack={() => setEditView(null)} onReset={editView === 'zoom' ? resetZoom : undefined} resetDisabled={zoomIsDefault}>
@@ -4702,6 +4724,15 @@ export function Preview({
                     Sound
                   </button>
                   <button
+                    onClick={() => {
+                      setFindN((n) => n + 1)
+                      setEditView('audio')
+                    }}
+                    title="Find free music, or add a track from your Mac"
+                  >
+                    Music
+                  </button>
+                  <button
                     ref={textBtn}
                     className={`text-btn ${textMenu ? 'on' : ''}`}
                     onClick={() => {
@@ -4753,6 +4784,9 @@ export function Preview({
                   )}
                   <button onClick={splitAtPlayhead} title="Split the clip at the playhead into two clips (⌘B)">
                     Split <kbd>⌘B</kbd>
+                  </button>
+                  <button className="keeps-sel" disabled={!selected && !range} onClick={() => (range ? deleteRange() : deleteApi.current?.())} title="Take out what is selected (a clip, a zoom, text, a sound). Delete or ⌫ does the same">
+                    Delete <kbd>⌫</kbd>
                   </button>
                   <button
                     className={commenting ? 'on' : ''}
@@ -4920,7 +4954,6 @@ export function Preview({
             onAddFiles={(files, to) => void addFiles(files, to)}
             onAddLayerFiles={(files, at, track) => void addLayerFile(files, at, track)}
             hoverSave={hoverSave}
-            raise={raise}
             hoverRestore={hoverRestore}
             hoverCommit={hoverCommit}
             library={library}

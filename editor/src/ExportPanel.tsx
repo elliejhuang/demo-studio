@@ -1,7 +1,8 @@
 // The Export panel. It opens with one button: YouTube 1080p (H.264 + AAC, 1920 on the long side,
 // the clips' own frame rate), which also saves a thumbnail of the frame at the playhead, a
 // description with the chapters, and the captions as an .srt next to the MP4 (server/youtube.ts).
-// Everything else (GIF, other sizes, frame rate, loudness, motion blur, Save frame) is under More.
+// There is only that one export: what More sets (GIF, size, frame rate, loudness, motion blur, captions)
+// is what the button does, and its label follows the size ("YouTube 4K"; "GIF" for a GIF).
 import { useEffect, useState, type ReactNode } from 'react'
 import { EXPORT_RATES } from './editing'
 import { GIF_SIZES, gifEstimate, sizeLabel } from './gif'
@@ -14,7 +15,36 @@ export const EXPORT_SIZES = [
   { width: 2560, title: 'Large' },
   { width: 3840, title: '4K' },
 ]
-export const YOUTUBE_WIDTH = 1920
+// The stage's picture right now, small (a data URL), for the thumbnail until the server's render lands. The stage's
+// <canvas> only holds overlays (it is transparent), so the frame comes from the <video> that is showing, with
+// the canvas drawn over it.
+export function canvasPicture(c: HTMLCanvasElement | null): string | null {
+  const box = c?.parentElement
+  if (!c || !box) return null
+  const vid = [...box.querySelectorAll('video')].find((v) => v.style.visibility !== 'hidden' && v.readyState >= 2 && v.videoWidth > 0)
+  if (!vid) return null
+  try {
+    const o = document.createElement('canvas')
+    o.width = 320
+    o.height = 180
+    const g = o.getContext('2d')
+    if (!g) return null
+    g.fillStyle = '#e8e8e8'
+    g.fillRect(0, 0, o.width, o.height)
+    const draw = (src: CanvasImageSource, w: number, h: number) => {
+      const k = Math.max(o.width / w, o.height / h)
+      g.drawImage(src, (o.width - w * k) / 2, (o.height - h * k) / 2, w * k, h * k)
+    }
+    draw(vid, vid.videoWidth, vid.videoHeight)
+    if (c.width && c.height) draw(c, c.width, c.height)
+    return o.toDataURL('image/jpeg', 0.8)
+  } catch {
+    return null
+  }
+}
+// The primary button's label for the chosen format and size.
+export const goLabel = (gif: boolean, width: number) =>
+  gif ? 'GIF' : `YouTube ${width >= 3840 ? '4K' : width >= 2560 ? '1440p' : width >= 1920 ? '1080p' : '720p'}`
 
 export interface ExportPanelProps {
   name: string
@@ -38,13 +68,16 @@ export interface ExportPanelProps {
   onBlur: (on: boolean) => void
   onMore: (open: boolean) => void
   onSaveFrame: () => void
-  onGo: (youtube: boolean) => void
+  result?: ReactNode // after an export: Show in Finder, Copy
+  frame: () => string | null // the stage's current picture, to show at once
+  onGo: () => void
 }
 
 // The frame at the playhead, small, as the thumbnail will be (drawn by the server, not saved).
-function ThumbPreview({ name, at, save }: Pick<ExportPanelProps, 'name' | 'at' | 'save'>) {
+function ThumbPreview({ name, at, save, frame }: Pick<ExportPanelProps, 'name' | 'at' | 'save' | 'frame'>) {
   const [t] = useState(at)
-  const [src, setSrc] = useState<string | null>(null)
+  // The stage's own frame first, so the box is never empty; the server's render replaces it when it lands.
+  const [src, setSrc] = useState<string | null>(frame)
   useEffect(() => {
     let stop = false
     let url: string | null = null
@@ -74,9 +107,10 @@ function ThumbPreview({ name, at, save }: Pick<ExportPanelProps, 'name' | 'at' |
 export function ExportPanel(p: ExportPanelProps) {
   return (
     <div className="export-panel" role="dialog" aria-label="Export settings">
-      <ThumbPreview name={p.name} at={p.at} save={p.save} />
-      <button className="btn primary export-go" data-export-youtube onClick={() => p.onGo(true)} title="MP4 for YouTube, with a thumbnail, a description and the captions beside it">
-        YouTube 1080p
+      <ThumbPreview name={p.name} at={p.at} save={p.save} frame={p.frame} />
+      {p.result}
+      <button className="btn primary export-go" data-export-youtube onClick={p.onGo} title={p.gif ? 'A looping GIF, no sound' : 'MP4 for YouTube, with a thumbnail, a description and the captions beside it'}>
+        {goLabel(p.gif, p.width)}
       </button>
       <div className={`export-more ${p.more ? 'open' : ''}`}>
         <button className="more-toggle" aria-expanded={p.more} onClick={() => p.onMore(!p.more)}>
@@ -146,9 +180,6 @@ export function ExportPanel(p: ExportPanelProps) {
             )}
             <button className="reset-btn" disabled={p.savingFrame} title="The frame at the playhead as a PNG at this size, in outputs/ (for a thumbnail)" onClick={p.onSaveFrame}>
               Save frame as PNG
-            </button>
-            <button className="btn export-go" onClick={() => p.onGo(false)}>
-              Export
             </button>
           </div>
         )}

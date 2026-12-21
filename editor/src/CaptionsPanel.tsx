@@ -191,7 +191,7 @@ export interface CaptionPopProps {
 // A caption's pop-up: its words, the look of all captions, find, and remove all.
 export function CaptionPopover(props: CaptionPopProps & { overlay: TextOverlay; style: React.CSSProperties; onChange: (patch: Partial<TextOverlay>) => void }) {
   const { overlay: o, onChange, all } = props
-  const ref = useReveal()
+  const ref = useReveal(props.style)
   const [draft, setDraft] = useState<string | null>(null)
   const { query, setQuery } = props
   const [confirmRemove, setConfirmRemove] = useState(false)

@@ -378,19 +378,20 @@ export function BoxHandles(props: { box: Box; onCorner: (c: Corner) => (e: React
 
 // The grid, the margins and the lines a dragged box snapped to, over the whole frame (with the
 // recording area's outline when the frame has room around it).
-export function BoxGrid({ frame, guides }: { frame: FrameArea; guides: Guides }) {
+// `thin`: the safe-area guides are showing, so only the line a snap is holding is drawn, not the whole grid.
+export function BoxGrid({ frame, guides, thin }: { frame: FrameArea; guides: Guides; thin?: boolean }) {
   const cols = gridCols(frame.aspect)
   const mx = MARGIN / frame.aspect
   const padded = frame.x > 0.002 || frame.y > 0.002
   return (
     <div className="box-grid" aria-hidden>
-      {Array.from({ length: cols - 1 }, (_, k) => (
+      {!thin && Array.from({ length: cols - 1 }, (_, k) => (
         <span key={`c${k}`} className={`grid-line v ${(k + 1) * 2 === cols ? 'mid' : ''}`} style={{ left: `${((k + 1) / cols) * 100}%` }} />
       ))}
-      {Array.from({ length: GRID_ROWS - 1 }, (_, k) => (
+      {!thin && Array.from({ length: GRID_ROWS - 1 }, (_, k) => (
         <span key={`r${k}`} className={`grid-line h ${(k + 1) * 2 === GRID_ROWS ? 'mid' : ''}`} style={{ top: `${((k + 1) / GRID_ROWS) * 100}%` }} />
       ))}
-      <span className="grid-margin" style={{ left: `${mx * 100}%`, right: `${mx * 100}%`, top: `${MARGIN * 100}%`, bottom: `${MARGIN * 100}%` }} />
+      {!thin && <span className="grid-margin" style={{ left: `${mx * 100}%`, right: `${mx * 100}%`, top: `${MARGIN * 100}%`, bottom: `${MARGIN * 100}%` }} />}
       {padded && <span className="grid-area" style={{ left: `${frame.x * 100}%`, top: `${frame.y * 100}%`, width: `${frame.w * 100}%`, height: `${frame.h * 100}%` }} />}
       {guides.x != null && <span className="layer-guide v" style={{ left: `${(frame.x + guides.x * frame.w) * 100}%` }} />}
       {guides.y != null && <span className="layer-guide h" style={{ top: `${(frame.y + guides.y * frame.h) * 100}%` }} />}

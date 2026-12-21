@@ -50,6 +50,8 @@ export function AudioPanel(props: {
   onSelectMusic: (id: string) => void
   // Puts a sound from the list at the playhead.
   onPlaceSound?: (sound: SoundId) => void
+  // Bumped by the Music row of the Edit list: opens the music search, focused.
+  findN?: number
 }) {
   const { edit, setEdit, library, engine } = props
   // Which search is open: in the Music row or in the Sounds row.
@@ -65,6 +67,7 @@ export function AudioPanel(props: {
   // Files being dragged over the panel: the row they'd go into.
   const [dropKind, setDropKind] = useState<Kind | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const importKind = useRef<Kind>('music')
   const stopListening = () => {
     engine.stopPreview()
     setPlayingUrl(null)
@@ -93,6 +96,10 @@ export function AudioPanel(props: {
   }
 
   useEffect(() => () => engine.stopPreview(), [engine])
+  useEffect(() => {
+    if (props.findN) openFinder('music')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.findN])
 
   const music = library.filter((i) => i.kind === 'music')
   const sounds = library.filter((i) => i.kind === 'sound')
@@ -274,17 +281,19 @@ export function AudioPanel(props: {
         {k === 'music' ? 'Find music' : 'Find sounds'}
       </button>
     )
-  const importButton = (k: Kind) =>
-    finding === k && (
-      <button
-        className="reset-btn audio-icon"
-        aria-label={k === 'music' ? 'Import music from your Mac' : 'Import sounds from your Mac'}
-        title="Import audio files from your Mac (or drop them on this row)"
-        onClick={() => fileRef.current?.click()}
-      >
-        <ImportGlyph />
-      </button>
-    )
+  const importButton = (k: Kind) => (
+    <button
+      className="reset-btn"
+      aria-label={k === 'music' ? 'Import music from your Mac' : 'Import sounds from your Mac'}
+      title="Import audio files from your Mac (or drop them on this row)"
+      onClick={() => {
+        importKind.current = k
+        fileRef.current?.click()
+      }}
+    >
+      From my Mac
+    </button>
+  )
 
   // What a search found, the licence in one line, and anything that went wrong.
   const below = (k: Kind) => (
@@ -361,7 +370,7 @@ export function AudioPanel(props: {
         accept="audio/*"
         multiple
         hidden
-        onChange={(e) => void importFiles(e.target.files, finding ?? 'music').then(() => (e.target.value = ''))}
+        onChange={(e) => void importFiles(e.target.files, importKind.current).then(() => (e.target.value = ''))}
       />
 
       {cs && (
@@ -496,16 +505,6 @@ function CloseGlyph() {
   return (
     <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden>
       <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-// A tray with an arrow into it: bring a file in. Thin strokes on whole pixels, like the other icons.
-function ImportGlyph() {
-  return (
-    <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M7 2v6.5M4.5 6 7 8.5 9.5 6" />
-      <path d="M2.5 9v1.5a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V9" />
     </svg>
   )
 }

@@ -1198,7 +1198,9 @@ check(25, 'Chapter (marker) name field is styled', 'not the browser default: rad
   return [styled && matches, `field: radius ${a.radius}px, padding ${a.pad}px, border ${a.bw}px ${a.border}, bg ${a.bg}; app .text: radius ${b.radius}px, padding ${b.pad}px, bg ${b.bg}`]
 })
 
-check(23, 'The row you just added to moves right under the clips', 'after toolbar Zoom: Zoom first; then Text: Text first; then Zoom: Zoom first', async () => {
+// 21 Dec (Ellie): lanes keep one order (Zoom, Speed, Text, Sound) when you add things; this used to
+// check that the row you added to jumped under the clips.
+check(23, 'Lanes keep their order when you add things', 'after toolbar Zoom, then Text, then Zoom again: Zoom stays the first lane each time', async () => {
   const order = []
   const zoomBtn = page.locator('.tl-toolbar button', { hasText: /^Zoom/ }).first()
   await zoomBtn.click()
@@ -1219,7 +1221,7 @@ check(23, 'The row you just added to moves right under the clips', 'after toolba
   await away()
   await sleep(450)
   order.push((await firstLane())[0])
-  const ok = order[0] === 'zoom' && order[1] === 'text' && order[2] === 'zoom'
+  const ok = order[0] === 'zoom' && order[1] === 'zoom' && order[2] === 'zoom'
   return [ok, `first lane after Zoom: ${order[0]}, after Text: ${order[1]}, after Zoom again: ${order[2]}`]
 }, { reset: true })
 

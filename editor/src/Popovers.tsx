@@ -20,7 +20,7 @@ export function SoundPopover(props: {
   onListen: (sound: string, volume: number) => void
 }) {
   const { cue, library } = props
-  const ref = useReveal()
+  const ref = useReveal(props.style)
   const mine = library.filter((i) => i.kind === 'sound')
   return (
     <div className="tl-pop" style={props.style} ref={ref}>
@@ -60,7 +60,7 @@ export function MusicPopover(props: {
   onListen: (sound: string, volume: number) => void
 }) {
   const { music, library } = props
-  const ref = useReveal()
+  const ref = useReveal(props.style)
   const item = library.find((i) => `library/${i.file}` === music.sound)
   return (
     <div className="tl-pop" style={props.style} ref={ref}>
@@ -96,7 +96,7 @@ const ALIGNS: { id: TextAlign; title: string }[] = [
 
 export function TextPopover(props: { overlay: TextOverlay; style: React.CSSProperties; onChange: (patch: Partial<TextOverlay>) => void; captions?: CaptionPopProps }) {
   const { overlay: o, onChange } = props
-  const ref = useReveal()
+  const ref = useReveal(props.style)
   // Clearing the box doesn't leave empty text on the video; it keeps the last words until you type new ones.
   const [draft, setDraft] = useState<string | null>(null)
   // A caption has its own pop-up: the look of every caption, and find (CaptionsPanel.tsx).
@@ -190,7 +190,7 @@ export function LayerPopover(props: {
   onRemove: () => void
 }) {
   const { layer: l, info, onChange } = props
-  const ref = useReveal()
+  const ref = useReveal(props.style)
   return (
     <div className="tl-pop layer-pop" style={props.style} ref={ref}>
       <div className="pop-head">

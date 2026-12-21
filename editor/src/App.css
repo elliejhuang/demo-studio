@@ -4416,6 +4416,21 @@ body.box-dragging * {
   position: relative;
   display: inline-flex;
 }
+/* Finder and Copy after an export: a small pill to the left of Export, out of the column's flow. */
+.export-done {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 6px);
+  z-index: 41;
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 4px 14px rgba(20, 20, 40, 0.16), 0 1px 3px rgba(20, 20, 40, 0.08);
+  transform: translateY(-50%);
+  animation: pop-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
 .export-panel {
   position: absolute;
   top: calc(100% + 8px);
@@ -6199,6 +6214,11 @@ details.more > .fields {
 .tpl-end.blurred span {
   background: #fff;
 }
+/* Timeline popovers sit above the stage row (45), the top bar (46) and the divider (44), so the Edit list and
+   the preview never draw over them. */
+.tl-pop {
+  z-index: 60;
+}
 /* A clip card that opens upward grows from its bottom edge; its buttons wrap, never overflow. */
 .tl-pop.up {
   transform-origin: bottom center;
@@ -7202,4 +7222,36 @@ aside li.active {
   border-radius: 8px;
   background: #efefef center / contain no-repeat;
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+
+/* ---- Friction pass: the export slot never changes height (progress, Finder and Copy take Export's place) ---- */
+.side-col .top-actions .export-bar {
+  flex-direction: row;
+  justify-content: flex-end;
+  align-items: center;
+  height: 32px;
+  gap: 8px;
+  position: relative;
+  z-index: 3;
+}
+.side-icon.export-run {
+  position: relative;
+  color: #5b5bf0;
+}
+.export-ring {
+  position: absolute;
+  inset: 0;
+  width: 32px;
+  height: 32px;
+  transform: rotate(-90deg);
+}
+.export-ring circle {
+  fill: none;
+  stroke: #5b5bf0;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.export-result {
+  display: flex;
+  gap: 8px;
 }
