@@ -7203,3 +7203,33 @@ aside li.active {
   background: #efefef center / contain no-repeat;
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
 }
+
+/* ---- Friction pass: the export slot never changes height (progress, Finder and Copy take Export's place) ---- */
+.side-col .export-bar {
+  flex-direction: row;
+  justify-content: flex-end;
+  align-items: center;
+  height: 32px;
+  gap: 8px;
+}
+.side-icon.export-run {
+  position: relative;
+  color: #5b5bf0;
+}
+.export-ring {
+  position: absolute;
+  inset: 0;
+  width: 32px;
+  height: 32px;
+  transform: rotate(-90deg);
+}
+.export-ring circle {
+  fill: none;
+  stroke: #5b5bf0;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.export-result {
+  display: flex;
+  gap: 8px;
+}
