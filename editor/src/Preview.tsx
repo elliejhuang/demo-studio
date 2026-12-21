@@ -4349,7 +4349,8 @@ export function Preview({
   // slim bar above it.
   const headLeft = (
     <>
-      {title}
+      {/* Beside the video the sidebar already names and renames the project, so the column starts at Edit / Style. */}
+      {!sides && title}
       <div className={`tabs mode-tabs${sides ? ' vertical' : ''}`} role="tablist" aria-label="Edit or style" aria-orientation={sides ? 'vertical' : undefined}>
         <button role="tab" aria-selected={mode === 'edit'} className={mode === 'edit' ? 'on' : ''} onClick={() => setMode('edit')}>
           Edit
