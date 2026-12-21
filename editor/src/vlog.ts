@@ -121,7 +121,7 @@ export function masterGainAt(T: number, fades: Fades | undefined, total: number)
 
 // ---- End screen ----------------------------------------------------------------------------
 // A still card at the end for YouTube's end-screen elements (see EndScreen.tsx).
-export const END_SCREEN_SECONDS = 15
+export const END_SCREEN_SECONDS = 20
 export const END_SCREEN_COLOR = '#f4c9cf'
 
 // ---- Colour ---------------------------------------------------------------------------------

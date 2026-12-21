@@ -7145,3 +7145,61 @@ aside li.active {
   overflow: hidden;
   background: #000;
 }
+
+/* YouTube's safe areas, over the frame while text is dragged (SafeArea.tsx). */
+.safe-guides {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  animation: safe-in 0.18s ease-out;
+}
+.safe-guides span {
+  position: absolute;
+  box-sizing: border-box;
+}
+.safe-title {
+  border: 1px dashed rgba(255, 255, 255, 0.7);
+}
+.safe-strip {
+  background: rgba(0, 0, 0, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+@keyframes safe-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .safe-guides {
+    animation: none;
+  }
+}
+
+/* Canvas shape: the rarer shapes fold under More, like the Export panel's. */
+.ratio-pick {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.ratio-pick .tabs.seg {
+  justify-self: stretch;
+}
+.ratio-pick .more-toggle {
+  min-height: 28px;
+}
+.ratio-pick .more-toggle.open .caret {
+  transform: rotate(90deg);
+}
+.export-thumb-block {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.export-thumb {
+  width: 160px;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  background: #efefef center / contain no-repeat;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}

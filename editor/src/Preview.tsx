@@ -66,6 +66,7 @@ import {
 } from './pauses'
 import { paintGrain, GRAIN_STYLE } from './grain'
 import { EndScreenGuides } from './EndScreen'
+import { SafeGuides, liftedY } from './SafeArea'
 import { StylePanel, type StyleSection } from './StylePanel'
 import { AccSection, Drill, ToolMores } from './Accordion'
 import { AutoZoom } from './AutoZoom'
@@ -112,9 +113,10 @@ import { areaToMask, maskAt, maskToArea, MASK_SECONDS, MASK_TITLES, normalizeMas
 import { MaskLayer, paintMasks } from './MaskLayer'
 import { quietParts, savedBy, QUIET, type Motion } from './quiet'
 import { defaultFrom, newClipFrame, newProjectLook, saveDefaultLook, savedDefault } from './defaultLook'
-import { GIF_SIZES, gifEstimate, sizeLabel } from './gif'
+import { GIF_SIZES } from './gif'
+import { ExportPanel, EXPORT_SIZES, YOUTUBE_WIDTH } from './ExportPanel'
 import { shortcutLetter, typingIn } from './keys'
-import { AlertGlyph, CheckGlyph, ContextMenu, CopyGlyph, CrossGlyph, ExportGlyph, FolderGlyph, Slider, Toggle, type MenuItem } from './ui'
+import { AlertGlyph, CheckGlyph, ContextMenu, CopyGlyph, CrossGlyph, ExportGlyph, FolderGlyph, Slider, type MenuItem } from './ui'
 import {
   DEFAULT_ZOOM,
   activeFocus,
@@ -251,13 +253,6 @@ interface ExportState {
 }
 
 // Examples shown under Comments. Each one is something the review agent can really do.
-// Export sizes: the longest side of the MP4.
-const EXPORT_SIZES = [
-  { width: 1280, title: '720p' },
-  { width: 1920, title: 'Standard' },
-  { width: 2560, title: 'Large' },
-  { width: 3840, title: '4K' },
-]
 
 // Everything that moves together when clips change: text, sounds, comments and markers
 // follow the footage they're on (see followFootage in sequence.js).
@@ -2307,7 +2302,7 @@ export function Preview({
     { ...captions.menuItem(sel), sep: true },
   ]
   // ---- End screen ---------------------------------------------------------------------
-  // A 15-second still card after the last clip (the end-screen colour, or the last frame
+  // A 20-second still card after the last clip (the end-screen colour, or the last frame
   // blurred) with a title on it, for YouTube's end-screen elements. It's a still-image clip.
   const [makingEnd, setMakingEnd] = useState(false)
   const addEndScreen = async (blurred = false) => {
@@ -3508,7 +3503,9 @@ export function Preview({
 
   const layoutFrame = frameLayout(look, first.width, first.height)
 
-  const startExport = async () => {
+  // youtube: the panel's one button: an MP4 at 1920, the clips' own frame rate, with the thumbnail
+  // (the playhead's frame) and description beside it. Otherwise what More has set.
+  const startExport = async (youtube = false) => {
     // The server renders what's on disk, so every edit has to be saved first. If the save
     // is refused (the video changed outside the editor) the conflict banner asks which to keep.
     if (!(await saveNow())) {
@@ -3516,10 +3513,12 @@ export function Preview({
       return
     }
     // The size menu is the longest side, so portrait shapes come out e.g. 1080×1920.
-    const outWidth = layoutFrame.aspect >= 1 || exportGif ? exportWidth : Math.round((exportWidth * layoutFrame.aspect) / 2) * 2
+    const gif = !youtube && exportGif
+    const w = youtube ? YOUTUBE_WIDTH : exportWidth
+    const outWidth = layoutFrame.aspect >= 1 || gif ? w : Math.round((w * layoutFrame.aspect) / 2) * 2
     try {
-      const fps = exportFps === 'match' ? sourceFps : exportFps
-      const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${outWidth}&fps=${fps}${exportGif ? '&format=gif' : `${motionBlur ? '&blur=1' : ''}${captions.srtParam}`}`, { method: 'POST' })
+      const fps = youtube || exportFps === 'match' ? sourceFps : exportFps
+      const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${outWidth}&fps=${fps}${gif ? '&format=gif' : `${motionBlur ? '&blur=1' : ''}${captions.srtParam}&thumb=${nowT().toFixed(3)}`}`, { method: 'POST' })
       if (res.ok) setExp({ state: 'running', name, done: 0, total: 0 })
       else setExp({ state: 'error', name, error: ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not start the export.' })
     } catch {
@@ -3691,6 +3690,7 @@ export function Preview({
   const shadowCss = (s: number) => (s > 0 ? `0 ${s * 1.6}cqw ${s * 4}cqw rgba(0,0,0,${0.15 + s * 0.35})` : 'none')
   // While a box is dragged on the video: the grid, the margins and the lines it snapped to.
   const [guides, setGuides] = useState<Guides | null>(null)
+  const [safeGuides, setSafeGuides] = useState(false) // YouTube's safe areas, while text is dragged
   // Where the main video is at the playhead: a layer's mainBox while one moves it, else the
   // clip's own box (or the whole area). Changing it changes whichever that is.
   const mainBoxNow = (): { box: Box; layer?: string } => {
@@ -3742,6 +3742,7 @@ export function Preview({
       together ? doc.edit.overlays.filter((t) => t.id !== o.id && pickedOf(selected, 'text').includes(t.id) && time >= t.start && time < t.end).map((t) => [t.id, { x: t.x, y: t.y }]) : [],
     )
     const layers0 = new Map(together ? doc.layers.filter((l) => pickedOf(selected, 'layer').includes(l.id) && layerShowsNow(l)).map((l) => [l.id, l.box]) : [])
+    let landed = box
     dragBox(e, {
       box,
       mode: 'move',
@@ -3750,10 +3751,20 @@ export function Preview({
       area: screenBox,
       frame: layoutFrame.area,
       onGuides: setGuides,
-      onStart: beginGesture,
-      onEnd: endGesture,
+      onStart: () => {
+        beginGesture()
+        setSafeGuides(true)
+      },
+      // Let go with the text's bottom in the player-controls strip: it moves up clear of it.
+      onEnd: () => {
+        setSafeGuides(false)
+        const up = landed !== box && !texts0.size && !layers0.size ? liftedY(landed, layoutFrame.area) : null
+        if (up != null) patchText(o.id, { y: up })
+        endGesture()
+      },
       onClick,
       onChange: (b) => {
+        landed = b
         const x = Math.round((b.x + shift) * 1e4) / 1e4
         const y = Math.round((b.y + b.h / 2) * 1e4) / 1e4
         if (!texts0.size && !layers0.size) return patchText(o.id, { x, y })
@@ -4196,6 +4207,7 @@ export function Preview({
       {stageEl}
       <div className="edit-plane">
         {guides && <BoxGrid frame={fa} guides={guides} />}
+        {safeGuides && <SafeGuides aspect={layoutFrame.aspect} />}
         {boxSel && (
           <div className="edit-area" style={{ left: `${fa.x * 100}%`, top: `${fa.y * 100}%`, width: `${fa.w * 100}%`, height: `${fa.h * 100}%` }}>
             <BoxHandles box={boxSel.box} onCorner={dragSel} />
@@ -4484,98 +4496,36 @@ export function Preview({
                 </button>
               )}
               {exportOpen && (
-                <div className="export-panel" role="dialog" aria-label="Export settings">
-                  <div className="export-field">
-                    <span className="export-label" id="export-format">
-                      Format
-                      {exportGif && <span className="muted"> · about {sizeLabel(gifEstimate(exportWidth, layoutFrame.aspect, lay.total))}</span>}
-                    </span>
-                    <div className="chips" role="group" aria-labelledby="export-format">
-                      <button className={!exportGif ? 'on' : ''} aria-pressed={!exportGif} onClick={() => pickFormat(false)}>
-                        MP4
-                        <span className="chip-sub">video</span>
-                      </button>
-                      <button className={exportGif ? 'on' : ''} aria-pressed={exportGif} onClick={() => pickFormat(true)} title="Loops, no sound">
-                        GIF
-                        <span className="chip-sub">loops</span>
-                      </button>
-                    </div>
-                  </div>
-                  <div className="export-field">
-                    <span className="export-label" id="export-size">
-                      Size <span className="muted">({exportGif ? 'width' : 'longest side'})</span>
-                    </span>
-                    <div className={`chips ${exportGif ? '' : 'four'}`} role="group" aria-labelledby="export-size">
-                      {(exportGif ? GIF_SIZES : EXPORT_SIZES).map((x) => (
-                        <button key={x.width} className={exportWidth === x.width ? 'on' : ''} aria-pressed={exportWidth === x.width} onClick={() => setExportWidth(x.width)}>
-                          {x.title}
-                          <span className="chip-sub">{x.width}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  {/* The rest, which rarely changes, folds away under More. */}
-                  <div className={`export-more ${exportMore ? 'open' : ''}`}>
-                    <button className="more-toggle" aria-expanded={exportMore} onClick={() => setExportMore((o) => !o)}>
-                      <svg className="caret" viewBox="0 0 12 12" aria-hidden>
-                        <path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                      More
-                    </button>
-                    {exportMore && (
-                      <div className="export-more-body">
-                        {!exportGif && (
-                          <>
-                            <div className="export-field">
-                              <span className="export-label" id="export-fps">
-                                Frame rate
-                              </span>
-                              <div className="chips four" role="group" aria-labelledby="export-fps">
-                                <button className={exportFps === 'match' ? 'on' : ''} aria-pressed={exportFps === 'match'} onClick={() => setExportFps('match')} title="The clips' own frame rate">
-                                  Match
-                                  <span className="chip-sub">{sourceFps}</span>
-                                </button>
-                                {EXPORT_RATES.map((f) => (
-                                  <button key={f} className={exportFps === f ? 'on' : ''} aria-pressed={exportFps === f} onClick={() => setExportFps(f)}>
-                                    {f}
-                                    <span className="chip-sub">fps</span>
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                            <div className="export-field" title="Brings the sound to YouTube's level (-14 LUFS). The preview plays your sound as it is.">
-                              <Toggle on={doc.loudness !== false} onChange={(on) => setDocState((d) => ({ ...d, loudness: on ? undefined : false }))} label="Even out loudness" />
-                            </div>
-                            <div className="export-field" title="Softens fast zooms and cursor moves. Only frames that move fast are blurred, so the export stays quick.">
-                              <Toggle on={motionBlur} onChange={setBlurChoice} label="Motion blur" />
-                            </div>
-                            {captions.exportField}
-                          </>
-                        )}
-                        <button
-                          className="reset-btn"
-                          disabled={savingFrame}
-                          title="The frame at the playhead as a PNG at this size, in outputs/ (for a thumbnail)"
-                          onClick={() => {
-                            setExportOpen(false)
-                            void saveFramePng()
-                          }}
-                        >
-                          Save frame as PNG
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                  <button
-                    className="btn primary export-go"
-                    onClick={() => {
-                      setExportOpen(false)
-                      void startExport()
-                    }}
-                  >
-                    Export
-                  </button>
-                </div>
+                <ExportPanel
+                  name={name}
+                  at={nowT()}
+                  save={saveNow}
+                  aspect={layoutFrame.aspect}
+                  total={lay.total}
+                  gif={exportGif}
+                  width={exportWidth}
+                  fps={exportFps}
+                  sourceFps={sourceFps}
+                  loudness={doc.loudness !== false}
+                  motionBlur={motionBlur}
+                  more={exportMore}
+                  savingFrame={savingFrame}
+                  captionsField={captions.exportField}
+                  onFormat={pickFormat}
+                  onWidth={setExportWidth}
+                  onFps={setExportFps}
+                  onLoudness={(on) => setDocState((d) => ({ ...d, loudness: on ? undefined : false }))}
+                  onBlur={setBlurChoice}
+                  onMore={setExportMore}
+                  onSaveFrame={() => {
+                    setExportOpen(false)
+                    void saveFramePng()
+                  }}
+                  onGo={(youtube) => {
+                    setExportOpen(false)
+                    void startExport(youtube)
+                  }}
+                />
               )}
             </span>
           </>
@@ -4648,7 +4598,7 @@ export function Preview({
             )}
           </div>
         )}
-        <div className="stage-block" style={sides ? { width: stageW } : undefined}>
+        <div className="stage-block" style={{ width: stageW }}>
           {stageWrapEl}
         </div>
         {sides && (
@@ -4785,7 +4735,7 @@ export function Preview({
                           </span>
                           <span className="tpl-text">
                             <strong>End screen</strong>
-                            <span className="muted small">A 15 s card to finish on</span>
+                            <span className="muted small">A 20 s card to finish on</span>
                           </span>
                         </button>
                         <button role="menuitem" disabled={makingEnd} onClick={() => void addEndScreen(true)}>

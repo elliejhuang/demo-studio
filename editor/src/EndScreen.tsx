@@ -1,4 +1,4 @@
-// The end screen: a 15-second still card at the end of the video (a soft colour, or the last
+// The end screen: a 20-second still card at the end of the video (a soft colour, or the last
 // frame blurred) where YouTube's end-screen elements go. It's an ordinary still-image clip with
 // `endScreen: true`; the editor draws faint guides on it (never in the export) showing where
 // YouTube puts the video and subscribe elements, so a title can stay clear of them.
