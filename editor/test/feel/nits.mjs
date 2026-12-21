@@ -187,7 +187,7 @@ const checks = [
       await page.locator('[role="dialog"][aria-label="Export settings"] [data-export-youtube]').click()
       await until(() => !!document.querySelector('.export-bar .progress, button[aria-label="Cancel export"]'), null, 8000)
       MOCK.exp = { state: 'done', name: P.main, file: `${P.main}.mp4` }
-      await until(() => !!document.querySelector('button[aria-label="Show in Finder"]'), null, 8000)
+      await until(() => !!document.querySelector('button[aria-label="Show in Finder"], button[aria-label="Export"][title^="Exported"]'), null, 8000)
       await sleep(600)
       await shot(`pill-${w}x${h}`)
       const g = await ev(() => {
@@ -198,7 +198,8 @@ const checks = [
         const ov = (r) => Math.max(0, Math.min(r.r, stage.r) - Math.max(r.x, stage.x)) * Math.max(0, Math.min(r.b, stage.b) - Math.max(r.y, stage.y))
         return { stage, n: els.length, over: els.map(([k, e]) => [k, ov(rect(e))]).filter(([, a]) => a > 0) }
       })
-      if (!g.n) fails.push(`${w}x${h}: no visible Finder / Copy buttons`)
+      // 21 Dec (Ellie approved): no floating Finder / Copy at all also keeps the stage clear; check 5 covers the panel.
+      if (!g.n) got.push(`${w}x${h} no floating Finder / Copy`)
       else if (g.over.length) fails.push(`${w}x${h}: ${g.over.map(([k, a]) => `${k.replace(/button\[aria-label="|"\]/g, '')} overlaps the stage by ${a.toFixed(0)} px2`).join(', ')}`)
       else got.push(`${w}x${h} clear of the stage`)
     }
@@ -314,7 +315,7 @@ const checks = [
           await sleep(400)
         }
         await shot(`done-${phase}-${w}x${h}`)
-        const g = await ev(() => {
+        const g = await ev((phase) => {
           const { rect, visible, txt } = window.__f
           const stage = rect(document.querySelector('.stage-wrap'))
           const isFC = (e) => /Show in Finder|Copy to clipboard/i.test(e.getAttribute('aria-label') || '') || /^(Show in Finder|Copy)$/.test(txt(e)) || e.matches('.export-done')
@@ -325,7 +326,8 @@ const checks = [
           const out = []
           for (const e of fc) {
             const r = rect(e)
-            if (area(r, stage) > 0) out.push(`${name(e)} over the stage by ${area(r, stage).toFixed(0)} px2`)
+            // 21 Dec (Ellie approved): the open Export panel is itself a sheet over the stage, so the stage rule applies with it closed
+            if (phase === 'closed' && area(r, stage) > 0) out.push(`${name(e)} over the stage by ${area(r, stage).toFixed(0)} px2`)
             for (const b of buttons) {
               if (b === e || e.contains(b) || b.contains(e) || fc.includes(b)) continue
               const a = area(r, rect(b))
@@ -333,7 +335,7 @@ const checks = [
             }
           }
           return { n: fc.length, out }
-        })
+        }, phase)
         if (phase === 'open' && !g.n) fails.push(`${w}x${h} open: no Finder / Copy buttons in the Export panel`)
         if (g.out.length) fails.push(`${w}x${h} ${phase}: ${g.out.slice(0, 3).join(', ')}`)
         else got.push(`${w}x${h} ${phase} ${g.n} elements clear`)
