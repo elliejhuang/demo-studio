@@ -54,6 +54,7 @@ const T = {
   gridMax: 2, gridOpacity: 0.05, // grid lines visible while dragging text
   deleteTol: 0.4, // s: total length change vs the clip's length
   wait: 6000,
+  picSd: 8, picColours: 50, // (grader round 1) a thumbnail with a picture: pixel std dev or distinct colours
 }
 
 // ---- Fixtures -------------------------------------------------------------------------------
@@ -384,6 +385,107 @@ const checks = [
     if (!(Math.abs(before - after - len) <= T.deleteTol)) fails.push(`total ${f1(before)} to ${f1(after)}, clip was ~${f1(len)} s`)
     got.push(`clips 3 to ${n}, total ${f1(before)} to ${f1(after)}`)
     return [!fails.length, fails.length ? fails.join(' | ') : got.join(' | ')]
+  }],
+  // 9 (grader round 1): the instant thumbnail must show the picture, not a flat fill.
+  ['9', 'Thumbnail has a picture at once', `a screenshot of [data-export-thumb] ${T.thumbAt.join(' and ')} ms after opening Export is not a flat fill: pixel std dev > ${T.picSd} or more than ${T.picColours} distinct colours`, async () => {
+    const fails = [], got = []
+    await open(P.main)
+    await page.screenshot({ type: 'png', clip: { x: 0, y: 0, width: 160, height: 90 } }) // warm-up, so the shots below are quick
+    await ev(() => { window.__t0 = performance.now(); document.querySelector('button[aria-label="Export"]').click() })
+    for (const ms of T.thumbAt) {
+      const left = ms - (await ev(() => performance.now() - window.__t0))
+      if (left > 0) await sleep(left)
+      const box = await ev(() => { const e = document.querySelector('[data-export-thumb]'); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + 12, y: r.top + 8, width: r.width - 24, height: r.height - 16 } }) // inner part: no border, corner or shadow pixels
+      if (!box) { fails.push(`no [data-export-thumb] at ${ms} ms`); continue }
+      const png = await page.screenshot({ type: 'png', clip: box })
+      const real = Math.round(await ev(() => performance.now() - window.__t0))
+      const st = await ev(async (b64) => {
+        const blob = await (await fetch(`data:image/png;base64,${b64}`)).blob()
+        const bmp = await createImageBitmap(blob)
+        const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height
+        const g = c.getContext('2d'); g.drawImage(bmp, 0, 0)
+        const d = g.getImageData(0, 0, c.width, c.height).data
+        let n = 0, sum = 0, sq = 0; const set = new Set()
+        for (let i = 0; i < d.length; i += 4) { const v = (d[i] + d[i + 1] + d[i + 2]) / 3; n++; sum += v; sq += v * v; set.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]) }
+        const m = sum / n
+        return { sd: Math.sqrt(Math.max(0, sq / n - m * m)), colours: set.size }
+      }, png.toString('base64'))
+      const ok = st.sd > T.picSd || st.colours > T.picColours
+      if (!ok) fails.push(`thumbnail is a flat fill at ${ms} ms (shot at ${real} ms): sd ${st.sd.toFixed(1)}, ${st.colours} colours`)
+      if (process.env.FR_DEBUG) console.log(`  [9] ${ms} ms (shot ${real}) sd ${st.sd.toFixed(1)} ${st.colours} colours`)
+      got.push(`${ms} ms (shot ${real}): sd ${st.sd.toFixed(1)}, ${st.colours} colours`)
+    }
+    return [!fails.length, fails.length ? fails.join(' | ') : got.join(' | ')]
+  }],
+  // 10 (grader round 1): Export stays reachable after an export, and Finder / Copy are still reachable.
+  ['10', 'Export stays reachable after an export', 'within 1 s of the export finishing, button[aria-label="Export"] is visible, enabled, and opens the panel; Show in Finder and Copy are still visible (in the panel is fine); the column does not move', async () => {
+    const fails = [], got = []
+    await open(P.main)
+    const y0 = await ev(() => window.__f.rect(document.querySelector('button[aria-label="Export"]')).y)
+    MOCK.exp = { state: 'running', name: P.main, done: 3, total: 10 }
+    await page.locator('button[aria-label="Export"]').first().click()
+    await page.locator('[role="dialog"][aria-label="Export settings"] [data-export-youtube]').click()
+    await until(() => !!document.querySelector('.export-bar .progress, button[aria-label="Cancel export"]'), null, 8000)
+    MOCK.exp = { state: 'done', name: P.main, file: `${P.main}.mp4` }
+    const t0 = Date.now()
+    await until(() => !document.querySelector('button[aria-label="Cancel export"]') && !!document.querySelector('button[aria-label="Export"]'), null, 8000)
+    const probe = () => ev(() => { const b = document.querySelector('button[aria-label="Export"]'); return b ? { vis: window.__f.visible(b), en: !b.disabled && b.getAttribute('aria-disabled') !== 'true', y: window.__f.rect(b).y } : null })
+    let s = null
+    for (let i = 0; i < 20; i++) { s = await probe(); if (s && s.vis && s.en) break; await sleep(50) }
+    const dt = Date.now() - t0
+    if (!s || !s.vis || !s.en) fails.push(`Export not visible and enabled ${dt} ms after the export finished${s ? '' : ' (gone)'}`)
+    else {
+      if (dt > 1000) fails.push(`Export came back after ${dt} ms`)
+      if (Math.abs(s.y - y0) > T.yTol) fails.push(`Export moved ${f1(s.y - y0)} px`)
+      await page.locator('button[aria-label="Export"]').first().click()
+      const opened = await until(() => !!document.querySelector('[role="dialog"][aria-label="Export settings"]'), null, 2000)
+      if (!opened) fails.push('clicking Export does not open the export panel')
+      got.push(`Export back in ${dt} ms, y moved ${f1(s.y - y0)}`)
+    }
+    const vis = await ev(() => {
+      const v = (re) => [...document.querySelectorAll('button')].some((b) => window.__f.visible(b) && re.test(window.__f.txt(b) + ' ' + (b.getAttribute('aria-label') || '')))
+      return { f: v(/Show in Finder/i), c: v(/\bCopy\b/i) }
+    })
+    if (!vis.f) fails.push('no visible "Show in Finder"')
+    if (!vis.c) fails.push('no visible "Copy"')
+    got.push(`Finder ${vis.f}, Copy ${vis.c}`)
+    return [!fails.length, fails.length ? fails.join(' | ') : got.join(' | ')]
+  }],
+  // 11 (grader round 1): popovers are on top: nothing else paints over them.
+  ['11', 'Popovers are not covered', 'at 1440x900 and 1280x800, zoom, text and music popovers: elementFromPoint at the centre, the 4 corners (6 px in) and the header is inside the popover', async () => {
+    const fails = [], got = []
+    const covered = (tag) => ev((tag) => {
+      const out = []
+      for (const p of [...document.querySelectorAll('.tl-pop')].filter(window.__f.visible)) {
+        const r = p.getBoundingClientRect(), i = 6
+        const h = p.querySelector('.pop-head, header, h3, h4') || p.firstElementChild
+        const hr = h ? h.getBoundingClientRect() : null
+        const pts = { centre: [r.left + r.width / 2, r.top + r.height / 2], tl: [r.left + i, r.top + i], tr: [r.right - i, r.top + i], bl: [r.left + i, r.bottom - i], br: [r.right - i, r.bottom - i] }
+        if (hr) pts.header = [hr.left + Math.min(20, hr.width / 2), hr.top + hr.height / 2]
+        for (const [k, [x, y]] of Object.entries(pts)) {
+          if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) { out.push(`${tag} ${k} off screen`); continue }
+          const e = document.elementFromPoint(x, y)
+          if (!e || !p.contains(e)) out.push(`${tag} ${k} covered by ${e ? e.tagName.toLowerCase() + (e.className && typeof e.className === 'string' ? '.' + e.className.split(' ')[0] : '') : 'nothing'}`)
+        }
+      }
+      return out
+    }, tag)
+    const kinds = [['zoom', async () => addZoom()], ['text', async () => addText()], ['music', async () => addMusic()]]
+    for (const [w, h] of [[1440, 900], [1280, 800]]) {
+      await page.setViewportSize({ width: w, height: h })
+      for (const [k, fn] of kinds) {
+        await open(P.main)
+        await fn()
+        const rep = await popReport()
+        const tag = `${w}x${h} ${k}`
+        if (rep.none) { fails.push(`${tag}: no popover opened`); continue }
+        const c = await covered(tag)
+        fails.push(...c)
+        got.push(`${tag} ok`)
+      }
+    }
+    await page.setViewportSize({ width: T.viewport[0], height: T.viewport[1] })
+    return [!fails.length, fails.length ? fails.slice(0, 8).join(' | ') + (fails.length > 8 ? ` | +${fails.length - 8} more` : '') : got.join(', ')]
   }],
 ]
 const innerHeightOf = (rep) => rep.vh ?? T.viewport[1]
