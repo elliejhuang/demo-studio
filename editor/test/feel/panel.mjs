@@ -21,6 +21,10 @@ const ROOT = path.resolve(EDITOR, '..')
 const REC = path.join(ROOT, 'recordings')
 const PRJ = path.join(ROOT, 'projects')
 const BASELINE = path.join(HERE, 'panel-baseline.json')
+// 20 Dec (Ellie, style pass 2): names that left panel-baseline.json because her asks removed those controls:
+//   "angle" (gradient angle fixed at 135), "default" (the Default look menu; a star on a preset replaces it),
+//   "play" and "move through the video" (the Style play row; the timeline now shows in Style for scrubbing),
+//   "height" -> "bar height" (the browser bar's Height slider became the Bar height number field).
 const CHROME = process.env.FEEL_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const PREFIX = 'zz-panel-'
 const NAME = `${PREFIX}look`
@@ -82,7 +86,8 @@ const HELPERS = () => {
   const rect = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, r: r.right, b: r.bottom } }
   const CTRL = 'button, input:not([type=hidden]), select, textarea, [role=switch], [role=tab], [role=slider]'
   // Everything you can operate in Style, outside the header bits (name, Edit / Style, save, export).
-  const OUT = '.side-col.right, .top-actions, .mode-tabs, .title-btn, .title-input, .view-divider, .notice, .toast, .ctx-menu, .export-panel, [aria-label="Style sections"]'
+  // 20 Dec (Ellie): the timeline (.ptl) and its play row (.transport) now show in Style for scrubbing; they are not Style controls.
+  const OUT = '.side-col.right, .top-actions, .mode-tabs, .title-btn, .title-input, .view-divider, .notice, .toast, .ctx-menu, .export-panel, [aria-label="Style sections"], .ptl, .transport'
   const nameOf = (e) => {
     let n = e.getAttribute('aria-label') || ''
     if (!n && e.id) n = document.querySelector(`label[for="${e.id}"]`)?.textContent || ''
@@ -114,9 +119,12 @@ async function mode(m) {
   await ev((m) => [...document.querySelectorAll('.mode-tabs button')].find((b) => b.textContent.trim() === m)?.click(), m)
   await sleep(350)
 }
-const tabs = () => ev(() => [...document.querySelectorAll('[role=tablist][aria-label="Style sections"] [role=tab]')].filter(window.__p.visible).map((t) => t.textContent.trim()))
+// 20 Dec (Ellie): the section tabs became an accordion (header buttons with aria-expanded in .side-col.left), so
+// tabs() / tab() read and open those headers. Same helper names, so the walks below are unchanged.
+const SECTION_HEADS = `.side-col.left button[aria-expanded]`
+const tabs = () => ev((sel) => [...document.querySelectorAll(sel)].filter((b) => window.__p.visible(b) && /^(Look|Canvas|Window|Frame|Cursor)$/.test(b.textContent.trim())).map((t) => t.textContent.trim()), SECTION_HEADS)
 async function tab(i) {
-  await ev((i) => [...document.querySelectorAll('[role=tablist][aria-label="Style sections"] [role=tab]')].filter(window.__p.visible)[i]?.click(), i)
+  await ev(([sel, i]) => { const h = [...document.querySelectorAll(sel)].filter((b) => window.__p.visible(b) && /^(Look|Canvas|Window|Frame|Cursor)$/.test(b.textContent.trim()))[i]; if (h && h.getAttribute('aria-expanded') !== 'true') h.click() }, [SECTION_HEADS, i])
   await sleep(300)
 }
 async function click(text, group) {
@@ -125,7 +133,8 @@ async function click(text, group) {
   return ok
 }
 // Every state that shows more controls, in an order that keeps them showing.
-const WALK = [['Solid'], ['Image'], ['Gradient'], ['Browser', 'Frame around this clip'], ['Colour dot'], ['Initial'], ['iPhone', 'Frame around this clip'], ['iPad', 'Frame around this clip'], ['Browser', 'Frame around this clip'], ['Initial']]
+// 20 Dec (Ellie): the profile picture choices (Colour dot, Initial) live in a pop-over now, so the walk opens it first.
+const WALK = [['Solid'], ['Image'], ['Gradient'], ['Browser', 'Frame around this clip'], ['Profile picture'], ['Colour dot'], ['Initial'], ['iPhone', 'Frame around this clip'], ['iPad', 'Frame around this clip'], ['Browser', 'Frame around this clip'], ['Profile picture'], ['Initial']]
 // Visits every Style section (or the one long page, before the redesign) and every state, and runs `each` there.
 async function everywhere(each, walk = true) {
   const n = Math.max(1, (await tabs()).length)
@@ -177,9 +186,9 @@ const checks = [
     const missing = base.filter((n) => !now.includes(n))
     return [missing.length === 0, missing.length ? `missing ${missing.length}: ${missing.slice(0, 8).join(' | ')}` : `all ${base.length} present`]
   }],
-  ['Style uses the column beside the video', 'Style sections are a tablist in .side-col.left; every Style control sits left of the video', async () => {
+  ['Style uses the column beside the video', 'Style sections are an accordion in .side-col.left; every Style control sits left of the video', async () => {
     await open(); await mode('Style')
-    if (!(await tabs()).length) return [false, 'no "Style sections" tablist']
+    if (!(await tabs()).length) return [false, 'no Style section headers']
     const bad = []
     await everywhere(async (w) => {
       const r = await ev(() => { const s = window.__p.rect(document.querySelector('.stage-wrap')); const col = document.querySelector('.side-col.left'); return window.__p.controls().filter((c) => !c.closest('.style-play')).map((c) => ({ n: window.__p.nameOf(c), inCol: !!col?.contains(c), r: c.getBoundingClientRect().right, s: s.x })) })
@@ -202,27 +211,30 @@ const checks = [
     const ok = e.col.w >= T.colW[0] && e.col.w <= T.colW[1] && Math.abs(e.col.x - s.col.x) <= T.tol && Math.abs(e.col.w - s.col.w) <= T.tol && Math.abs(w.col.w - e.col.w) <= T.tol && Math.abs(e.col.y - e.stage.y) <= T.topTol
     return [ok, `edit ${e.col.x.toFixed(0)}+${e.col.w.toFixed(0)}, style ${s.col.x.toFixed(0)}+${s.col.w.toFixed(0)}, 1920 width ${w.col.w.toFixed(0)}, top Δ${(e.col.y - e.stage.y).toFixed(1)}`]
   }],
-  ['One section at a time', `${T.tabs[0]}–${T.tabs[1]} section tabs; one visible tabpanel; picking a tab selects only it, by fill, and swaps the panel`, async () => {
+  // 20 Dec (Ellie): was "section tabs + one tabpanel". Now an accordion: header buttons (aria-expanded), exactly one body open
+  // under its header, the open header filled. Same bar (3-7 sections, one open, picking swaps it, shown by fill).
+  ['One section at a time', `${T.tabs[0]}–${T.tabs[1]} section headers (accordion); exactly one open; opening a header selects only it, by fill, and swaps the body`, async () => {
     await open(); await mode('Style')
     const names = await tabs()
-    if (names.length < T.tabs[0] || names.length > T.tabs[1]) return [false, `${names.length} tabs`]
+    if (names.length < T.tabs[0] || names.length > T.tabs[1]) return [false, `${names.length} headers`]
     const bad = []
     let prev = ''
     for (let i = 0; i < names.length; i++) {
       await tab(i)
-      const r = await ev((i) => {
-        const ts = [...document.querySelectorAll('[role=tablist][aria-label="Style sections"] [role=tab]')].filter(window.__p.visible)
-        const panels = [...document.querySelectorAll('.side-col.left [role=tabpanel]')].filter(window.__p.visible)
+      const r = await ev((sel) => {
+        const hs = [...document.querySelectorAll(sel)].filter((b) => window.__p.visible(b) && /^(Look|Canvas|Window|Frame|Cursor)$/.test(b.textContent.trim()))
+        const bodies = hs.filter((h) => h.getAttribute('aria-expanded') === 'true').map((h) => document.getElementById(h.getAttribute('aria-controls')))
         const bg = (e) => getComputedStyle(e).backgroundColor
-        return { sel: ts.map((t) => t.getAttribute('aria-selected') === 'true'), fillOn: bg(ts[i]), fillOff: bg(ts[(i + 1) % ts.length]), panels: panels.length, text: panels[0]?.textContent.slice(0, 200) ?? '' }
-      }, i)
+        const on = hs.findIndex((h) => h.getAttribute('aria-expanded') === 'true')
+        return { sel: hs.map((t) => t.getAttribute('aria-expanded') === 'true'), fillOn: on < 0 ? '' : bg(hs[on]), fillOff: bg(hs[(on + 1) % hs.length]), panels: bodies.filter((b) => b && window.__p.visible(b)).length, text: bodies[0]?.textContent.slice(0, 200) ?? '' }
+      }, SECTION_HEADS)
       if (r.sel.filter(Boolean).length !== 1 || !r.sel[i]) bad.push(`${names[i]}: selection`)
       if (r.fillOn === r.fillOff) bad.push(`${names[i]}: no fill`)
-      if (r.panels !== 1) bad.push(`${names[i]}: ${r.panels} panels`)
+      if (r.panels !== 1) bad.push(`${names[i]}: ${r.panels} bodies`)
       if (r.text === prev) bad.push(`${names[i]}: same content`)
       prev = r.text
     }
-    return [bad.length === 0, bad.length ? bad.join(' | ') : `${names.length} tabs: ${names.join(', ')}`]
+    return [bad.length === 0, bad.length ? bad.join(' | ') : `${names.length} sections: ${names.join(', ')}`]
   }],
   ['No scrolling in Style', `at ${T.sizes.map((s) => s.join('×')).join(' and ')}, in every section and state: no page scroll, every control and the whole video on screen`, async () => {
     const bad = []
@@ -245,8 +257,8 @@ const checks = [
     const bad = []
     const judge = (list, where) => { for (const p of list) { const ok = p.sameRow ? p.beside >= -1 && p.beside <= T.besideGap : p.above >= -1 && p.above <= T.aboveGap && p.align <= T.aboveAlign; if (!ok) bad.push(`${p.t} (${where}: ${p.sameRow ? `beside ${p.beside.toFixed(0)}` : `above ${p.above.toFixed(0)}, Δx ${p.align.toFixed(0)}`})`) } }
     await open()
-    await ev(() => document.querySelectorAll('details.panel, details.more').forEach((d) => (d.open = true))); await sleep(300)
-    judge(await ev(PAIRS), 'edit')
+    // 20 Dec (Ellie): Audio and Auto zoom moved into Edit's column as accordion sections; open each so they are still measured.
+    for (const h of ['Auto zoom', 'Audio']) { await ev((h) => { const b = [...document.querySelectorAll('.side-col.left button[aria-expanded]')].find((x) => x.textContent.trim() === h); if (b && b.getAttribute('aria-expanded') !== 'true') b.click() }, h); await sleep(250); judge(await ev(PAIRS), `edit ${h}`) }
     await mode('Style')
     let n = 0
     await everywhere(async (w) => { const l = await ev(PAIRS); n += l.length; judge(l, w) })

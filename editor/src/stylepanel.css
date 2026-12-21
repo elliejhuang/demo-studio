@@ -176,6 +176,8 @@
 }
 .side-col.left > .col-body {
   display: flex;
+  align-self: stretch;
+  width: 100%;
   flex: 1 1 0;
   flex-direction: column;
   min-height: 0;
@@ -214,7 +216,7 @@
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  height: 28px;
+  height: 26px;
   padding: 0 12px;
   border: 0;
   border-radius: 8px;
@@ -247,10 +249,10 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-height: 0;
   margin: 2px 0 4px;
-  padding: 10px 12px 0;
+  padding: 8px 12px 0;
   overflow-y: auto;
   border-radius: 10px;
   background: #fff;
@@ -262,8 +264,8 @@
   flex: none;
   justify-content: flex-end;
   margin: auto -4px 0 0;
-  padding: 2px 0 6px;
-  background: linear-gradient(to bottom, rgba(255, 255, 255, 0), #fff 40%);
+  padding: 0 0 4px;
+  background: #fff;
 }
 .text-reset {
   box-sizing: border-box;
@@ -632,4 +634,106 @@
 :is(button, a, summary, select, [role='tab'], [role='switch'], input[type='range']):focus-visible {
   outline: 2px solid #5b5bf0;
   outline-offset: 2px;
+}
+
+/* Audio and Auto zoom inside the column: the accordion's card is the panel, so the panel drops its own box and title. */
+.acc-body > .panel {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: #fff;
+}
+.acc-body > .panel > .panel-head {
+  display: none;
+}
+
+/* Edit's column: the tool list is compact so Auto zoom and Audio headers show under it; an open one scrolls into view. */
+.preview.sides .side-col.left .tl-toolbar {
+  gap: 2px;
+}
+.preview.sides .side-col.left .tl-toolbar > button {
+  height: 28px;
+}
+.preview.sides .side-col.left .tools-host {
+  flex: none;
+  margin-top: 0;
+}
+.acc-body .field.row .range {
+  display: block;
+}
+.auto-zoom > button,
+.auto-zoom .confirm-inline button,
+.acc-body .row-actions > button {
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: #efefef;
+  color: #1a1a1a;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.auto-zoom > button:hover,
+.auto-zoom .confirm-inline button:hover {
+  background: #e5e5e5;
+}
+.auto-zoom .confirm-inline button.primary {
+  background: #1a1a1a;
+  color: #fff;
+}
+.acc-body input.text {
+  border: 0;
+  border-radius: 8px;
+  background: #efefef;
+  color: #1a1a1a;
+}
+.acc-body input.text:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 1px;
+}
+.acc-body .field.row:has(.tabs) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+.acc-body > * {
+  flex: none;
+}
+.acc-body > .acc-foot {
+  flex: none;
+}
+/* Audio in the column: a shorter label column, so "Find sounds" can open its search in place without wrapping. */
+.acc-body .panel .field.row {
+  grid-template-columns: 72px minmax(0, 1fr);
+}
+.acc-body .audio-search {
+  min-width: 140px;
+  animation-name: search-grow-col;
+}
+.acc-body .audio-search.leaving {
+  animation-name: search-shrink-col;
+}
+@keyframes search-grow-col {
+  from {
+    min-width: 98px;
+    max-width: 98px;
+  }
+  to {
+    min-width: 140px;
+    max-width: 100%;
+  }
+}
+@keyframes search-shrink-col {
+  from {
+    min-width: 140px;
+    max-width: 100%;
+  }
+  to {
+    min-width: 98px;
+    max-width: 98px;
+  }
 }

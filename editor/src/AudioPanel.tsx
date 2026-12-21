@@ -469,7 +469,7 @@ export function AudioPanel(props: {
 
 export function PlayButton(props: { on: boolean; onClick: () => void }) {
   return (
-    <button className="play-mini" onClick={props.onClick} aria-label={props.on ? 'Stop' : 'Play'} title={props.on ? 'Stop' : 'Listen'}>
+    <button className="play-mini" onClick={props.onClick} aria-label={props.on ? 'Stop' : 'Listen'} title={props.on ? 'Stop' : 'Listen'}>
       {props.on ? (
         <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden>
           <rect x="2" y="2" width="8" height="8" rx="1" fill="currentColor" />

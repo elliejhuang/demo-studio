@@ -2,11 +2,11 @@
 // scrolls inside the column. Reset (when a section has one) is one small text button, bottom-right.
 import { useId, type ReactNode } from 'react'
 
-export function AccSection(p: { title: string; open: boolean; onToggle: () => void; onReset?: () => void; resetDisabled?: boolean; resetTitle?: string; resetLabel?: string; children: ReactNode }) {
+export function AccSection(p: { title: string; open: boolean; onToggle: (head: HTMLElement) => void; onReset?: () => void; resetDisabled?: boolean; resetTitle?: string; resetLabel?: string; children: ReactNode }) {
   const id = useId()
   return (
     <section className={`acc${p.open ? ' open' : ''}`}>
-      <button type="button" id={`${id}-h`} className="acc-head" aria-expanded={p.open} aria-controls={`${id}-b`} onClick={p.onToggle}>
+      <button type="button" id={`${id}-h`} className="acc-head" aria-expanded={p.open} aria-controls={`${id}-b`} onClick={(e) => p.onToggle(e.currentTarget)}>
         {p.title}
         <svg className="acc-caret" viewBox="0 0 10 6" aria-hidden>
           <path d="M1 1l4 4 4-4" />

@@ -4107,7 +4107,7 @@ export function Preview({
   const previewRef = useRef<HTMLDivElement>(null)
   const [viewH, setViewH] = useState(readView)
   const [styleSection, setStyleSection] = useState<StyleSection | null>('look')
-  const [editOpen, setEditOpen] = useState<'zoom' | 'audio' | null>(null)
+  const [editOpen, setEditOpen] = useState<'zoom' | 'audio' | null>('audio')
   // Edit and Style each start at the top of the area under the video.
   const workRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -4280,9 +4280,15 @@ export function Preview({
     />
   )
   // Audio and Auto zoom live in the left column, under Edit's Sound and Zoom tools (clicking a tool opens its settings).
+  // Opening a section from its header scrolls it to the top of the column (the tool list is above it).
+  const toggleEdit = (id: 'zoom' | 'audio', el: HTMLElement) => {
+    const opening = editOpen !== id
+    setEditOpen(opening ? id : null)
+    if (opening) requestAnimationFrame(() => el.scrollIntoView({ block: 'start', behavior: 'smooth' }))
+  }
   const editSettings = (
     <div className="edit-settings">
-      <AccSection title="Auto zoom" open={editOpen === 'zoom'} onToggle={() => setEditOpen((o) => (o === 'zoom' ? null : 'zoom'))} onReset={() => setZoom({ ...DEFAULT_ZOOM })} resetDisabled={zoomIsDefault}>
+      <AccSection title="Auto zoom" open={editOpen === 'zoom'} onToggle={(el) => toggleEdit('zoom', el)} onReset={() => setZoom({ ...DEFAULT_ZOOM })} resetDisabled={zoomIsDefault}>
         <AutoZoom
           zoom={zoom}
           set={set}
@@ -4297,7 +4303,7 @@ export function Preview({
           }}
         />
       </AccSection>
-      <AccSection title="Audio" open={editOpen === 'audio'} onToggle={() => setEditOpen((o) => (o === 'audio' ? null : 'audio'))}>
+      <AccSection title="Audio" open={editOpen === 'audio'} onToggle={(el) => toggleEdit('audio', el)}>
         <AudioPanel
           edit={doc.edit}
           setEdit={setProject}
