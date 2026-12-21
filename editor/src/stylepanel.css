@@ -1,130 +1,981 @@
-/* Style tab: each panel is a group (what it affects), with quiet sub-labels, and every setting
-   is a row: its label on the left, its control on the right. Toggles are switches, the label
-   first and the switch last, so on and off always sit in the same place. */
-
-.panel.style-group {
-  display: flex;
-  flex-direction: column;
+/* Controls. Every labelled control is a row: the label in a fixed column (--label-w), the control
+   right after it, never stretched across a wide area. Shared by Style, Audio and Auto zoom. */
+:root {
+  --label-w: 116px;
 }
-.panel.style-group .panel-head {
-  margin-bottom: 16px;
-}
-.panel.style-group .panel-head .small {
-  margin: 0;
-  font-size: 12px;
-}
-
-/* A quiet sub-label that splits one panel into parts. */
-.panel.style-group .sub-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 28px;
-  margin: 16px 0 8px;
-}
-.panel.style-group .panel-head + .sub-head {
-  margin-top: 0;
-}
-.panel.style-group .sub-head h4 {
-  margin: 0;
+.field.row > span:first-child {
   color: #676767;
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 13px;
+  line-height: 16px;
+  text-align: left;
 }
-.panel.style-group .sub-head .small {
-  margin: 0;
-  font-size: 12px;
+.panel .field.row {
+  display: grid;
+  grid-template-columns: var(--label-w) minmax(0, 280px);
+  column-gap: 12px;
+  align-items: center;
+  min-height: 32px;
 }
-.panel.style-group .sub-head .count {
-  margin-left: 4px;
-  padding: 1px 8px;
-  border-radius: 8px;
-  background: #efefef;
-  color: #3a3ab8;
-}
-/* Settings that only matter for one choice sit under it, set in from the edge. */
-.panel.style-group .sub-group {
-  margin-top: 8px;
-  padding-left: 16px;
-  border-left: 1px solid #e5e5e5;
-}
-.panel.style-group .sub-group .sub-head {
-  margin-top: 0;
-}
-
-/* The rows. */
-.panel.style-group .srows {
+/* Style: the label above, the control across the whole panel. */
+.style-panel .field.row {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
 }
-.panel.style-group .srows > .field,
-.panel.style-group .srows > .switch-row {
-  box-sizing: border-box;
-  flex-direction: row;
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.panel .fields,
+.panel .fold-body .fields {
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 8px 24px;
+}
+.ctl {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  min-height: 40px;
-  margin: 0 -8px;
-  padding: 4px 8px;
-  border-radius: 8px;
-  font-size: 13px;
+  gap: 8px;
+  min-width: 0;
 }
-.panel.style-group .srows > .field > span:first-child {
-  flex: none;
-}
-.panel.style-group .srows > .field .stepper,
-.panel.style-group .srows > .field .tabs {
-  margin: 0;
-}
-.panel.style-group .srows > .field small {
+
+/* Number box and slider. Where there is little room (pop-ups) only the box shows. */
+.field.row .range {
   display: none;
 }
-.panel.style-group .srows > .field .text {
+.panel .field.row .range,
+.style-panel .field.row .range {
+  display: block;
+  flex: 1 1 140px;
+  min-width: 80px;
+}
+.panel .ctl,
+.style-panel .ctl {
+  flex-wrap: nowrap;
+}
+.style-panel .field.row .ctl:has(.color-swatch) {
+  flex-wrap: wrap;
+}
+.range {
+  appearance: none;
+  -webkit-appearance: none;
   box-sizing: border-box;
-  width: 240px;
-  max-width: 100%;
-  height: 32px;
-  padding: 0 12px;
+  height: 24px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
 }
-.panel.style-group .srows > .field.avatar-letter .text {
-  width: 40px;
-  padding: 0;
-  text-align: center;
+.range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, #5b5bf0 var(--p), #d9d9d9 var(--p));
 }
-.panel.style-group .look-extras {
-  margin-top: 8px;
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: transform 120ms ease-out;
+}
+.range:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+.range:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+.numbox {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: #efefef;
+}
+.numbox:focus-within {
+  box-shadow: 0 0 0 2px #5b5bf0;
+}
+.numbox input {
+  box-sizing: border-box;
+  width: 3em;
+  height: 28px;
+  padding: 0 0 1px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  line-height: 28px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.numbox .unit {
+  margin-left: 1px;
+  color: #5c5c5c;
+  font-size: 12px;
 }
 
-/* A switch row: the whole row is the button. */
-.panel.style-group .srows > .switch-row {
+/* A switch row: the whole row is the button; the switch sits right after the label. */
+.toggle.switch-row {
+  box-sizing: border-box;
   width: calc(100% + 16px);
-  border: 0;
-  background: transparent;
+  margin: 0 -8px;
+  padding: 0 8px;
+  border-radius: 8px;
   text-align: left;
-  cursor: pointer;
-  transition: background-color 120ms ease;
 }
-.panel.style-group .srows > .switch-row:hover {
+.style-panel .switch-row {
+  display: grid;
+  grid-template-columns: 30px auto;
+  column-gap: 10px;
+  justify-content: start;
+  align-items: center;
+  min-height: 32px;
+}
+.style-panel .switch-row > span:last-child {
+  color: #1a1a1a;
+  font-size: 13px;
+}
+.switch-row:hover {
   background: #e5e5e5;
 }
-.panel.style-group .srows > .switch-row:focus-visible {
+.switch-row:focus-visible {
   outline: 2px solid #5b5bf0;
   outline-offset: -2px;
 }
 
-/* The pieces that sit between rows. */
-.panel.style-group .tabs {
-  align-self: flex-start;
-  margin-bottom: 8px;
+/* ---- Left column: exactly the video's height. Headers stay put; only the open body scrolls. ---- */
+.preview.sides > .stage-row {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr) 48px;
+  column-gap: 16px;
+  align-items: start;
 }
-.panel.style-group .bg-row {
-  margin-bottom: 8px;
+.preview.sides .side-col.left,
+.preview.sides .side-col.right {
+  min-height: 0;
+  align-self: stretch;
+  contain: size; /* the row is as tall as the video, whatever the column holds */
 }
-.panel.style-group .look-chips {
+.preview.sides .stage-block {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  grid-column: 2;
+  justify-self: end;
+}
+.side-col.left > .col-body {
+  display: flex;
+  align-self: stretch;
+  width: 100%;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 4px;
+}
+.side-col.left > .col-body.scroll {
+  overflow-y: auto;
+}
+.edit-settings,
+.acc-list {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+}
+.style-panel.acc-list {
+  flex: 1 1 0;
+}
+.edit-settings {
+  margin-top: 4px;
+}
+.acc {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+}
+.acc.open {
+  flex: 0 1 auto;
+}
+.acc-head {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 24px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #1a1a1a;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.acc-head:hover,
+.acc.open > .acc-head {
+  background: #e5e5e5;
+}
+.acc-caret {
+  width: 10px;
+  height: 6px;
+  fill: none;
+  stroke: #6b6b6b;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 150ms ease-out;
+}
+.acc.open > .acc-head .acc-caret {
+  transform: rotate(180deg);
+}
+.acc-body {
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  margin: 1px 0 3px;
+  padding: 6px 12px 0;
+  border-radius: 10px;
+  background: #fff;
+}
+.acc-foot {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  margin: 0 -4px 0 0;
+  padding: 0 0 2px;
+  background: #fff;
+}
+.text-reset {
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #676767;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.text-reset:hover:not(:disabled) {
+  background: #efefef;
+  color: #1a1a1a;
+}
+.text-reset:disabled {
+  color: #8a8a8a;
+  cursor: default;
+}
+.style-panel.narrow,
+.work > .style-narrow {
+  align-self: center;
+  width: 100%;
+  max-width: 360px;
+}
+.work > .style-narrow .acc-body {
+  overflow: visible;
+}
+
+/* ---- Compact controls ---- */
+.acc-body .tabs,
+.acc-body .chips {
+  margin: 0;
+}
+.acc-body .tabs.seg {
+  display: flex;
+  gap: 2px;
+  width: 100%;
+}
+.acc-body .tabs.seg button {
+  flex: 1 1 auto;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 4px 1px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.acc-body .chips {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.acc-body .chips button {
+  height: 28px;
+  padding: 0 10px 1px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.acc-body .chips button.on {
+  background: #e5e5e5;
+  box-shadow: none;
+  color: #1a1a1a;
+}
+.preset-chips .preset {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 8px;
+  background: #efefef;
+}
+.preset-chips .preset.on {
+  background: #e5e5e5;
+}
+.preset-chips .preset > button {
+  background: transparent;
+  box-shadow: none;
+}
+.preset-chips .preset > button:first-child {
+  padding-right: 2px;
+}
+.preset-chips .star {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 28px;
+  padding: 0;
+  font-size: 12px;
+}
+.star svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: #8a8a8a;
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+}
+.star:hover svg {
+  stroke: #1a1a1a;
+}
+.star svg.on {
+  fill: #1a1a1a;
+  stroke: #1a1a1a;
+}
+.pill-row,
+.mini-row,
+.dots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.pill {
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 10px 1px;
+  border: 0;
+  border-radius: 8px;
+  background: #efefef;
+  color: #676767;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pill:hover:not(.on) {
+  background: #e5e5e5;
+}
+.pill.on {
+  background: #e5e5e5;
+  color: #1a1a1a;
+  font-weight: 600;
+}
+.acc-body .field .text,
+.acc-body input.text {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px 1px;
+  font-size: 12px;
+}
+.acc-body input.text.letter {
+  width: 40px;
+  text-align: center;
+}
+.acc-body .pair {
+  gap: 6px;
+}
+.gradient-dot {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+  transition: transform 120ms ease-out;
+}
+.gradient-dot:hover {
+  transform: scale(1.1);
+}
+.dots {
+  gap: 8px;
+}
+.color-swatch.bare {
+  gap: 6px;
+  padding: 0 8px 0 0;
+  height: 28px;
+  background: transparent;
+}
+.color-swatch.bare:hover {
+  background: transparent;
+}
+.color-swatch.bare input {
+  position: static;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  opacity: 1;
+  background: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.color-swatch.bare input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.color-swatch.bare input::-webkit-color-swatch {
+  border: 0;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+}
+.icon-toggle {
+  box-sizing: border-box;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: #efefef;
+  color: #676767;
+  font-size: 12px;
+  cursor: pointer;
+}
+.icon-toggle:hover:not(.on),
+.icon-toggle.on {
+  background: #e5e5e5;
+  color: #1a1a1a;
+}
+.icon-toggle svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+.avatar-dot {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: center / cover no-repeat #8ab4f8;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+}
+.avatar-dot.k-none {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px #a8a8a8;
+}
+.numbox.pre {
+  width: auto;
+  gap: 6px;
+  height: 28px;
+  color: #676767;
+  font-size: 12px;
+}
+.numbox.pre input {
+  width: 3.2em;
+  height: 26px;
+  text-align: right;
+}
+.numbox.pre input::-webkit-inner-spin-button {
+  display: none;
+}
+.style-pop {
+  position: fixed;
+  z-index: 80;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.14);
+}
+/* Sliders in the column: the label, then the track, on one row. */
+.acc-body .field.row {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: center;
+  min-height: 28px;
+}
+.acc-body .field.row:has(.tabs) {
+  grid-template-columns: 1fr;
+}
+.acc-body .field.row .ctl {
+  min-width: 0;
+}
+.acc-body .range {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.acc-body .numbox {
+  width: 60px;
+  height: 28px;
+}
+.acc-body .numbox.pre {
+  width: auto;
+}
+.acc-body .switch-row {
+  min-height: 28px;
+}
+.acc-body .reset-btn.image-pick {
+  width: 100%;
+  height: 28px;
+}
+.acc-body .image-thumb {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  border-radius: 4px;
+  background-size: cover;
+  vertical-align: middle;
+}
+.auto-zoom {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.auto-zoom .fields {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.auto-zoom .confirm-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+/* Every number box is one width, so slider tracks end on one right edge. */
+.numbox {
+  width: 72px;
+}
+.numbox input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+/* In a pop-up the box matches the In / Hold / Out boxes beside it: white, outlined, text from the left. */
+.pop-fields .numbox {
+  width: calc((100% - 16px) / 3);
+  height: 32px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  background: #fff;
+  transition: border-color 150ms ease-out;
+}
+.pop-fields .numbox:focus-within {
+  border-color: #5b5bf0;
+  box-shadow: none;
+}
+.pop-fields .numbox input {
+  height: 30px;
+  line-height: 30px;
+  text-align: left;
+  color: #1a1a1a;
+}
+
+/* One selected look, the same as the Edit / Style switch: a white track with a hairline, the
+   picked option filled with the neutral grey (#E5E5E5, D11). Doubled class: App.css loads after this file. */
+.tabs.tabs {
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(26, 26, 26, 0.08);
+}
+.tabs.tabs button.on {
+  background: #e5e5e5;
+  box-shadow: none;
+  color: #1a1a1a;
+}
+.tabs.tabs button:hover:not(.on) {
+  background: #efefef;
+}
+.sec-panel .chips button.on {
+  box-shadow: none;
+}
+
+/* One focus ring for everything you can press (rules for menus and the dark timeline still win). */
+:is(button, a, summary, select, [role='tab'], [role='switch'], input[type='range']):focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 2px;
+}
+
+/* Audio and Auto zoom inside the column: the accordion's card is the panel, so the panel drops its own box and title. */
+.acc-body .acc-scroll > .panel {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: #fff;
+}
+.acc-body .acc-scroll > .panel > .panel-head {
+  display: none;
+}
+
+/* Edit's column: the tool list is compact so Auto zoom and Audio headers show under it; an open one scrolls into view. */
+.preview.sides .side-col.left .tl-toolbar {
+  gap: 2px;
+}
+.preview.sides .side-col.left .tl-toolbar > button {
+  height: 28px;
+}
+.preview.sides .side-col.left .tools-host {
+  flex: none;
   margin-top: 0;
 }
-.panel.style-group .fill-row {
-  margin-top: 4px;
+.acc-body .field.row .range {
+  display: block;
+}
+.auto-zoom > button,
+.auto-zoom .confirm-inline button,
+.acc-body .row-actions > button {
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: #efefef;
+  color: #1a1a1a;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.auto-zoom > button:hover,
+.auto-zoom .confirm-inline button:hover {
+  background: #e5e5e5;
+}
+.auto-zoom .confirm-inline button.primary {
+  background: #1a1a1a;
+  color: #fff;
+}
+.acc-body input.text {
+  border: 0;
+  border-radius: 8px;
+  background: #efefef;
+  color: #1a1a1a;
+}
+.acc-body input.text:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 1px;
+}
+.acc-body .field.row:has(.tabs) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+.acc-body > * {
+  flex: none;
+}
+.acc-body > .acc-foot {
+  flex: none;
+}
+/* Audio in the column: a shorter label column, so "Find sounds" can open its search in place without wrapping. */
+.acc-body .panel .field.row {
+  grid-template-columns: 72px minmax(0, 1fr);
+}
+.acc-body .audio-search {
+  min-width: 140px;
+  animation-name: search-grow-col;
+}
+.acc-body .audio-search.leaving {
+  animation-name: search-shrink-col;
+}
+@keyframes search-grow-col {
+  from {
+    min-width: 98px;
+    max-width: 98px;
+  }
+  to {
+    min-width: 140px;
+    max-width: 100%;
+  }
+}
+@keyframes search-shrink-col {
+  from {
+    min-width: 140px;
+    max-width: 100%;
+  }
+  to {
+    min-width: 98px;
+    max-width: 98px;
+  }
+}
+
+/* The scrolling part of a body (Reset stays below it) and of Edit's column fade out while there is more below. */
+.acc-scroll {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+}
+.acc-scroll > * {
+  flex: none;
+}
+.acc-scroll.more,
+.col-body.scroll.more {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent);
+}
+.preset-chips {
+  margin-bottom: 8px;
+}
+.preset-chips .preset {
+  background: #fff;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+}
+.preset-chips .preset.on {
+  background: #e5e5e5;
+}
+
+/* ---- Edit's column: the tool list, and settings pages that take the whole column ---- */
+.col-body[hidden],
+.col-body.tools-page[hidden] {
+  display: none;
+}
+.col-body.tools-page:not([hidden]) {
+  position: relative;
+  display: block;
+  overflow: visible;
+}
+.tool-more {
+  position: absolute;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+.tool-more.mz {
+  top: 0;
+}
+.tool-more.ms {
+  top: 60px;
+}
+.tool-more svg {
+  width: 6px;
+  height: 10px;
+  fill: none;
+  stroke: #8a8a8a;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tool-more:hover svg {
+  stroke: #1a1a1a;
+}
+.col-body.drill {
+  gap: 4px;
+}
+.drill-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+}
+.drill-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.drill-back {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+.drill-back:hover {
+  background: #e5e5e5;
+}
+.drill-back svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: #1a1a1a;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.acc-body.drill-body {
+  flex: 1 1 0;
+  margin: 0;
+}
+.drill-body .acc-scroll {
+  flex: 1 1 0;
+}
+
+/* ---- Fields: white with a hairline, like Tab title and Address ---- */
+.acc-body input.text,
+.numbox.pre {
+  border: 0;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px #cfcfcf;
+  color: #1a1a1a;
+}
+.numbox.pre:focus-within,
+.acc-body input.text:focus-visible {
+  box-shadow: inset 0 0 0 1px #5b5bf0;
+  outline: none;
+}
+.numbox.pre > span {
+  color: #6b6b6b;
+}
+.text-reset {
+  color: #555;
+}
+
+/* ---- Look: presets, colours and toggles share one three-column grid of 28px chips ---- */
+.acc-body .preset-chips,
+.acc-body .look-chips,
+.acc-body .pill-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.preset-chips {
+  margin-bottom: 0;
+}
+.acc-body .preset-chips .preset:first-child {
+  grid-column: span 2;
+}
+.preset-chips .preset {
+  display: flex;
+  height: 28px;
+}
+.preset-chips .preset > button:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+}
+.look-chips button,
+.pill {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  width: 100%;
+  height: 28px;
+  box-sizing: border-box;
+}
+.pill {
+  justify-content: center;
+}
+
+/* Nits (20 Dec): the fade and grain chips rest like any chip; Audio's sound rows keep the caption on one line; the divider is a whole hairline. */
+.pill {
+  color: #1a1a1a;
+}
+.acc-body .panel.audio .audio-sec {
+  border-radius: 0;
+}
+.acc-body .panel.audio .audio-sec + .audio-sec {
+  border-top: 1px solid #e3e3e3;
+}
+.acc-body .audio-list li {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.acc-body .audio-list li .audio-meta {
+  flex: 1 1 calc(100% - 40px);
+  min-width: 0;
+}
+.acc-body .audio-list .audio-meta .small {
+  white-space: nowrap;
+}
+
+/* ---- Fixes 3 (20 Dec): Look has room. Chips 32px, 8px between chips, 14px between the groups, 14px of body padding,
+   Reset 8px below the last control. The column keeps its height; the body scrolls inside it. ---- */
+.acc-body:has(.preset-chips) {
+  padding: 14px 14px 0;
+}
+.acc-body:has(.preset-chips) .preset-chips,
+.acc-body:has(.preset-chips) .look-chips,
+.acc-body:has(.preset-chips) .pill-row {
+  gap: 8px;
+}
+.acc-body:has(.preset-chips) .look-chips,
+.acc-body:has(.preset-chips) .pill-row,
+.acc-body:has(.preset-chips) .look-extras {
+  margin-top: 8px; /* plus the 6px flex gap of the scroller: 14px between groups */
+}
+.acc-body:has(.preset-chips) .preset-chips .preset,
+.acc-body:has(.preset-chips) .look-chips button,
+.acc-body:has(.preset-chips) .pill,
+.acc-body:has(.preset-chips) .preset-chips .star {
+  height: 32px;
+}
+/* 8px above Reset; its own 2px under it as everywhere. */
+.acc-body:has(.preset-chips) .acc-foot {
+  padding: 8px 0 2px;
+}
+
+/* Look (20 Dec, fixes3b): the colour looks are one row of 32px swatches; the chosen one grows to show its name. */
+.acc-body:has(.preset-chips) .look-chips {
+  display: flex;
+}
+.acc-body:has(.preset-chips) .look-chips button {
+  flex: 0 0 32px;
+  justify-content: center;
+  width: 32px;
+  padding: 0;
+  overflow: hidden;
+}
+.acc-body:has(.preset-chips) .look-chips button.on {
+  flex: 1 1 0;
+  justify-content: flex-start;
+  width: auto;
+  padding: 0 0 1px 9px;
+}
+.look-chips .look-name {
+  display: none;
+}
+.look-chips button.on .look-name {
+  display: inline;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

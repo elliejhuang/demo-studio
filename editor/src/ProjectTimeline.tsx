@@ -23,6 +23,7 @@ import { isHiddenKey, parseKeyId, trackSound, withTrackSound, type KeyPress, typ
 import { KeyPopover, KeyTicks, TakeSoundRows } from './RecorderTimeline'
 import { insertRow, raiseRow, readOrder, ROW_IDS, ROW_NAMES, sameOrder, ORDER_KEY, type RowId } from './rows'
 import { volumeLabel, type ClipAudio } from './detach'
+import { GAP_FRAME, gapSnap } from './gapSnap'
 
 // The one timeline, in project time (seconds into the finished video). Top to bottom: the
 // ruler with markers, the overlay tracks (layers, highest track on top), the main row of clips
@@ -1260,8 +1261,12 @@ export function ProjectTimeline(p: Props) {
     if (!j) return lp(T)
     return T < j.cut ? lp(j.cut - j.ga) : lp(j.cut + j.gb)
   }
-  // The time under the pointer: in a gap, the start of the clip after it.
-  const onClips = (x: number) => joinAt(x)?.cut ?? x
+  // The time under the pointer: in a gap, the end of the clip before it or the start of the one after.
+  // The first half of the gap holds the previous clip's last frame, the second half is the next clip's first.
+  const onClips = (x: number) => {
+    const j = joinAt(x)
+    return j ? gapSnap(x, j.cut, GAP_FRAME, tiles[j.k].start) : x
+  }
   const playTimeAt = (clientX: number) => onClips(timeAt(clientX))
   // Just outside a clip's edge, in the gap, still grabs that edge (7px out, on top of the 12px
   // inside it), so edges are easy to catch.

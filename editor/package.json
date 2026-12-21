@@ -11,7 +11,10 @@
     "test": "node --import ./test/resolve-ts.mjs --test \"test/**/*.test.ts\"",
     "test:feel": "node test/feel/feel.mjs",
     "test:polish": "node test/feel/polish.mjs",
-    "test:ramp": "node test/feel/ramp.mjs"
+    "test:ramp": "node test/feel/ramp.mjs",
+    "test:panel": "node test/feel/panel.mjs",
+    "test:style2": "node test/feel/style2.mjs",
+    "test:fixes3": "node test/feel/fixes3.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

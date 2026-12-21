@@ -1,0 +1,117 @@
+// The Frame section: None / Browser / iPad / iPhone, and under Browser a compact row of options (tab title and
+// address, dark bar, profile picture in a pop-over, bar height and Y in recording pixels). Labels are aria-labels only.
+import { useRef, useState } from 'react'
+import type { Avatar, AvatarKind, Cover } from './Chrome'
+import type { DeviceFrame, DeviceKind } from './device'
+import { barPctOf, barPxOf } from './frameRect'
+import { ColorSwatch } from './ui'
+import { IconToggle, NumField, Popover, Seg } from './StyleBits'
+
+export type Frame = 'none' | 'browser' | DeviceKind
+const FRAMES: { id: Frame; label: string }[] = [
+  { id: 'none', label: 'None' },
+  { id: 'browser', label: 'Browser' },
+  { id: 'ipad', label: 'iPad' },
+  { id: 'iphone', label: 'iPhone' },
+]
+const SHADES = [
+  { id: 'dark', label: 'Dark' },
+  { id: 'light', label: 'Light' },
+] as const
+const AVATARS: { id: AvatarKind; label: string }[] = [
+  { id: 'none', label: 'None' },
+  { id: 'dot', label: 'Colour dot' },
+  { id: 'initial', label: 'Initial' },
+  { id: 'image', label: 'Image' },
+]
+
+export interface FrameProps {
+  frameKind: Frame
+  setFrame: (k: Frame, color?: DeviceFrame['color']) => void
+  device?: DeviceFrame
+  cover: Cover
+  setC: <K extends keyof Cover>(key: K, value: Cover[K]) => void
+  avatar: Avatar
+  setAvatar: (p: Partial<Avatar>) => void
+  pickAvatar: (f: File | undefined) => void
+  videoH: number // the clip's recording height in pixels (the bar's height and Y are in recording pixels)
+}
+
+export function FrameControls(p: FrameProps) {
+  const { cover, avatar } = p
+  const [pop, setPop] = useState(false)
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
+  const file = useRef<HTMLInputElement>(null)
+  const pickKind = (k: AvatarKind) => {
+    if (k === 'image' && !avatar.image) file.current?.click()
+    else if (k === 'initial' && !avatar.letter.trim()) p.setAvatar({ kind: 'initial', letter: (cover.label.trim()[0] ?? 'A').toUpperCase() })
+    else p.setAvatar({ kind: k })
+  }
+  return (
+    <>
+      <Seg label="Frame around this clip" value={p.frameKind} options={FRAMES} onPick={(k) => p.setFrame(k)} />
+      {p.device && <Seg label="Device colour" value={p.device.color} options={SHADES} onPick={(c) => p.setFrame(p.device!.kind, c)} />}
+      {cover.enabled && !p.device && (
+        <>
+          <div className="pair">
+            <input className="text" type="text" aria-label="Tab title" value={cover.label} placeholder="Tab title" onChange={(e) => p.setC('label', e.target.value)} />
+            <input className="text" type="text" aria-label="Address" value={cover.url} placeholder="Address" onChange={(e) => p.setC('url', e.target.value)} />
+          </div>
+          <div className="mini-row">
+            <IconToggle on={cover.theme === 'dark'} label="Dark browser bar" onChange={(on) => p.setC('theme', on ? 'dark' : 'light')}>
+              <svg viewBox="0 0 16 16" aria-hidden>
+                <path d="M13.5 9.6A5.7 5.7 0 0 1 6.4 2.5a5.7 5.7 0 1 0 7.1 7.1Z" />
+              </svg>
+            </IconToggle>
+            <button
+              type="button"
+              ref={setAnchor}
+              className={`icon-toggle avatar-btn${pop ? ' on' : ''}`}
+              aria-label="Profile picture"
+              aria-haspopup="dialog"
+              aria-expanded={pop}
+              title="Profile picture"
+              onClick={() => setPop((o) => !o)}
+            >
+              <span
+                className={`avatar-dot k-${avatar.kind}`}
+                style={avatar.kind === 'image' && avatar.image ? { backgroundImage: `url(${avatar.image})` } : avatar.kind === 'dot' || avatar.kind === 'initial' ? { background: avatar.color } : undefined}
+                aria-hidden
+              >
+                {avatar.kind === 'initial' ? avatar.letter.trim()[0]?.toUpperCase() : ''}
+              </span>
+            </button>
+            <NumField label="Bar height" prefix="Height" value={barPxOf(cover.height, p.videoH)} min={Math.ceil(p.videoH * 0.04)} max={Math.floor(p.videoH * 0.3)} onChange={(px) => p.setC('height', barPctOf(px, p.videoH))} />
+            <NumField label="Browser Y offset" prefix="Y" value={cover.y ?? 0} min={-p.videoH} max={p.videoH} onChange={(y) => p.setC('y', y)} />
+          </div>
+          {pop && (
+            <Popover anchor={anchor} label="Profile picture" onClose={() => setPop(false)}>
+              <Seg label="Profile picture kind" value={avatar.kind} options={AVATARS} onPick={pickKind} />
+              {(avatar.kind === 'dot' || avatar.kind === 'initial') && (
+                <div className="mini-row">
+                  <ColorSwatch bare showHex label="Colour" value={avatar.color} onChange={(v) => p.setAvatar({ color: v })} />
+                  {avatar.kind === 'initial' && <input className="text letter" type="text" maxLength={1} value={avatar.letter} onChange={(e) => p.setAvatar({ letter: e.target.value.toUpperCase() })} aria-label="Letter on the profile picture" />}
+                </div>
+              )}
+              {avatar.kind === 'image' && avatar.image && (
+                <button className="reset-btn" onClick={() => file.current?.click()} title="Use another image">
+                  Replace image
+                </button>
+              )}
+            </Popover>
+          )}
+        </>
+      )}
+      <input
+        ref={file}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(e) => {
+          p.pickAvatar(e.target.files?.[0])
+          e.target.value = ''
+        }}
+      />
+    </>
+  )
+}
