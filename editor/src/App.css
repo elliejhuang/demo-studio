@@ -7205,12 +7205,14 @@ aside li.active {
 }
 
 /* ---- Friction pass: the export slot never changes height (progress, Finder and Copy take Export's place) ---- */
-.side-col .export-bar {
+.side-col .top-actions .export-bar {
   flex-direction: row;
   justify-content: flex-end;
   align-items: center;
   height: 32px;
   gap: 8px;
+  position: relative;
+  z-index: 3;
 }
 .side-icon.export-run {
   position: relative;

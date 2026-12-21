@@ -70,8 +70,9 @@ export function zoomOfSel(zooms: Zoom[], sel: Sel | null, clipId?: string): Zoom
 export const MIN_TOTAL = 0.2 // a zoom can drop any of its three parts, but never be shorter than this
 
 // The ref every pop-up hangs on. It never moves the page under the user. Given the pop-up's style, it also keeps
-// the pop-up on screen: one that would run past the bottom (or top) of the window slides up (or down) until it
-// is about 10px inside, so every field can be reached.
+// the pop-up on screen: one that would run past the bottom of the window opens upward, above its own lane, when
+// there is room there (so the lane you are working in stays reachable); otherwise it slides until it is about 10px
+// inside the window, so every field can be reached.
 export function useReveal(style?: React.CSSProperties) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -79,10 +80,17 @@ export function useReveal(style?: React.CSSProperties) {
     const down = Number(style?.top)
     const host = el?.offsetParent
     if (!el || !host || !Number.isFinite(down)) return
-    const top = host.getBoundingClientRect().top + down
+    const base = host.getBoundingClientRect().top
+    const top = base + down
     const lo = 10 // a little more than 8, so a fractional height still lands inside
     const hi = window.innerHeight - 10
-    const shift = top + el.offsetHeight > hi ? Math.max(hi - el.offsetHeight - top, lo - top) : top < lo ? lo - top : 0
+    const h = el.offsetHeight
+    let shift = 0
+    if (top + h > hi) {
+      // The lane it hangs from: the one whose bottom is just above the pop-up.
+      const lane = [...host.querySelectorAll('.tl-lane, .ptl-clips')].map((e) => e.getBoundingClientRect()).find((r) => Math.abs(r.bottom + 8 - top) < 3)
+      shift = lane && lane.top - 8 - h >= lo ? lane.top - 8 - h - top : Math.max(hi - h - top, lo - top)
+    } else if (top < lo) shift = lo - top
     el.style.top = `${down + shift}px`
   })
   return ref
