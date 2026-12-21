@@ -7,6 +7,9 @@
 //   2 the music search input's placeholder fits (scrollWidth <= clientWidth, and its text measures no wider than the box)
 //   3 no tooltip ([role=tooltip]) is visible after the audio panel opens with the pointer away
 //   4 zoom, text and music popovers never overlap .side-col.left, stay inside the window, and stay uncovered
+//   5 (grader round 1) the Finder / Copy UI overlaps no button and not .stage-wrap
+//   6 zoom and text popovers overlap neither .side-col.left nor .stage-wrap, stay in the window, uncovered
+//   7 a real click that opens a popover leaves no tooltip over the Edit list
 
 import { spawn, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -290,6 +293,113 @@ const checks = [
     }
     await page.setViewportSize({ width: T.viewport[0], height: T.viewport[1] })
     return [!fails.length, fails.length ? fails.slice(0, 8).join(' | ') + (fails.length > 8 ? ` | +${fails.length - 8} more` : '') : got.join(', ')]
+  }],
+  // 5 (grader round 1): the Finder / Copy UI covers nothing at all
+  ['5', 'Finder / Copy UI covers no button and no stage', 'at 1440x900 and 1280x800, after an export, every element of the Finder / Copy UI (their buttons, any pill around them) has 0 px overlap with every other visible button and with .stage-wrap, with the Export panel closed and open', async () => {
+    const fails = [], got = []
+    for (const [w, h] of [[1440, 900], [1280, 800]]) {
+      await page.setViewportSize({ width: w, height: h })
+      await open(P.main)
+      MOCK.exp = { state: 'running', name: P.main, done: 3, total: 10 }
+      await page.locator('button[aria-label="Export"]').first().click()
+      await page.locator('[role="dialog"][aria-label="Export settings"] [data-export-youtube]').click()
+      await until(() => !!document.querySelector('.export-bar .progress, button[aria-label="Cancel export"]'), null, 8000)
+      MOCK.exp = { state: 'done', name: P.main, file: `${P.main}.mp4` }
+      await until(() => !document.querySelector('button[aria-label="Cancel export"]') && !!document.querySelector('button[aria-label="Export"]'), null, 8000)
+      await sleep(700)
+      for (const phase of ['closed', 'open']) {
+        if (phase === 'open') {
+          await page.locator('button[aria-label="Export"]').first().click()
+          await page.locator('[role="dialog"][aria-label="Export settings"]').waitFor({ state: 'visible', timeout: T.wait })
+          await sleep(400)
+        }
+        await shot(`done-${phase}-${w}x${h}`)
+        const g = await ev(() => {
+          const { rect, visible, txt } = window.__f
+          const stage = rect(document.querySelector('.stage-wrap'))
+          const isFC = (e) => /Show in Finder|Copy to clipboard/i.test(e.getAttribute('aria-label') || '') || /^(Show in Finder|Copy)$/.test(txt(e)) || e.matches('.export-done')
+          const fc = [...document.querySelectorAll('button, .export-done')].filter((e) => visible(e) && isFC(e))
+          const buttons = [...document.querySelectorAll('button')].filter((b) => visible(b))
+          const area = (a, b) => Math.max(0, Math.min(a.r, b.r) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.y, b.y))
+          const name = (e) => (e.getAttribute('aria-label') || txt(e) || e.className || e.tagName).toString().slice(0, 28)
+          const out = []
+          for (const e of fc) {
+            const r = rect(e)
+            if (area(r, stage) > 0) out.push(`${name(e)} over the stage by ${area(r, stage).toFixed(0)} px2`)
+            for (const b of buttons) {
+              if (b === e || e.contains(b) || b.contains(e) || fc.includes(b)) continue
+              const a = area(r, rect(b))
+              if (a > 0) out.push(`${name(e)} over button "${name(b)}" by ${a.toFixed(0)} px2`)
+            }
+          }
+          return { n: fc.length, out }
+        })
+        if (phase === 'open' && !g.n) fails.push(`${w}x${h} open: no Finder / Copy buttons in the Export panel`)
+        if (g.out.length) fails.push(`${w}x${h} ${phase}: ${g.out.slice(0, 3).join(', ')}`)
+        else got.push(`${w}x${h} ${phase} ${g.n} elements clear`)
+      }
+    }
+    await page.setViewportSize({ width: T.viewport[0], height: T.viewport[1] })
+    return [!fails.length, fails.length ? fails.join(' | ') : got.join(', ')]
+  }],
+  // 6 (grader round 1): popovers touch neither the Edit column nor the stage
+  ['6', 'Zoom and text popovers touch neither column nor video', 'at 1440x900 and 1280x800, the zoom and text popovers have 0 px overlap with .side-col.left and .stage-wrap, are fully inside the window, and elementFromPoint at the centre and the inset corners hits the popover', async () => {
+    const fails = [], got = []
+    const kinds = [['zoom', async () => addZoom()], ['text', async () => addText()]]
+    for (const [w, h] of [[1440, 900], [1280, 800]]) {
+      await page.setViewportSize({ width: w, height: h })
+      for (const [k, fn] of kinds) {
+        await open(P.main)
+        await fn()
+        const rep = await popReport()
+        const tag = `${w}x${h} ${k}`
+        if (rep.none) { fails.push(`${tag}: no popover opened`); continue }
+        await shot(`pop2-${w}x${h}-${k}`)
+        const r = await ev(() => {
+          const { rect, visible } = window.__f
+          const col = rect(document.querySelector('.side-col.left')), stage = rect(document.querySelector('.stage-wrap'))
+          const out = []
+          const ov = (b, o) => [Math.min(b.r, o.r) - Math.max(b.x, o.x), Math.min(b.b, o.b) - Math.max(b.y, o.y)]
+          for (const p of [...document.querySelectorAll('.tl-pop')].filter(visible)) {
+            const b = rect(p)
+            for (const [n, o] of [['the Edit column', col], ['the video (.stage-wrap)', stage]]) { const [ox, oy] = ov(b, o); if (ox > 0 && oy > 0) out.push(`overlaps ${n} by ${ox.toFixed(0)}x${oy.toFixed(0)} px`) }
+            if (b.x < 0 || b.r > innerWidth || b.y < 0 || b.b > innerHeight) out.push(`not inside the window (${b.x.toFixed(0)},${b.y.toFixed(0)} to ${b.r.toFixed(0)},${b.b.toFixed(0)})`)
+            const i = 6
+            for (const [n, x, y] of [['centre', b.x + b.w / 2, b.y + b.h / 2], ['tl', b.x + i, b.y + i], ['tr', b.r - i, b.y + i], ['bl', b.x + i, b.b - i], ['br', b.r - i, b.b - i]]) {
+              if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) { out.push(`${n} off screen`); continue }
+              const e = document.elementFromPoint(x, y)
+              if (!e || !p.contains(e)) out.push(`${n} covered`)
+            }
+          }
+          return out
+        })
+        if (r.length) fails.push(...r.map((x) => `${tag}: ${x}`))
+        else got.push(`${tag} ok`)
+      }
+    }
+    await page.setViewportSize({ width: T.viewport[0], height: T.viewport[1] })
+    return [!fails.length, fails.length ? fails.slice(0, 8).join(' | ') + (fails.length > 8 ? ` | +${fails.length - 8} more` : '') : got.join(', ')]
+  }],
+  // 7 (grader round 1): a real click on an Edit row leaves no tooltip behind
+  ['7', 'No tooltip left over the Edit list after opening a popover', 'after a real mouse click that opens the zoom popover, and the text popover, no visible tooltip ([role=tooltip], .ds-tooltip) remains over .side-col.left', async () => {
+    const fails = [], got = []
+    const tips = () => ev(() => { const col = window.__f.rect(document.querySelector('.side-col.left')); return [...document.querySelectorAll('[role="tooltip"], .ds-tooltip')].filter((e) => !e.hidden && window.__f.visible(e)).map((e) => ({ t: window.__f.txt(e), r: window.__f.rect(e) })).filter(({ r }) => Math.min(r.r, col.r) > Math.max(r.x, col.x) && Math.min(r.b, col.b) > Math.max(r.y, col.y)) })
+    for (const k of ['zoom', 'text']) {
+      await open(P.main)
+      const sel = k === 'zoom' ? () => window.__f.rect(window.__f.listBtn(/^Zoom$/)) : () => window.__f.rect(document.querySelector('.text-btn'))
+      const b = await ev(sel)
+      await page.mouse.move(b.x + b.w / 2, b.y + b.h / 2)
+      await sleep(700) // the pointer rests on it, as a person's would, so its tooltip may arm
+      await page.mouse.click(b.x + b.w / 2, b.y + b.h / 2)
+      if (k === 'text') await page.locator('[role="menuitem"]').first().click()
+      await popsOk()
+      await sleep(T.tipWait)
+      await shot(`tip2-${k}`)
+      const t = await tips()
+      if (t.length) fails.push(`${k}: tooltip "${t[0].t}" at ${t[0].r.x.toFixed(0)},${t[0].r.y.toFixed(0)} over the Edit list`)
+      else got.push(`${k}: no tooltip`)
+    }
+    return [!fails.length, fails.length ? fails.join(' | ') : got.join(', ')]
   }],
 ]
 
