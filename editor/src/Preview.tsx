@@ -116,7 +116,7 @@ import { defaultFrom, newClipFrame, newProjectLook, saveDefaultLook, savedDefaul
 import { GIF_SIZES } from './gif'
 import { ExportPanel, EXPORT_SIZES, canvasPicture } from './ExportPanel'
 import { shortcutLetter, typingIn } from './keys'
-import { AlertGlyph, CheckGlyph, ContextMenu, CopyGlyph, CrossGlyph, ExportGlyph, FolderGlyph, Slider, type MenuItem } from './ui'
+import { AlertGlyph, CheckGlyph, ContextMenu, CrossGlyph, ExportGlyph, Slider, type MenuItem } from './ui'
 import {
   DEFAULT_ZOOM,
   activeFocus,
@@ -3457,15 +3457,6 @@ export function Preview({
     const sizes = gif ? GIF_SIZES : EXPORT_SIZES
     if (!sizes.some((x) => x.width === exportWidth)) setExportWidth(gif ? 800 : 1920)
   }
-  // Once an export has finished, Finder and Copy float beside Export for a while (the panel keeps them too);
-  // Export stays in its slot, so the icon column never changes.
-  const [doneShown, setDoneShown] = useState(false)
-  useEffect(() => {
-    if (exp.state !== 'done') return setDoneShown(false)
-    setDoneShown(true)
-    const id = window.setTimeout(() => setDoneShown(false), 10000)
-    return () => window.clearTimeout(id)
-  }, [exp.state, exp.file])
   const copyExport = async (file: string) => {
     const r = await fetch(`/api/export/copy?file=${encodeURIComponent(file)}`, { method: 'POST' }).catch(() => null)
     showToast(r?.ok ? 'Copied. Paste it into Slack, Figma or Finder.' : "Couldn't copy it to the clipboard")
@@ -4476,17 +4467,6 @@ export function Preview({
               ))}
             {exp.state === 'cancelled' && !sides && <span className="muted small">Export cancelled</span>}
               <span className="export-anchor">
-                {exp.state === 'done' && exp.file && sides && doneShown && (
-                  // Finder and Copy float beside Export for a while (the panel keeps them too); Export never leaves its slot.
-                  <span className="export-done">
-                    <button className="side-icon" onClick={() => fetch(`/api/export/reveal?file=${encodeURIComponent(exp.file!)}`, { method: 'POST' })} aria-label="Show in Finder" title={exp.credits?.length ? `Show in Finder\nCredits saved next to it:\n${exp.credits.join('\n')}` : 'Show in Finder'}>
-                      <FolderGlyph />
-                    </button>
-                    <button className="side-icon" onClick={() => void copyExport(exp.file!)} aria-label="Copy to clipboard" title="Copy the file, to paste into Slack or Figma">
-                      <CopyGlyph />
-                    </button>
-                  </span>
-                )}
                 {sides ? (
                   <button
                     className="side-icon primary export-btn"
@@ -4494,9 +4474,10 @@ export function Preview({
                     aria-haspopup="dialog"
                     aria-expanded={exportOpen}
                     aria-label="Export"
-                    title="Export"
+                    title={exp.state === 'done' && exp.file ? 'Exported. Open for Show in Finder and Copy' : 'Export'}
+                    data-done={exp.state === 'done' && exp.file ? '' : undefined}
                   >
-                    <ExportGlyph />
+                    {exp.state === 'done' && exp.file ? <CheckGlyph /> : <ExportGlyph />}
                   </button>
                 ) : (
                   <button className="btn primary export-btn" onClick={() => setExportOpen((o) => !o)} aria-haspopup="dialog" aria-expanded={exportOpen}>

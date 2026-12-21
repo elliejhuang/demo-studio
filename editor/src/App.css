@@ -4416,21 +4416,6 @@ body.box-dragging * {
   position: relative;
   display: inline-flex;
 }
-/* Finder and Copy after an export: a small pill to the left of Export, out of the column's flow. */
-.export-done {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 41;
-  display: flex;
-  flex-direction: column; /* under Export, not beside it: beside it the pill would sit over the preview */
-  gap: 4px;
-  padding: 3px;
-  border-radius: 999px;
-  background: #fff;
-  box-shadow: 0 4px 14px rgba(20, 20, 40, 0.16), 0 1px 3px rgba(20, 20, 40, 0.08);
-  animation: pop-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
 .export-panel {
   position: absolute;
   top: calc(100% + 8px);
@@ -4445,7 +4430,16 @@ body.box-dragging * {
   background: #fff;
   box-shadow: 0 12px 32px rgba(20, 20, 40, 0.18), 0 2px 6px rgba(20, 20, 40, 0.08);
   transform-origin: top right;
-  animation: pop-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Scale only, no fade: Show in Finder and Copy are on screen the moment the panel opens. */
+  animation: export-panel-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes export-panel-in {
+  from {
+    transform: translateY(-8px) scale(0.97);
+  }
+  to {
+    transform: none;
+  }
 }
 .export-field {
   display: grid;
