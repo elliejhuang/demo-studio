@@ -5,7 +5,8 @@ import { useRef } from 'react'
 import type { Avatar, Cover } from './Chrome'
 import type { ClipFit } from './types'
 import type { DeviceFrame } from './device'
-import { GRADIENT_PRESETS, RATIOS, type BackgroundKind, type LookSettings } from './look'
+import { RatioPick } from './RatioPick'
+import { GRADIENT_PRESETS, type BackgroundKind, type LookSettings } from './look'
 import { SIZE_MAX, SIZE_MIN, SMOOTHINGS, type CursorSettings } from './cursor'
 import { KEY_SIZE_MAX, KEY_SIZE_MIN, type KeySettings } from './recorder'
 import { ColorSwatch, Slider, SwitchRow } from './ui'
@@ -73,7 +74,7 @@ export function StylePanel(p: StyleProps) {
       </AccSection>
 
       <AccSection title="Canvas" {...open('canvas')} onReset={p.resetCanvas} resetDisabled={p.canvasIsDefault}>
-        <Seg label="Shape" value={look.ratio} options={RATIOS.map((r) => ({ id: r.id, label: r.label, icon: `r-${r.id.replace(':', 'x')}` }))} onPick={(id) => setL('ratio', id)} />
+        <RatioPick value={look.ratio} onPick={(id) => setL('ratio', id)} />
         {p.mixedShapes && <FillChoice fill={look.fill ?? 'blur'} onFill={p.setFill} />}
         <Seg label="Background" value={look.kind} options={KINDS} onPick={(k) => setL('kind', k)} />
         {look.kind === 'gradient' && (

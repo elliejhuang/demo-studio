@@ -134,7 +134,7 @@ async function click(text, group) {
 }
 // Every state that shows more controls, in an order that keeps them showing.
 // 20 Dec (Ellie): the profile picture choices (Colour dot, Initial) live in a pop-over now, so the walk opens it first.
-const WALK = [['Solid'], ['Image'], ['Gradient'], ['Browser', 'Frame around this clip'], ['Profile picture'], ['Colour dot'], ['Initial'], ['iPhone', 'Frame around this clip'], ['iPad', 'Frame around this clip'], ['Browser', 'Frame around this clip'], ['Profile picture'], ['Initial']]
+const WALK = [['Solid'], ['Image'], ['Gradient'], ['Browser', 'Frame around this clip'], ['Profile picture'], ['Colour dot'], ['Initial'], ['More'], ['iPhone', 'Frame around this clip'], ['iPad', 'Frame around this clip'], ['Browser', 'Frame around this clip'], ['Profile picture'], ['Initial']]
 // Visits every Style section (or the one long page, before the redesign) and every state, and runs `each` there.
 async function everywhere(each, walk = true) {
   const n = Math.max(1, (await tabs()).length)

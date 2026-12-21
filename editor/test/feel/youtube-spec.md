@@ -1,0 +1,13 @@
+# YouTube pass 1 — spec (Ellie, 20 Dec 2026: "features for YouTube design specifically", "100× simpler, 100× easier")
+
+Source: `~/Desktop/Design/Inspiration/rules/jaezen/ref/reports/youtube-features.md` (proposals 1, 2, 5, 7, 8; removal 3). YouTube facts there are unverified: use them as defaults, not claims shown to her.
+Principle: no new controls where a default or an automatic step does it. Nothing existing is lost; things only move behind "More".
+
+Y1. Thumbnail on export. Every export also writes `thumbnail.png` next to the MP4: 1280×720 PNG, < 2 MB, the frame at the playhead when Export was pressed (the export panel shows that frame small, labelled "Thumbnail"). Re-exporting with the playhead elsewhere gives a different image. Also "Save frame as thumbnail" in the playhead/preview right-click menu if one exists (else skip).
+Y2. Description file on export. Export also writes `description.txt`: project name on line 1, a blank line, then the chapter list from markers ("0:00 Intro" format, first chapter at 0:00) when there are chapters, and `captions.srt` when the project has captions (valid SRT, last cue end ≤ video duration). With no markers / no captions the files are written without that block / not written, and nothing errors.
+Y3. Safe-area guides. While a text or caption layer is being dragged on the preview, faint guides show the title-safe area (5% inset) and the bottom player-controls strip (bottom 12% in 16:9; for 9:16 also the right 15% Shorts buttons strip). Guides never appear in export or at rest. Dropping a text layer so its bottom is inside the bottom 12% strip pulls it back so its bottom ≤ 88% of the frame height.
+Y4. End screen timing. Adding an end screen places it at the end of the project lasting 20 s (or the whole video if shorter than 20 s), ending exactly at the project end; no length question.
+Y5. Export is one YouTube default. The export panel opens with one primary button (YouTube 1080p, H.264 + AAC, source fps, loudness as today). The other sizes (720p, Large, 4K, etc.) and options sit behind a "More" disclosure, closed by default. Default file: h264, aac, width 1920 for 16:9.
+Y6. Ratios. In the ratio/shape control only Auto, 16:9 and 9:16 show up front; 1:1, 4:5 (and any other) sit behind "More". A project already using 1:1 or 4:5 shows its ratio selected (the More group opens or the chosen one shows).
+
+Constraints: `src/Preview.tsx` ≤ 5100 lines and must not grow overall; new src files ≤ 400 lines. All existing suites stay green (build, npm test, style2, fixes3, panel, polish, ramp, feel, light theme). Never touch port 5173. Exports in tests go to a temp dir / zz- project and are cleaned up.

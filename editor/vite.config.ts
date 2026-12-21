@@ -10,6 +10,7 @@ import { extrasPlugin, makeGif } from './extras.server.ts'
 import { GIF_FPS, gifWidth } from './src/gif.ts'
 import { cameraRecording, takeFile, voiceOf } from './server/takes.ts'
 import { captionsPlugin, writeCaptionsSrt } from './server/captions.ts'
+import { grabFrame, writeDescription, writeThumbnail } from './server/youtube.ts'
 
 const HERE = import.meta.dirname
 const RECORDINGS = path.resolve(HERE, '../recordings')
@@ -1216,6 +1217,7 @@ interface ExportJob {
   blurred?: number // frames rendered with motion blur
   srt?: boolean // also write the captions as <name>.srt (server/captions.ts)
   srtFile?: string
+  thumbAt?: number // also write thumbnail.png and description.txt (server/youtube.ts); the playhead's project time
 }
 let job: ExportJob | null = null
 
@@ -1473,6 +1475,9 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
       }
       j.done = i + 1
     }
+    // The thumbnail: the frame at the playhead, drawn by this same page.
+    const thumbTmp = `${out}.thumb.png`
+    if (!gif && j.thumbAt != null) await grabFrame(page, j.thumbAt, thumbTmp)
     ffmpeg.stdin!.end()
     const code = await closed
     if (code !== 0) throw new Error(`ffmpeg failed: ${ffErr.trim().split('\n').pop()}`)
@@ -1517,10 +1522,15 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     } else fs.renameSync(tmp, out)
     j.file = path.basename(out)
     if (j.srt) j.srtFile = writeCaptionsSrt(path.join(PROJECTS, `${j.name}.json`), out, info.times.length / fps) ?? undefined
+    if (j.thumbAt != null) {
+      writeThumbnail(thumbTmp, out)
+      writeDescription(path.join(PROJECTS, `${j.name}.json`), j.name, out, info.times.length / fps)
+    }
     j.state = 'done'
   } catch (e) {
     ffmpeg?.kill('SIGKILL')
     fs.rmSync(tmp, { force: true })
+    fs.rmSync(`${out}.thumb.png`, { force: true })
     if (j.cancelled) j.state = 'cancelled'
     else {
       j.state = 'error'
@@ -1533,7 +1543,7 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
 
 // One frame of the finished video as a PNG in outputs/ (a thumbnail), drawn by the export's own
 // renderer: the editor page in headless Chrome, at the export size.
-async function exportFrame(name: string, origin: string, width: number, t: number) {
+async function exportFrame(name: string, origin: string, width: number, t: number, dest?: string) {
   if (!fs.existsSync(CHROME)) throw new Error('Google Chrome was not found in /Applications.')
   const browser = await chromium.launch({ executablePath: CHROME, headless: true })
   try {
@@ -1543,6 +1553,10 @@ async function exportFrame(name: string, origin: string, width: number, t: numbe
     const aspect = (await page.evaluate('(async () => { await window.__studio.ready; return window.__studio.aspect })()')) as number
     await page.setViewportSize({ width, height: Math.round(width / aspect / 2) * 2 })
     await page.evaluate(`window.__studio.renderAt(${t})`)
+    if (dest) {
+      await page.screenshot({ type: 'png', path: dest })
+      return dest
+    }
     fs.mkdirSync(OUTPUTS, { recursive: true })
     const stamp = `${Math.floor(t / 60)}-${(t % 60).toFixed(1).padStart(4, '0')}`
     let file = path.join(OUTPUTS, `${name} frame ${stamp}.png`)
@@ -1582,7 +1596,7 @@ function exportPlugin(): Plugin {
             if (!name || badName(name) || (!fs.existsSync(path.join(PROJECTS, `${name}.json`)) && !hasRecording(name))) {
               return json(404, { error: 'Project not found.' })
             }
-            job = { name, state: 'running', done: 0, total: 0, cancelled: false, srt: url.searchParams.get('srt') === '1' }
+            job = { name, state: 'running', done: 0, total: 0, cancelled: false, srt: url.searchParams.get('srt') === '1', ...(!gif && url.searchParams.has('thumb') ? { thumbAt: Math.max(0, Number(url.searchParams.get('thumb')) || 0) } : {}) }
             void runExport(job, `http://${req.headers.host}`, width, fps, blur, gif)
             return json(202, { ok: true })
           }
@@ -1597,8 +1611,15 @@ function exportPlugin(): Plugin {
           const width = Math.min(3840, Math.max(320, Math.round(Number(url.searchParams.get('width')) || 1920)))
           const t = Math.max(0, Number(url.searchParams.get('t')) || 0)
           if (!name || badName(name) || (!fs.existsSync(path.join(PROJECTS, `${name}.json`)) && !hasRecording(name))) return json(404, { error: 'Project not found.' })
-          exportFrame(name, `http://${req.headers.host}`, width, t).then(
-            (file) => json(200, { file }),
+          // preview=1: the PNG itself, not saved (the Export panel's small Thumbnail).
+          const tmp = url.searchParams.get('preview') === '1' ? path.join(os.tmpdir(), `demo-studio-thumb-${process.pid}-${Date.now()}.png`) : undefined
+          exportFrame(name, `http://${req.headers.host}`, width, t, tmp).then(
+            (file) => {
+              if (!tmp) return json(200, { file })
+              res.setHeader('Content-Type', 'image/png')
+              res.end(fs.readFileSync(tmp))
+              fs.rmSync(tmp, { force: true })
+            },
             (e: Error) => json(500, { error: e.message }),
           )
           return
