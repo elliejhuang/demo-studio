@@ -15,19 +15,28 @@ export const EXPORT_SIZES = [
   { width: 2560, title: 'Large' },
   { width: 3840, title: '4K' },
 ]
-// The stage's picture right now, small (a data URL), for the thumbnail until the server's render lands.
+// The stage's picture right now, small (a data URL), for the thumbnail until the server's render lands. The stage's
+// <canvas> only holds overlays (it is transparent), so the frame comes from the <video> that is showing, with
+// the canvas drawn over it.
 export function canvasPicture(c: HTMLCanvasElement | null): string | null {
-  if (!c || !c.width || !c.height) return null
+  const box = c?.parentElement
+  if (!c || !box) return null
+  const vid = [...box.querySelectorAll('video')].find((v) => v.style.visibility !== 'hidden' && v.readyState >= 2 && v.videoWidth > 0)
+  if (!vid) return null
   try {
     const o = document.createElement('canvas')
     o.width = 320
     o.height = 180
     const g = o.getContext('2d')
     if (!g) return null
-    const k = Math.max(o.width / c.width, o.height / c.height)
     g.fillStyle = '#e8e8e8'
     g.fillRect(0, 0, o.width, o.height)
-    g.drawImage(c, (o.width - c.width * k) / 2, (o.height - c.height * k) / 2, c.width * k, c.height * k)
+    const draw = (src: CanvasImageSource, w: number, h: number) => {
+      const k = Math.max(o.width / w, o.height / h)
+      g.drawImage(src, (o.width - w * k) / 2, (o.height - h * k) / 2, w * k, h * k)
+    }
+    draw(vid, vid.videoWidth, vid.videoHeight)
+    if (c.width && c.height) draw(c, c.width, c.height)
     return o.toDataURL('image/jpeg', 0.8)
   } catch {
     return null

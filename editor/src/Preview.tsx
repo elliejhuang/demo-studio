@@ -3457,8 +3457,8 @@ export function Preview({
     const sizes = gif ? GIF_SIZES : EXPORT_SIZES
     if (!sizes.some((x) => x.width === exportWidth)) setExportWidth(gif ? 800 : 1920)
   }
-  // Once an export has finished, Finder and Copy sit in Export's slot for a while, then Export comes back
-  // (the panel keeps them too), so the icon column never changes height.
+  // Once an export has finished, Finder and Copy float beside Export for a while (the panel keeps them too);
+  // Export stays in its slot, so the icon column never changes.
   const [doneShown, setDoneShown] = useState(false)
   useEffect(() => {
     if (exp.state !== 'done') return setDoneShown(false)
@@ -4451,21 +4451,6 @@ export function Preview({
           </>
         ) : (
           <>
-            {exp.state === 'done' && exp.file && sides && doneShown && (
-              <>
-                <button
-                  className="side-icon"
-                  onClick={() => fetch(`/api/export/reveal?file=${encodeURIComponent(exp.file!)}`, { method: 'POST' })}
-                  aria-label="Show in Finder"
-                  title={exp.credits?.length ? `Show in Finder\nCredits saved next to it:\n${exp.credits.join('\n')}` : 'Show in Finder'}
-                >
-                  <FolderGlyph />
-                </button>
-                <button className="side-icon" onClick={() => void copyExport(exp.file!)} aria-label="Copy to clipboard" title="Copy the file, to paste into Slack or Figma">
-                  <CopyGlyph />
-                </button>
-              </>
-            )}
             {exp.state === 'done' && exp.file && !sides && (
               <>
                 <button className="btn" onClick={() => fetch(`/api/export/reveal?file=${encodeURIComponent(exp.file!)}`, { method: 'POST' })}>
@@ -4490,8 +4475,18 @@ export function Preview({
                 <span className="small bad">{exp.error}</span>
               ))}
             {exp.state === 'cancelled' && !sides && <span className="muted small">Export cancelled</span>}
-            {!(sides && exp.state === 'done' && !!exp.file && doneShown) && (
               <span className="export-anchor">
+                {exp.state === 'done' && exp.file && sides && doneShown && (
+                  // Finder and Copy float beside Export for a while (the panel keeps them too); Export never leaves its slot.
+                  <span className="export-done">
+                    <button className="side-icon" onClick={() => fetch(`/api/export/reveal?file=${encodeURIComponent(exp.file!)}`, { method: 'POST' })} aria-label="Show in Finder" title={exp.credits?.length ? `Show in Finder\nCredits saved next to it:\n${exp.credits.join('\n')}` : 'Show in Finder'}>
+                      <FolderGlyph />
+                    </button>
+                    <button className="side-icon" onClick={() => void copyExport(exp.file!)} aria-label="Copy to clipboard" title="Copy the file, to paste into Slack or Figma">
+                      <CopyGlyph />
+                    </button>
+                  </span>
+                )}
                 {sides ? (
                   <button
                     className="side-icon primary export-btn"
@@ -4554,7 +4549,6 @@ export function Preview({
                   />
                 )}
               </span>
-            )}
           </>
         )}
       </div>

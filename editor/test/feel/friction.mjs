@@ -129,6 +129,7 @@ const report = (id, name, ok, measured, target) => { results.push({ id, ok }); c
 const ev = (fn, a) => page.evaluate(fn, a)
 const until = (fn, arg, ms = T.wait) => page.waitForFunction(fn, arg, { timeout: ms, polling: 50 }).then(() => true, () => false)
 const f1 = (n) => Number(n).toFixed(1)
+const shot = (n) => (process.env.FR_SHOTS ? (fs.mkdirSync(process.env.FR_SHOTS, { recursive: true }), page.screenshot({ path: path.join(process.env.FR_SHOTS, `${n}.png`) })) : null)
 async function open(name, { mode = 'Edit' } = {}) {
   CURRENT = name
   reset(name)
@@ -398,6 +399,7 @@ const checks = [
       const box = await ev(() => { const e = document.querySelector('[data-export-thumb]'); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + 12, y: r.top + 8, width: r.width - 24, height: r.height - 16 } }) // inner part: no border, corner or shadow pixels
       if (!box) { fails.push(`no [data-export-thumb] at ${ms} ms`); continue }
       const png = await page.screenshot({ type: 'png', clip: box })
+      await shot(`thumb-${ms}`)
       const real = Math.round(await ev(() => performance.now() - window.__t0))
       const st = await ev(async (b64) => {
         const blob = await (await fetch(`data:image/png;base64,${b64}`)).blob()
@@ -432,6 +434,7 @@ const checks = [
     const probe = () => ev(() => { const b = document.querySelector('button[aria-label="Export"]'); return b ? { vis: window.__f.visible(b), en: !b.disabled && b.getAttribute('aria-disabled') !== 'true', y: window.__f.rect(b).y } : null })
     let s = null
     for (let i = 0; i < 20; i++) { s = await probe(); if (s && s.vis && s.en) break; await sleep(50) }
+    await shot('export-done')
     const dt = Date.now() - t0
     if (!s || !s.vis || !s.en) fails.push(`Export not visible and enabled ${dt} ms after the export finished${s ? '' : ' (gone)'}`)
     else {
@@ -479,6 +482,7 @@ const checks = [
         const rep = await popReport()
         const tag = `${w}x${h} ${k}`
         if (rep.none) { fails.push(`${tag}: no popover opened`); continue }
+        await shot(`pop-${w}x${h}-${k}`)
         const c = await covered(tag)
         fails.push(...c)
         got.push(`${tag} ok`)
