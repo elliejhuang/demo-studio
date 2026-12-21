@@ -1,0 +1,91 @@
+// Small pieces the Style sections share: a segmented choice, a number box with a one-letter prefix,
+// a small icon toggle, and a pop-over that opens under its button without being clipped by the scrolling column.
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+
+export function Seg<T extends string>(p: { value: T; options: readonly { id: T; label: string; icon?: string }[]; onPick: (id: T) => void; label: string }) {
+  return (
+    <div className="tabs seg" role="group" aria-label={p.label}>
+      {p.options.map((o) => (
+        <button key={o.id} className={p.value === o.id ? 'on' : ''} aria-pressed={p.value === o.id} onClick={() => p.onPick(o.id)}>
+          {o.icon && <span className={`ratio-icon ${o.icon}`} aria-hidden />}
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+// A labelled row for sliders and switches: the label, then the control right after it.
+export const Row = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="field row">
+    <span>{label}</span>
+    {children}
+  </div>
+)
+
+// A small number box. `prefix` is one short word or letter inside the box (the full name is the aria-label).
+export function NumField(p: { label: string; prefix: string; value: number; min?: number; max?: number; onChange: (v: number) => void }) {
+  return (
+    <label className="numbox pre" title={p.label}>
+      <span aria-hidden>{p.prefix}</span>
+      <input
+        type="number"
+        aria-label={p.label}
+        value={p.value}
+        min={p.min}
+        max={p.max}
+        step={1}
+        onChange={(e) => {
+          const v = e.target.valueAsNumber
+          if (Number.isFinite(v)) p.onChange(Math.min(p.max ?? Infinity, Math.max(p.min ?? -Infinity, Math.round(v))))
+        }}
+      />
+    </label>
+  )
+}
+
+// A small on / off button: pressed = on.
+export const IconToggle = (p: { on: boolean; label: string; onChange: (on: boolean) => void; children: ReactNode }) => (
+  <button type="button" className={`icon-toggle${p.on ? ' on' : ''}`} aria-pressed={p.on} aria-label={p.label} title={p.label} onClick={() => p.onChange(!p.on)}>
+    {p.children}
+  </button>
+)
+
+// A small panel under (or above) its button. Fixed, so the column's scrolling can't clip it; closes on Esc or a press outside.
+export function Popover(p: { anchor: HTMLElement | null; label: string; onClose: () => void; children: ReactNode; width?: number }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
+  const width = p.width ?? 264
+  useLayoutEffect(() => {
+    if (!p.anchor) return
+    const a = p.anchor.getBoundingClientRect()
+    const col = p.anchor.closest('.side-col')?.getBoundingClientRect()
+    const left = Math.max((col?.left ?? 8) + 8, Math.min(a.left, (col?.right ?? window.innerWidth) - width - 8))
+    const h = ref.current?.offsetHeight ?? 0
+    const below = a.bottom + 6
+    setPos({ left, top: below + h > window.innerHeight - 8 ? Math.max(8, a.top - 6 - h) : below })
+  }, [p.anchor, width])
+  useEffect(() => {
+    const down = (e: PointerEvent) => {
+      const t = e.target as Node
+      if (!ref.current?.contains(t) && !p.anchor?.contains(t)) p.onClose()
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      p.onClose()
+      p.anchor?.focus()
+    }
+    window.addEventListener('pointerdown', down)
+    window.addEventListener('keydown', key, true)
+    return () => {
+      window.removeEventListener('pointerdown', down)
+      window.removeEventListener('keydown', key, true)
+    }
+  }, [p.anchor, p.onClose])
+  return (
+    <div ref={ref} className="style-pop" role="dialog" aria-label={p.label} style={{ width, left: pos?.left ?? -9999, top: pos?.top ?? 0 }}>
+      {p.children}
+    </div>
+  )
+}

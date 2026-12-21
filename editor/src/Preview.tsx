@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { avatarOf, BrowserHeader, type Avatar, type Cover } from './Chrome'
+import { avatarOf, BrowserHeader, placeBar, type Avatar, type Cover } from './Chrome'
+import { barPxOf, frameRect } from './frameRect'
 import { AudioEngine, audioPlan, clipGainAt, normalizeMusic, OverhangPlayer, type AudioPlan, type ClickSound, type LibraryItem, type SoundCue, type SoundId } from './audio'
 import { AudioPanel, type ClicksSetting } from './AudioPanel'
 import { fmt, frameTimes, inSection, keptRuns, normalizeTrim, outputTime, rateAt, type EditState, type Section, type SpeedSection } from './edit'
@@ -64,7 +65,9 @@ import {
 import { paintGrain, GRAIN_STYLE } from './grain'
 import { EndScreenGuides } from './EndScreen'
 import { StylePanel, type StyleSection } from './StylePanel'
-import { applyPreset, appliedPreset, withFill, type PresetId, type PresetState } from './presets'
+import { AccSection } from './Accordion'
+import { AutoZoom } from './AutoZoom'
+import { applyPreset, appliedPreset, withFill, PRESETS, type PresetId, type PresetState } from './presets'
 import { END_SCREEN_SECONDS, endScreenImage } from './EndScreen'
 import { SCENE_LEVELS, SCENE_NORMAL, sceneCuts, type SceneScore } from './scenes'
 import { useCaptions } from './CaptionsPanel'
@@ -117,8 +120,6 @@ import {
   cameraTransform,
   newId,
   shrinkBox,
-  ZOOM_MAX,
-  ZOOM_MIN,
   resolveZoom,
   fitZoom,
   zoomFits,
@@ -449,6 +450,9 @@ export function Preview({
   const layerEls = useRef(new Map<string, HTMLVideoElement>())
   const layerCards = useRef(new Map<string, HTMLDivElement>())
   const contentRef = useRef<HTMLDivElement>(null)
+  const barRef = useRef<HTMLDivElement>(null)
+  const winRef = useRef<HTMLDivElement>(null)
+  const ghostBarRef = useRef<HTMLDivElement>(null)
   const vids = useRef<(HTMLVideoElement | null)[]>([])
   // The other clip during a dissolve (a still of its first or last frame), and the black of
   // dips and fades over the whole frame.
@@ -624,7 +628,13 @@ export function Preview({
     const v = infoOf(c.media).data.video
     // In a device frame, the clip is the device's screen.
     if (c.device) return { ...devicePlacement(screenAspect, deviceGeometry(c.device.kind, v.width / v.height)).screen, full: false }
+    if (c.cover.enabled) return { ...framesOf(c).media, full: false }
     return contentRect(screenAspect, v.width / v.height, c.fit)
+  }
+  // The browser bar and the recording, fitted together in the area (frameRect.ts, shared by preview and export).
+  const framesOf = (c: ClipState) => {
+    const v = infoOf(c.media).data.video
+    return frameRect({ areaAspect: screenAspect, videoW: v.width, videoH: v.height, barPx: barPxOf(c.cover.height, v.height), y: c.cover.y ?? 0 })
   }
 
   // Undo. Each pause between changes starts a new step, so a whole drag undoes in one go.
@@ -792,10 +802,11 @@ export function Preview({
     box.style.top = `${r.y * 100}%`
     box.style.width = `${r.w * 100}%`
     box.style.height = `${r.h * 100}%`
+    placeBar(barRef.current, winRef.current, c.cover.enabled && !c.device ? framesOf(c) : null)
     const v = infoOf(c.media).data.video
     const h = Math.round((1600 * v.height) / v.width)
     if (canvas.height !== h) canvas.height = h
-    if (fill) fill.style.display = !r.full && c.fit === 'blur' && !c.device ? 'block' : 'none'
+    if (fill) fill.style.display = !r.full && c.fit === 'blur' && !c.device && !c.cover.enabled ? 'block' : 'none'
     // In a device, the picture takes the screen's rounded corners.
     box.style.borderRadius = c.device ? screenCorners(c.device.kind, v.width / v.height) : ''
     box.style.overflow = c.device ? 'hidden' : ''
@@ -1103,6 +1114,7 @@ export function Preview({
     content.style.top = `${rect.y * 100}%`
     content.style.width = `${rect.w * 100}%`
     content.style.height = `${rect.h * 100}%`
+    placeBar(ghostBarRef.current, null, gc.cover.enabled && !gc.device ? framesOf(gc) : null)
     content.style.borderRadius = gc.device ? screenCorners(gc.device.kind, aspectOf(gc)) : ''
     content.style.overflow = gc.device ? 'hidden' : ''
     const own = zoomsOn(doc.clips, live.current.lay, g.clip, zoom)
@@ -1112,7 +1124,7 @@ export function Preview({
     setFilter(v, pf)
     const gf = ghostFillRef.current
     if (gf) {
-      const on = !rect.full && gc.fit === 'blur' && !gc.device
+      const on = !rect.full && gc.fit === 'blur' && !gc.device && !gc.cover.enabled
       gf.style.display = on ? 'block' : 'none'
       if (on) drawFill(gf, v)
       setFilter(gf, pf ? `blur(4cqw) brightness(0.85) ${pf}` : '')
@@ -1204,7 +1216,7 @@ export function Preview({
     // A clip of another shape sits on a blurred, enlarged copy of itself.
     const fill = fillRef.current
     const v = activeEl.current
-    if (fill && !rect.full && c.fit === 'blur' && !c.device && v) drawFill(fill, v)
+    if (fill && !rect.full && c.fit === 'blur' && !c.device && !c.cover.enabled && v) drawFill(fill, v)
 
     // Colour: the clip's own, then the project's look.
     const pf = pictureFilter(c.color, look.grade, look.gradeStrength)
@@ -1697,7 +1709,6 @@ export function Preview({
   const cancelCommentingRef = useRef(cancelCommenting)
   cancelCommentingRef.current = cancelCommenting
 
-  const [confirmRegen, setConfirmRegen] = useState(false)
   const regenerate = (fromTest = focus.useTest) => {
     const info = infoOf(focus.media)
     setClipEdit(focus.id, (e) => ({ ...e, zooms: zoomsFromClicks(shownClicks(fromTest ? info.testClicks : info.realClicks, e), live.current.zoom) }))
@@ -3162,7 +3173,12 @@ export function Preview({
   const setL = <K extends keyof LookSettings>(key: K, value: LookSettings[K]) => setLook((l) => ({ ...l, [key]: value }))
   const cover = focus.cover
   const setCover = (f: (c: Cover) => Cover) => setClips((cs) => cs.map((c) => (c.id === focus.id ? { ...c, cover: f(c.cover) } : c)))
-  const setC = <K extends keyof Cover>(key: K, value: Cover[K]) => setCover((c) => ({ ...c, [key]: value }))
+  const setC = <K extends keyof Cover>(key: K, value: Cover[K]) =>
+    setCover((c) => {
+      const n = { ...c, [key]: value }
+      if (key === 'y' && !value) delete n.y // 0 is the default: an older project's file stays as it was
+      return n
+    })
   const avatar = avatarOf(cover)
   const setAvatar = (patch: Partial<Avatar>) => setCover((c) => ({ ...c, avatar: { ...avatarOf(c), ...patch } }))
   // The profile picture is drawn tiny, so the picked image is cropped square and shrunk to
@@ -3194,7 +3210,7 @@ export function Preview({
   const SHAPE_KEYS = ['ratio'] as const
   const BACKGROUND_KEYS = ['kind', 'colorA', 'colorB', 'angle', 'solid', 'image', 'blur', 'padding', 'radius', 'shadow'] as const
   const lookIsDefault = (keys: readonly (keyof LookSettings)[]) => keys.every((k) => look[k] === DEFAULT_LOOK[k])
-  const coverIsDefault = JSON.stringify(cover) === JSON.stringify(defaultCover(focusInfo.data))
+  const coverIsDefault = JSON.stringify({ ...cover, y: undefined }) === JSON.stringify({ ...defaultCover(focusInfo.data), y: undefined }) && !cover.y
   // The Style tab's one Reset: the shape, background, colour look, fades, cursor and shortcut
   // pills go back to how a new project starts. (The browser header is per clip and keeps its own.)
   const LOOK_KEYS = [...SHAPE_KEYS, ...BACKGROUND_KEYS] as const
@@ -3222,6 +3238,19 @@ export function Preview({
     })
     setFades(() => undefined)
   }
+  const CANVAS_KEYS = ['ratio', 'kind', 'colorA', 'colorB', 'angle', 'solid', 'image', 'blur'] as const
+  const WINDOW_KEYS = ['padding', 'radius', 'shadow'] as const
+  const canvasIsDefault = lookIsDefault(CANVAS_KEYS) && !look.fill
+  const windowIsDefault = lookIsDefault(WINDOW_KEYS)
+  const resetKeys = (keys: readonly (keyof LookSettings)[]) =>
+    setLook((l) => {
+      const next = { ...l }
+      for (const k of keys) (next as Record<string, unknown>)[k] = DEFAULT_LOOK[k]
+      if (keys.includes('ratio')) delete next.fill
+      return next
+    })
+  const resetCanvas = () => resetKeys(CANVAS_KEYS)
+  const resetWindow = () => resetKeys(WINDOW_KEYS)
   const zoomIsDefault = JSON.stringify(zoom) === JSON.stringify(DEFAULT_ZOOM)
   const cursor: CursorSettings = look.cursor ?? PLAIN_CURSOR
   const setCursor = (c: CursorSettings) => setLook((l) => ({ ...l, cursor: c }))
@@ -3248,15 +3277,30 @@ export function Preview({
       }),
     )
   const [hasDefault, setHasDefault] = useState(!!savedDefault())
-  const saveAsDefault = async () => {
-    if (await saveDefaultLook(defaultFrom(look, focus.cover, focus.device))) {
+  // The starred preset is what new projects start with (the saved default look); which preset it was is kept beside it.
+  const STAR_KEY = 'demo-studio:starred-preset'
+  const [starId, setStarId] = useState<PresetId | null>(() => (localStorage.getItem(STAR_KEY) as PresetId | null) ?? null)
+  const starred = hasDefault ? starId : null
+  const keepStar = (id: PresetId | null) => {
+    setStarId(id)
+    if (id) localStorage.setItem(STAR_KEY, id)
+    else localStorage.removeItem(STAR_KEY)
+  }
+  const starPreset = async (id: PresetId) => {
+    if (starred === id) {
+      await resetDefault()
+      return
+    }
+    if (await saveDefaultLook(defaultFrom(applyPreset(id, presetState()).look, focus.cover, focus.device))) {
       setHasDefault(true)
-      showToast('New projects will start with this look')
+      keepStar(id)
+      showToast(`New projects will start with ${PRESETS.find((x) => x.id === id)?.title ?? 'this'}`)
     } else showToast("Couldn't save the default look")
   }
   const resetDefault = async () => {
     if (await saveDefaultLook(null)) {
       setHasDefault(false)
+      keepStar(null)
       showToast('New projects start with the built-in look again')
     } else showToast("Couldn't reset the default look")
   }
@@ -3875,6 +3919,7 @@ export function Preview({
   const outside = (b?: Box | null) => !!b && (b.x < -1e-4 || b.y < -1e-4 || b.x + b.w > 1 + 1e-4 || b.y + b.h > 1 + 1e-4)
   const spill = doc.layers.some((l) => outside(l.box) || outside(l.mainBox)) || clips.some((c) => outside(c.box))
 
+  const framed = active.cover.enabled && !active.device
   const stageEl = (
     <div
       className={dropOn ? 'stage dropping' : 'stage'}
@@ -3888,12 +3933,13 @@ export function Preview({
       {...(exportMode ? {} : dropProps)}
     >
       {imageLayer(look) && <div className="bg-image" style={imageLayer(look)!} />}
-      <div className={`screen${spill ? ' spill' : ''}${active.device ? ' device-on' : ''}`} ref={screenRef} style={layoutFrame.screen}>
+      <div className={`screen${spill ? ' spill' : ''}${active.device ? ' device-on' : ''}${framed ? ' framed' : ''}`} ref={screenRef} style={{ ...layoutFrame.screen, ['--win-r' as string]: `${look.radius}cqw`, ['--win-shadow' as string]: layoutFrame.screen.boxShadow }}>
         <div className="main-box" ref={mainRef}>
         <div className="zoom" ref={zoomRef}>
           <canvas ref={fillRef} className="fill" width={fillW} height={Math.max(1, Math.round(fillW / screenAspect))} style={{ display: 'none' }} />
           {active.device && <DeviceShadow device={active.device} areaAspect={screenAspect} aspect={aspectOf(active)} />}
-          <div className="content" ref={contentRef} onPointerDown={exportMode || commenting ? undefined : (e) => pressOnVideo(e, 'clip')}>
+          {framed && <div className="frame-window" ref={winRef} aria-hidden />}
+          <div className="content" data-frame-media ref={contentRef} onPointerDown={exportMode || commenting ? undefined : (e) => pressOnVideo(e, 'clip')}>
             {Array.from({ length: POOL }, (_, k) => (
               <video
                 key={k}
@@ -3906,10 +3952,10 @@ export function Preview({
                 style={{ visibility: 'hidden' }}
               />
             ))}
-            {active.cover.enabled && <BrowserHeader cover={active.cover} />}
             <MaskLayer masks={doc.edit.boxes ?? []} aspect={aspectOf(active)} selectedId={selected?.kind === 'mask' ? selected.id : null} register={maskRef} onPress={exportMode || commenting ? undefined : pressMask} />
             <canvas ref={canvasRef} width={1600} height={900} />
           </div>
+          {framed && <BrowserHeader cover={active.cover} barRef={barRef} main />}
           {active.device && <DeviceBezel device={active.device} areaAspect={screenAspect} aspect={aspectOf(active)} />}
           {aim && (
             <div
@@ -3925,8 +3971,8 @@ export function Preview({
           <canvas ref={ghostFillRef} className="fill" width={fillW} height={Math.max(1, Math.round(fillW / screenAspect))} style={{ display: 'none' }} />
           <div className="content" ref={ghostContentRef}>
             <video ref={ghostVidRef} preload="auto" playsInline muted />
-            {ghostClip?.cover.enabled && <BrowserHeader cover={ghostClip.cover} />}
           </div>
+          {ghostClip?.cover.enabled && !ghostClip.device && <BrowserHeader cover={ghostClip.cover} barRef={ghostBarRef} />}
           {ghostClip?.device && <DeviceBezel device={ghostClip.device} areaAspect={screenAspect} aspect={aspectOf(ghostClip)} />}
         </div>
         </div>
@@ -4060,7 +4106,8 @@ export function Preview({
   // left either side of it: a wide 16:9 frame in a small window has none, and keeps the bar on top.
   const previewRef = useRef<HTMLDivElement>(null)
   const [viewH, setViewH] = useState(readView)
-  const [styleSection, setStyleSection] = useState<StyleSection>('look')
+  const [styleSection, setStyleSection] = useState<StyleSection | null>('look')
+  const [editOpen, setEditOpen] = useState<'zoom' | 'audio' | null>(null)
   // Edit and Style each start at the top of the area under the video.
   const workRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -4170,7 +4217,7 @@ export function Preview({
       src: mediaSrc(c.media, info.data),
       duration: info.data.video.duration,
       clicks: allClicksOf(c),
-      needsFit: !rectOf(c).full,
+      needsFit: !contentRect(screenAspect, aspectOf(c), c.fit).full,
       hasSound: !!info.data.video.hasAudio,
       tracks: recTracks(info.data).map((t) => t.source),
       keys: keysOf(info.data),
@@ -4219,34 +4266,55 @@ export function Preview({
 
   const stylePanel = (
     <StylePanel
-      {...{ look, setL, setLook, cover, setC, avatar, setAvatar, frameKind, setFrame, hasCursor, cursor, setCursor, hasKeys, keySet, setKeys, mixedShapes, setFill, pickImage, pickAvatar, styleIsDefault, resetStyle, hasDefault, saveAsDefault, resetDefault }}
+      {...{ look, setL, setLook, cover, setC, avatar, setAvatar, frameKind, setFrame, hasCursor, cursor, setCursor, hasKeys, keySet, setKeys, mixedShapes, setFill, pickImage, pickAvatar, styleIsDefault, resetStyle, canvasIsDefault, resetCanvas, windowIsDefault, resetWindow }}
       section={styleSection}
       setSection={setStyleSection}
-      narrow={!sides}
       clipLabel={multi ? clipLabel : null}
       device={focus.device}
+      videoH={infoOf(focus.media).data.video.height}
       frameIsDefault={coverIsDefault && !focus.device}
       resetFrame={() => setClips((cs) => cs.map((c) => (c.id === focus.id ? { ...c, cover: defaultCover(focusInfo.data), device: undefined } : c)))}
       fades={{ in: doc.fades?.in ?? 0, out: doc.fades?.out ?? 0 }}
       setFades={(patch) => setFades((f) => ({ ...f, ...patch }))}
-      preset={{ applied: appliedPreset(presetState()), apply: applyStylePreset }}
+      preset={{ applied: appliedPreset(presetState()), apply: applyStylePreset, starred, star: (id) => void starPreset(id) }}
     />
   )
-  // Play and the scrub bar, under the video in Style.
-  const stylePlay = (
-    <div className="controls style-play">
-      {playBtn}
-      <input
-        className="scrub"
-        type="range"
-        min={0}
-        max={lay.total}
-        step={0.01}
-        value={Math.min(Math.max(time, 0), lay.total)}
-        onChange={(e) => seekProject(Number(e.target.value))}
-        aria-label="Move through the video"
-        style={{ ['--pos' as string]: `${(time / Math.max(lay.total, 0.01)) * 100}%` }}
-      />
+  // Audio and Auto zoom live in the left column, under Edit's Sound and Zoom tools (clicking a tool opens its settings).
+  const editSettings = (
+    <div className="edit-settings">
+      <AccSection title="Auto zoom" open={editOpen === 'zoom'} onToggle={() => setEditOpen((o) => (o === 'zoom' ? null : 'zoom'))} onReset={() => setZoom({ ...DEFAULT_ZOOM })} resetDisabled={zoomIsDefault}>
+        <AutoZoom
+          zoom={zoom}
+          set={set}
+          clicks={focusClicks.length}
+          clipLabel={multi ? clipLabel : null}
+          regenerate={() => regenerate()}
+          sampleClicks={focusInfo.realClicks.length === 0 && focusInfo.testClicks.length > 0}
+          useSample={focus.useTest}
+          setUseSample={(on) => {
+            patchClip(focus.id, { useTest: on })
+            regenerate(on)
+          }}
+        />
+      </AccSection>
+      <AccSection title="Audio" open={editOpen === 'audio'} onToggle={() => setEditOpen((o) => (o === 'audio' ? null : 'audio'))}>
+        <AudioPanel
+          edit={doc.edit}
+          setEdit={setProject}
+          clicks={clicksSetting}
+          setClicks={setClicks}
+          library={library}
+          refreshLibrary={refreshLibrary}
+          engine={engine.current!}
+          time={time}
+          total={lay.total}
+          onSelectMusic={(id) => {
+            setMode('edit')
+            setSelected({ kind: 'music', id })
+          }}
+          onPlaceSound={addSound}
+        />
+      </AccSection>
     </div>
   )
 
@@ -4558,30 +4626,33 @@ export function Preview({
       )}
       <div className="stage-row">
         {sides && (
-          <div className={`side-col left${mode === 'style' ? ' style' : ''}`}>
+          <div className="side-col left">
             {headLeft}
-            {mode === 'edit' && <div className="tools-host" ref={setSideToolsEl} />}
-            {mode === 'style' && stylePanel}
+            {mode === 'edit' ? (
+              <div className="col-body scroll">
+                <div className="tools-host" ref={setSideToolsEl} />
+                {editSettings}
+              </div>
+            ) : (
+              <div className="col-body">{stylePanel}</div>
+            )}
           </div>
         )}
         <div className="stage-block" style={sides ? { width: stageW } : undefined}>
           {stageWrapEl}
-          {mode === 'style' && stylePlay}
         </div>
         {sides && (
           <div className="side-col right">
             {headRight}
-            {mode === 'edit' && <div className="icons-host" ref={setSideIconsEl} />}
+            <div className="icons-host" ref={setSideIconsEl} />
           </div>
         )}
       </div>
-      {mode === 'edit' && (
-        <div className="transport">
-          <div className="transport-main" ref={setTransportEl} />
-          {!sides && <div className="tools-host" ref={setStripToolsEl} />}
-          {!sides && <div className="icons-host" ref={setStripIconsEl} />}
-        </div>
-      )}
+      <div className="transport">
+        <div className="transport-main" ref={setTransportEl} />
+        {!sides && mode === 'edit' && <div className="tools-host" ref={setStripToolsEl} />}
+        {!sides && <div className="icons-host" ref={setStripIconsEl} />}
+      </div>
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.pin, menu.sel)} onClose={() => setMenu(null)} label="At the playhead" />}
       {toast && (
         <div className={`toast ${toast.actions?.length ? 'with-actions' : ''}`} role="status">
@@ -4629,11 +4700,9 @@ export function Preview({
 
       {/* The page scrolls as a whole (no inner scroll boxes, no scroll bars). */}
       <div className="work" ref={workRef}>
-      {mode === 'edit' && (
-        <>
           <ProjectTimeline
             undo={{ can: canUndo, run: undo }}
-            hosts={{ transport: transportEl, tools: sides ? sideToolsEl : stripToolsEl, icons: sides ? sideIconsEl : stripIconsEl }}
+            hosts={{ transport: transportEl, tools: mode === 'edit' ? (sides ? sideToolsEl : stripToolsEl) : null, icons: sides ? sideIconsEl : stripIconsEl }}
             transport={
               <>
                 {playBtn}
@@ -4652,13 +4721,25 @@ export function Preview({
             }
             toolbar={
                 <div className="tl-toolbar">
-                  <button onClick={addZoom} title="Zoom in at the playhead">
+                  <button
+                    onClick={() => {
+                      addZoom()
+                      setEditOpen('zoom')
+                    }}
+                    title="Zoom in at the playhead"
+                  >
                     Zoom
                   </button>
                   <button onClick={addSpeed} title="Speed up or slow down a stretch at the playhead">
                     Speed
                   </button>
-                  <button onClick={() => addSound()} title="Put a sound effect at the playhead">
+                  <button
+                    onClick={() => {
+                      addSound()
+                      setEditOpen('audio')
+                    }}
+                    title="Put a sound effect at the playhead"
+                  >
                     Sound
                   </button>
                   <button
@@ -4954,85 +5035,7 @@ export function Preview({
           </section>
           )}
 
-          <AudioPanel
-            edit={doc.edit}
-            setEdit={setProject}
-            clicks={clicksSetting}
-            setClicks={setClicks}
-            library={library}
-            refreshLibrary={refreshLibrary}
-            engine={engine.current!}
-            time={time}
-            total={lay.total}
-            onSelectMusic={(id) => {
-              setMode('edit')
-              setSelected({ kind: 'music', id })
-            }}
-            onPlaceSound={addSound}
-          />
-
-          <details className="panel fold">
-            <summary>
-              <h3>Auto zoom settings</h3>
-            </summary>
-            <div className="fold-body">
-              <div className="row-actions">
-                <Toggle on={zoom.enabled} onChange={(on) => set('enabled', on)} label={zoom.enabled ? 'Zooms on' : 'Zooms off'} />
-                {focusClicks.length === 0 ? null : confirmRegen ? (
-                  <span className="row-actions confirm-inline" onKeyDown={(e) => e.key === 'Escape' && setConfirmRegen(false)}>
-                    <span className="muted small">Replace every zoom{multi ? ` in ${clipLabel.toLowerCase()}` : ''} with one at each click?</span>
-                    <button
-                      className="primary"
-                      autoFocus
-                      onClick={() => {
-                        regenerate()
-                        setConfirmRegen(false)
-                      }}
-                    >
-                      Replace zooms
-                    </button>
-                    <button onClick={() => setConfirmRegen(false)}>Cancel</button>
-                  </span>
-                ) : (
-                  <button onClick={() => setConfirmRegen(true)} title="Replaces all zooms with one at each click in the recording (Undo brings them back)">
-                    Put a zoom on every click{multi ? ` (${clipLabel.toLowerCase()})` : ''}
-                  </button>
-                )}
-                <button className="reset-btn" disabled={zoomIsDefault} onClick={() => setZoom({ ...DEFAULT_ZOOM })}>
-                  Reset
-                </button>
-              </div>
-              {/* Zooms ease with a spring (a project saved with another easing keeps it), and
-                  follow cursor is set per zoom in its pop-up. */}
-              <div className="fields" data-disabled={!zoom.enabled}>
-                <Slider label="Zoom level" value={zoom.level} min={ZOOM_MIN} max={ZOOM_MAX} step={0.1} unit="×" onChange={(v) => set('level', v)} />
-              </div>
-              <details className="more" data-disabled={!zoom.enabled}>
-                <summary>More</summary>
-                <div className="fields">
-                  <Slider label="Zoom in" value={zoom.easeIn} min={0.2} max={1.5} step={0.1} unit="s" onChange={(v) => set('easeIn', v)} />
-                  <Slider label="Hold after click" value={zoom.hold} min={0} max={3} step={0.1} unit="s" onChange={(v) => set('hold', v)} />
-                  <Slider label="Zoom out" value={zoom.easeOut} min={0.2} max={1.5} step={0.1} unit="s" onChange={(v) => set('easeOut', v)} />
-                </div>
-              </details>
-              {focusInfo.realClicks.length === 0 && focusInfo.testClicks.length > 0 && (
-                <label className="check inline" title="This recording has no clicks logged. Sample clicks let you try zooms.">
-                  <input
-                    type="checkbox"
-                    checked={focus.useTest}
-                    onChange={(e) => {
-                      patchClip(focus.id, { useTest: e.target.checked })
-                      regenerate(e.target.checked)
-                    }}
-                  />
-                  Use 4 sample clicks
-                </label>
-              )}
-            </div>
-          </details>
-        </>
-      )}
-
+      {!sides && mode === 'edit' && editSettings}
       {mode === 'style' && !sides && <div className="style-narrow">{stylePanel}</div>}
       </div>
     </div>

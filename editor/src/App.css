@@ -3994,12 +3994,17 @@ body.box-dragging * {
 }
 /* Zoomed in, a row cuts off what runs past its ends instead of spilling into the gutter.
    (overflow-x: clip, not hidden or clip-path: those would trap the pop-ups' stacking.) */
-.ptl .tl-ruler,
-.ptl .ov-tracks,
-.ptl .ptl-clips,
-.ptl .tl-lane {
+.ptl .tl-ruler {
   overflow-x: clip;
   overflow-clip-margin: 3px;
+}
+/* 20 Dec (Ellie: "don't cut off the purple line on the edge"): the rows are clipped by one box that reaches 4px
+   past each end of the track, so a selected clip's 2px outline at the first or last edge shows whole. The rows
+   inside keep the track's width. */
+.ptl .tl-rows {
+  margin-inline: -4px;
+  padding-inline: 4px;
+  overflow-x: clip;
 }
 .ptl .tl-gutter {
   position: absolute;
@@ -7117,4 +7122,26 @@ aside li.active {
 /* Text rows are white like every other row. */
 .timeline.ptl.light .tl-stripe {
   background: #fff;
+}
+
+/* ---- 20 Dec: browser bar on top of the recording (frameRect.ts). The window (bar + recording) carries the radius
+   and shadow; the area behind it is the background. ---- */
+.screen.framed {
+  background: transparent;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.frame-window {
+  position: absolute;
+  border-radius: var(--win-r);
+  box-shadow: var(--win-shadow);
+  pointer-events: none;
+}
+.screen.framed .chrome {
+  border-radius: var(--win-r) var(--win-r) 0 0;
+}
+.screen.framed [data-frame-media] {
+  border-radius: 0 0 var(--win-r) var(--win-r);
+  overflow: hidden;
+  background: #000;
 }

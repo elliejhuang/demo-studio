@@ -1,3 +1,6 @@
+import type { Ref } from 'react'
+import type { FrameRects } from './frameRect'
+
 export type AvatarKind = 'none' | 'dot' | 'initial' | 'image'
 
 // The profile picture at the right of the header. Optional in saved files: without one the
@@ -13,7 +16,8 @@ export const DEFAULT_AVATAR: Avatar = { kind: 'dot', color: '#8ab4f8', letter: '
 
 export interface Cover {
   enabled: boolean
-  height: number
+  height: number // % of the recording's height (older projects); the Style panel shows pixels
+  y?: number // gap to the recording in recording pixels: 0 touches it, negative overlaps it (frameRect.ts)
   theme: 'light' | 'dark'
   label: string
   url: string
@@ -45,9 +49,35 @@ function AvatarMark({ avatar }: { avatar: Avatar }) {
 
 const icon = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
 
-export function BrowserHeader({ cover }: { cover: Cover }) {
+// Puts the bar where frameRect says (fractions of the area), and the window behind bar and recording (its
+// shadow). The bar's text and icons scale with its width.
+export function placeBar(el: HTMLElement | null, win: HTMLElement | null, r: FrameRects | null) {
+  const b = r?.bar
+  if (win) {
+    win.style.display = r ? '' : 'none'
+    if (r) {
+      const top = Math.min(b ? b.y : 1, r.media.y)
+      const bottom = Math.max(b ? b.y + b.h : 0, r.media.y + r.media.h)
+      win.style.left = `${r.media.x * 100}%`
+      win.style.width = `${r.media.w * 100}%`
+      win.style.top = `${top * 100}%`
+      win.style.height = `${(bottom - top) * 100}%`
+    }
+  }
+  if (!el) return
+  el.style.display = b ? '' : 'none'
+  if (!b) return
+  el.style.left = `${b.x * 100}%`
+  el.style.top = `${b.y * 100}%`
+  el.style.width = `${b.w * 100}%`
+  el.style.height = `${b.h * 100}%`
+  el.style.right = 'auto'
+  el.style.setProperty('--u', `${1.136 * b.w}cqw`)
+}
+
+export function BrowserHeader({ cover, barRef, main }: { cover: Cover; barRef?: Ref<HTMLDivElement>; main?: boolean }) {
   return (
-    <div className={`chrome ${cover.theme}`} style={{ height: `${cover.height}%` }}>
+    <div className={`chrome ${cover.theme}`} ref={barRef} {...(main ? { 'data-frame-bar': '' } : {})}>
       <div className="chrome-tabs">
         <span className="dots">
           <i />

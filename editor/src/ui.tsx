@@ -82,7 +82,15 @@ export function Slider(props: {
 // A colour you pick: a swatch of the colour on a flat grey button, which opens the system
 // colour picker. The real <input type="color"> lies invisibly on top, so it gets the click
 // and the keyboard focus, and the picker opens where the button is.
-export function ColorSwatch(props: { value: string; onChange: (v: string) => void; label: string; showHex?: boolean }) {
+// `bare`: just the colour square (the picker itself) and, with showHex, its code; no label text (the name stays for screen readers).
+export function ColorSwatch(props: { value: string; onChange: (v: string) => void; label: string; showHex?: boolean; bare?: boolean }) {
+  if (props.bare)
+    return (
+      <label className="color-swatch bare" title={`${props.label}: ${props.value.toUpperCase()}`}>
+        <input type="color" value={props.value} onChange={(e) => props.onChange(e.target.value)} aria-label={props.label} />
+        {props.showHex && <span className="hex">{props.value.toUpperCase()}</span>}
+      </label>
+    )
   return (
     <label className="color-swatch" title={`${props.label}: ${props.value.toUpperCase()}`}>
       <input type="color" value={props.value} onChange={(e) => props.onChange(e.target.value)} aria-label={props.label} />
