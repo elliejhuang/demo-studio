@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { fmt } from './edit'
 import { Slider, Toggle } from './ui'
 import { MIN_GLIDE, resolveZoom, ZOOM_MAX, ZOOM_MIN, type PanPoint, type Zoom, type ZoomSettings } from './zoom'
@@ -69,10 +69,23 @@ export function zoomOfSel(zooms: Zoom[], sel: Sel | null, clipId?: string): Zoom
 
 export const MIN_TOTAL = 0.2 // a zoom can drop any of its three parts, but never be shorter than this
 
-// The ref every pop-up hangs on. It used to scroll the pop-up into view once it had appeared, which
-// moved the viewport under the user whenever they picked something; the view is never moved for them now.
-export function useReveal() {
-  return useRef<HTMLDivElement>(null)
+// The ref every pop-up hangs on. It never moves the page under the user. Given the pop-up's style, it also keeps
+// the pop-up on screen: one that would run past the bottom (or top) of the window slides up (or down) until it
+// is about 10px inside, so every field can be reached.
+export function useReveal(style?: React.CSSProperties) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    const down = Number(style?.top)
+    const host = el?.offsetParent
+    if (!el || !host || !Number.isFinite(down)) return
+    const top = host.getBoundingClientRect().top + down
+    const lo = 10 // a little more than 8, so a fractional height still lands inside
+    const hi = window.innerHeight - 10
+    const shift = top + el.offsetHeight > hi ? Math.max(hi - el.offsetHeight - top, lo - top) : top < lo ? lo - top : 0
+    el.style.top = `${down + shift}px`
+  })
+  return ref
 }
 
 
@@ -95,7 +108,7 @@ export function ZoomPopover(props: {
   const pans = [...(zoom.pans ?? [])].sort((a, b) => a.t - b.t)
   const r = resolveZoom(zoom, defaults)
   const edited = zoom.level !== undefined || zoom.easeIn !== undefined || zoom.hold !== undefined || zoom.easeOut !== undefined
-  const ref = useReveal()
+  const ref = useReveal(props.style)
   return (
     <div className="tl-pop" style={props.style} ref={ref}>
       <div className="pop-head">
@@ -216,7 +229,7 @@ export const TIME_LAPSE_RATE = 8
 // `mute`: the clip's own sound is off in this section (a time-lapse). Time-lapse sets 8× and
 // mutes it; the Sound switch turns it back on.
 export function SpeedPopover(props: { rate: number; mute?: boolean; style: React.CSSProperties; onChange: (rate: number) => void; onMute?: (mute: boolean) => void }) {
-  const ref = useReveal()
+  const ref = useReveal(props.style)
   const lapse = props.rate === TIME_LAPSE_RATE && !!props.mute
   return (
     <div className="tl-pop" style={props.style} ref={ref}>

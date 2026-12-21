@@ -21,7 +21,7 @@ import { Waveform } from './Waveform'
 import { chapters, chapterTime } from './chapters'
 import { isHiddenKey, parseKeyId, trackSound, withTrackSound, type KeyPress, type TrackSource } from './recorder'
 import { KeyPopover, KeyTicks, TakeSoundRows } from './RecorderTimeline'
-import { insertRow, raiseRow, readOrder, ROW_IDS, ROW_NAMES, sameOrder, ORDER_KEY, type RowId } from './rows'
+import { insertRow, readOrder, ROW_IDS, ROW_NAMES, sameOrder, ORDER_KEY, type RowId } from './rows'
 import { volumeLabel, type ClipAudio } from './detach'
 import { GAP_FRAME, gapSnap } from './gapSnap'
 
@@ -138,8 +138,6 @@ interface Props {
   onAddFiles: (files: File[], to?: number) => void
   onAddLayerFiles: (files: File[], at: number, track: number) => void
   hoverSave: () => void
-  // A row to bring up under the clips (a toolbar button that picked something already there).
-  raise?: { row: 'zoom'; n: number } | null
   hoverRestore: () => void
   hoverCommit: () => void
   library: LibraryItem[]
@@ -847,43 +845,7 @@ export function ProjectTimeline(p: Props) {
   const speedTop = tops.speed
   const textTop = tops.text
   const soundTop = tops.sound
-  // Whatever you just added (a zoom, a speed section, text, a sound, detached audio) brings its
-  // row up to just under the clips, so it's in view; the new order is kept like a dragged one.
-  // "Just added" is a selection of something that appeared in the last second and a half
-  // (adding selects it, sometimes a render or two later); each item raises its row once.
-  const seenItems = useRef<Map<string, number> | null>(null)
-  const raised = useRef(new Set<string>())
-  useEffect(() => {
-    const keys: string[] = []
-    for (const c of clips) {
-      for (const z of c.edit.zooms) keys.push(`zoom:${c.id}:${z.id}`)
-      for (const x of c.edit.speeds) keys.push(`speed:${c.id}:${x.id}`)
-    }
-    for (const o of project.overlays) keys.push(`text:${o.id}`)
-    for (const m of project.boxes ?? []) keys.push(`mask:${m.id}`)
-    for (const x of project.sounds) keys.push(`sound:${x.id}`)
-    for (const m of project.music) keys.push(`music:${m.id}`)
-    for (const a of project.audio ?? []) keys.push(`audio:${a.id}`)
-    const first = !seenItems.current
-    const seen = seenItems.current ?? new Map<string, number>()
-    seenItems.current = seen
-    const now = performance.now()
-    for (const k of keys) if (!seen.has(k)) seen.set(k, first ? -Infinity : now)
-    if (!selected) return
-    const key = selected.kind === 'zoom' || selected.kind === 'speed' ? `${selected.kind}:${selected.clip}:${selected.id}` : `${selected.kind}:${selected.id}`
-    const row: RowId | undefined = ({ zoom: 'zoom', speed: 'speed', text: 'text', mask: 'text', sound: 'sound', music: 'sound', audio: 'audio' } as Partial<Record<Sel['kind'], RowId>>)[selected.kind]
-    const born = seen.get(key)
-    if (!row || born === undefined || now - born > 1500 || raised.current.has(key)) return
-    raised.current.add(key)
-    const next = raiseRow(rowOrder, row)
-    if (!sameOrder(next, rowOrder)) keepOrder(next)
-  })
-  useEffect(() => {
-    if (!p.raise) return
-    const next = raiseRow(rowOrder, p.raise.row)
-    if (!sameOrder(next, rowOrder)) keepOrder(next)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.raise?.n])
+  // The lanes keep their order when you add things (Zoom, Speed, Text, Sound); only a drag by the grip changes it.
   // The rows as they are now, for drags that started a few renders ago.
   const rows = useRef({ tracks, mainTop, ovTop, ovH })
   rows.current = { tracks, mainTop, ovTop, ovH }
@@ -2159,7 +2121,7 @@ export function ProjectTimeline(p: Props) {
   useEffect(() => {
     if (!selected) return
     const onDown = (e: PointerEvent) => {
-      if (!(e.target as Element).closest('.timeline, .ov, .aim, .layer-card, .box-mover, .box-handle, .floating-card, .ctx-menu')) setSelected(null)
+      if (!(e.target as Element).closest('.timeline, .ov, .aim, .layer-card, .box-mover, .box-handle, .floating-card, .ctx-menu, .keeps-sel')) setSelected(null)
     }
     document.addEventListener('pointerdown', onDown)
     return () => document.removeEventListener('pointerdown', onDown)
@@ -2536,7 +2498,7 @@ export function ProjectTimeline(p: Props) {
                 data-key={t.key}
                 style={box}
                 onPointerDown={pressTile(t, k)}
-                title={`${m.name} · ${(t.end - t.start).toFixed(1)}s. Click to select it, double-click for its settings, drag to move it, drag it up to put it on top of the video, Delete to take it out.`}
+                title="Drag to move. Double-click for settings."
               >
                 <Filmstrip src={m.src} a={t.a} b={t.b} widthPx={tilePx} leftPx={((t.start - vs) / vlen) * w} viewPx={w} />
                 <Waveform media={t.clip.media} on={(m.hasSound && t.clip.edit.videoSound.on) || (!!m.tracks?.includes('mic') && trackSound(t.clip.edit, 'mic').on)} a={t.a} b={t.b} speeds={t.clip.edit.speeds} widthPx={((t.end - t.start) / vlen) * w} />
@@ -3516,7 +3478,7 @@ function ClipsPopover(props: {
 // A marker's pop-up: its name, which is its YouTube chapter title, and Copy chapters (every
 // marker as a chapter list for the video's description), with what YouTube would refuse.
 function MarkerPopover(props: { marker: Marker; markers: Marker[]; total: number; style: React.CSSProperties; onLabel: (label: string) => void }) {
-  const ref = useReveal()
+  const ref = useReveal(props.style)
   const [copied, setCopied] = useState(false)
   const ch = chapters(props.markers, props.total)
   return (
@@ -3570,7 +3532,7 @@ function JoinPopover(props: {
   onPointerEnter?: () => void
   onPointerLeave?: () => void
 }) {
-  const ref = useReveal()
+  const ref = useReveal(props.style)
   const t = props.transition
   const look = t && t.kind !== 'cut' ? t : undefined
   // A change keeps the sound shifts; a straight cut with none is no transition at all.
@@ -3682,7 +3644,7 @@ function MoreGlyph() {
 
 // A click's pop-up: take a click you didn't mean out of the video, or bring it back.
 function ClickPopover(props: { at: number; hidden: boolean; style: React.CSSProperties; onHide: (hide: boolean) => void }) {
-  const ref = useReveal()
+  const ref = useReveal(props.style)
   return (
     <div className="tl-pop click-pop" style={props.style} ref={ref}>
       <div className="pop-head">

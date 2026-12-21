@@ -62,7 +62,7 @@ export function KeyTicks(props: {
 
 // A shortcut's pop-up.
 export function KeyPopover(props: { label: string; at: number; hidden: boolean; style: React.CSSProperties; onHide: (hide: boolean) => void }) {
-  const ref = useReveal()
+  const ref = useReveal(props.style)
   return (
     <div className="tl-pop click-pop" style={props.style} ref={ref}>
       <div className="pop-head">
