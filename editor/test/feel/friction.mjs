@@ -305,7 +305,8 @@ const checks = [
     await sleep(300)
     const d = await snap()
     MOCK.exp = { state: 'done', name: P.main, file: `${P.main}.mp4` }
-    const done = await until(() => !!document.querySelector('button[aria-label="Show in Finder"]'), null, 8000)
+    // 21 Dec (Ellie approved): Finder/Copy moved into the Export panel, so "finished" is also Export's done state.
+    const done = await until(() => !!document.querySelector('button[aria-label="Show in Finder"], button[aria-label="Export"][title^="Exported"]'), null, 8000)
     if (!done) fails.push('no "Show in Finder" after the export finished')
     await sleep(300)
     const z = await snap()

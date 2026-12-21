@@ -255,13 +255,13 @@ export function AudioPanel(props: {
   // "Find music" / "Find sounds", which becomes the search box in the same place.
   const finder = (k: Kind) =>
     finding === k ? (
-      <form className={leaving ? 'audio-search leaving' : 'audio-search'} onSubmit={search} role="search" title="Free Creative Commons audio from Openverse">
+      <form className={leaving ? 'audio-search leaving' : 'audio-search'} onSubmit={search} role="search">
         <SearchGlyph />
         <input
           autoFocus
           value={q}
           aria-label={k === 'music' ? 'Search free music' : 'Search free sounds'}
-          placeholder={k === 'music' ? 'Search music: upbeat, lo-fi, calm…' : 'Search sounds: whoosh, click, chime…'}
+          placeholder={k === 'music' ? 'Search free music' : 'Search free sounds'}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {

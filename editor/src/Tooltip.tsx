@@ -26,6 +26,9 @@ export function Tooltips() {
     let hiddenAt = 0
     let pressed: HTMLElement | null = null // pressed while shown: no tooltip again until left
     let at: { x: number; y: number } | null = null // the pointer, or null for keyboard focus
+    // Where the pointer was pressed, until it moves: what appears under it after that (a menu closing, a
+    // pop-up opening) is not something it moved onto, so it gets no tooltip.
+    let still: { x: number; y: number } | null = null
     // Which aria-label we added (an element named only by its title keeps that name).
     const named = new WeakSet<HTMLElement>()
 
@@ -117,12 +120,14 @@ export function Tooltips() {
       if (e.pointerType === 'touch') return
       const el = owner(e.target)
       if (el === cur) return
+      if (still && Math.hypot(e.clientX - still.x, e.clientY - still.y) < 4) return leave()
       if (pressed && pressed !== el) pressed = null
       if (el) enter(el, { x: e.clientX, y: e.clientY })
       else leave()
     }
     // While waiting to show, follow the pointer, so the tooltip appears where it is now.
     const onMove = (e: PointerEvent) => {
+      if (still && Math.hypot(e.clientX - still.x, e.clientY - still.y) >= 4) still = null
       if (cur && !shown && at) at = { x: e.clientX, y: e.clientY }
     }
     const onOut = (e: PointerEvent) => {
@@ -132,6 +137,7 @@ export function Tooltips() {
     const onDown = (e: PointerEvent) => {
       const el = owner(e.target)
       pressed = el
+      still = { x: e.clientX, y: e.clientY }
       hide()
       hiddenAt = 0 // the next tooltip waits again
     }

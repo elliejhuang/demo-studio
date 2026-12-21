@@ -80,18 +80,32 @@ export function useReveal(style?: React.CSSProperties) {
     const down = Number(style?.top)
     const host = el?.offsetParent
     if (!el || !host || !Number.isFinite(down)) return
-    const base = host.getBoundingClientRect().top
-    const top = base + down
-    const lo = 10 // a little more than 8, so a fractional height still lands inside
-    const hi = window.innerHeight - 10
+    // A pop-up stays inside the timeline (.ptl): never over the Edit column or the video above it.
+    const hr = host.getBoundingClientRect()
+    const box = (host.closest('.ptl') ?? host).getBoundingClientRect()
+    const lo = Math.max(box.top, 10) // 10, not 8: a fractional height still lands inside the window
+    const hi = Math.min(box.bottom, window.innerHeight - 10)
     const h = el.offsetHeight
+    const w = el.offsetWidth
+    const top = hr.top + down
     let shift = 0
     if (top + h > hi) {
-      // The lane it hangs from: the one whose bottom is just above the pop-up.
+      // Over the lane it hangs from if that fits, so it never covers its own block; else as low as fits.
       const lane = [...host.querySelectorAll('.tl-lane, .ptl-clips')].map((e) => e.getBoundingClientRect()).find((r) => Math.abs(r.bottom + 8 - top) < 3)
-      shift = lane && lane.top - 8 - h >= lo ? lane.top - 8 - h - top : Math.max(hi - h - top, lo - top)
+      shift = lane && lane.top - 8 - h >= lo ? lane.top - 8 - h - top : Math.max(hi - h, lo) - top
     } else if (top < lo) shift = lo - top
     el.style.top = `${down + shift}px`
+    // Sideways: inside the timeline's edges, and clear of the selected block when it would cover it.
+    const left = el.offsetLeft
+    const fit = (x: number) => Math.min(Math.max(x, box.left), Math.max(box.left, box.right - w))
+    let x = fit(hr.left + left)
+    const y0 = top + shift
+    const blk = [...host.querySelectorAll('.tl-block.on')].map((b) => b.getBoundingClientRect()).find((r) => r.bottom > y0 && r.top < y0 + h && r.right > x && r.left < x + w)
+    if (blk) {
+      if (blk.right + 8 + w <= box.right) x = blk.right + 8
+      else if (blk.left - 8 - w >= box.left) x = blk.left - 8 - w
+    }
+    if (Math.abs(x - hr.left - left) > 0.5) el.style.left = `${x - hr.left}px`
   })
   return ref
 }
