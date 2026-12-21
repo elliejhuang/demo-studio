@@ -183,7 +183,9 @@ const checks = [
     await page.mouse.wheel(0, 400)
     await sleep(400)
     const y1 = await ev(() => window.scrollY + document.querySelector('main').scrollTop)
-    return [y1 - r0.y >= T.scrollMin && !r0.inner.length, `moved ${(y1 - r0.y).toFixed(0)}px (room ${r0.room}px); inner scrollers: ${r0.inner.join(', ') || 'none'}`]
+    // 20 Dec (Ellie): nothing sits below the timeline any more (Audio and Auto zoom moved into the
+    // column), so with no room to scroll the page must simply not need to; the timeline is still in no scroll box.
+    return [(r0.room <= 1 || y1 - r0.y >= T.scrollMin) && !r0.inner.length, `moved ${(y1 - r0.y).toFixed(0)}px (room ${r0.room}px); inner scrollers: ${r0.inner.join(', ') || 'none'}`]
   }],
   ['No scrollbars anywhere', 'every scrolling box hides its bar (scrollbar-width: none or ::-webkit-scrollbar 0)', async () => {
     const r = await ev(() => { const bad = []; for (const e of [document.documentElement, document.body, ...document.querySelectorAll('*')]) { const cs = getComputedStyle(e); if (!/(auto|scroll|overlay)/.test(cs.overflowY + cs.overflowX)) continue; if (e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1) continue; const wk = getComputedStyle(e, '::-webkit-scrollbar'); const hidden = cs.scrollbarWidth === 'none' || wk.display === 'none' || parseFloat(wk.width) === 0; if (!hidden) bad.push(e.tagName.toLowerCase() + (e.className && typeof e.className === 'string' ? '.' + e.className.split(' ')[0] : '')) } return bad })
@@ -279,7 +281,7 @@ const checks = [
     return [spread <= T.alignTol && rs <= T.alignTol, `left edges ${lefts.map((v) => v.toFixed(1)).join(' / ')} (spread ${spread.toFixed(1)}); right edges ${rights.map((v) => v.toFixed(1)).join(' / ')}; How it works x ${r.help ? r.help.x.toFixed(1) : 'n/a'}`]
   }],
   ['Alignment: editor column', `timeline and panels share both edges (±${T.alignTol}px); the video sits right, next to the icon column (20 Dec, Ellie: was centred); side columns start level with the video`, async () => {
-    const r = await ev(() => { const q = (e) => window.__r.rect(e); const panels = [...document.querySelectorAll('section.panel, details.panel')].map(q); const l = document.querySelector('.side-col.left > *'), rr = document.querySelector('.side-col.right > *'); return { s: q(document.querySelector('.stage-wrap')), t: q(document.querySelector('.timeline.ptl')), panels, lt: l && q(l).y, rt: rr && q(rr).y, rc: document.querySelector('.side-col.right') && q(document.querySelector('.side-col.right')).x } })
+    const r = await ev(() => { const q = (e) => window.__r.rect(e); const panels = [...document.querySelectorAll('section.panel, details.panel')].filter((e) => !e.closest('.side-col')).map(q); /* 20 Dec (Ellie): Audio and Auto zoom moved into the left column, which has its own edges (ramp 25) */ const l = document.querySelector('.side-col.left > *'), rr = document.querySelector('.side-col.right > *'); return { s: q(document.querySelector('.stage-wrap')), t: q(document.querySelector('.timeline.ptl')), panels, lt: l && q(l).y, rt: rr && q(rr).y, rc: document.querySelector('.side-col.right') && q(document.querySelector('.side-col.right')).x } })
     const xs = [r.t.x, ...r.panels.map((p) => p.x)], rs = [r.t.r, ...r.panels.map((p) => p.r)]
     const spread = Math.max(...xs) - Math.min(...xs), rspread = Math.max(...rs) - Math.min(...rs)
     const dCentre = Math.abs((r.rc ?? r.t.r) - r.s.r) > 16 || (r.rc ?? r.t.r) < r.s.r ? 99 : 0
