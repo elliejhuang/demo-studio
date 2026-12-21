@@ -246,6 +246,35 @@ const checks = [
     }
     return [bad.length === 0, bad.length ? `${bad.join(' | ')} (${got.join('; ')})` : got.join('; ')]
   }],
+  // Added 20 Dec after grader round 1: room was measured after scrolling, so a Look that hides rows under a scroll passed.
+  ['Look shows everything at rest', 'at 1440x900 and 1280x800, the open Look section shows every control and Reset without scrolling (each inside the visible column, no scroller with hidden content)', async () => {
+    const bad = []; const got = []
+    for (const [w, h] of [[1440, 900], [1280, 800]]) {
+      await open({ frame: 'browser' }, w, h); await mode('Style')
+      await ev(() => { const b = [...document.querySelectorAll('.side-col.left button[aria-expanded]')].find((b) => b.textContent.trim() === 'Look'); if (b && b.getAttribute('aria-expanded') !== 'true') b.click() })
+      await sleep(400)
+      const r = await ev(() => {
+        const hd = [...document.querySelectorAll('.side-col.left button[aria-expanded]')].find((b) => b.textContent.trim() === 'Look')
+        if (!hd) return { err: 'no Look header' }
+        const body = (hd.getAttribute('aria-controls') && document.getElementById(hd.getAttribute('aria-controls'))) || hd.nextElementSibling
+        const col = document.querySelector('.side-col.left').getBoundingClientRect()
+        let hiddenScroll = 0
+        for (const e of [body, ...body.querySelectorAll('*')]) if (/auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1) hiddenScroll = Math.max(hiddenScroll, e.scrollHeight - e.clientHeight)
+        const ctrls = [...body.querySelectorAll('button, input, select, [role=switch]')].filter((e) => e.getBoundingClientRect().width > 0)
+        let out = 0
+        for (const e of ctrls) {
+          const rr = e.getBoundingClientRect(); let top = col.top, bot = col.bottom
+          for (let a = e.parentElement; a && a !== document.body; a = a.parentElement) { const cs = getComputedStyle(a); if (/auto|scroll|hidden|clip/.test(cs.overflowY)) { const ar = a.getBoundingClientRect(); top = Math.max(top, ar.top); bot = Math.min(bot, ar.bottom) } }
+          if (rr.top < top - 1 || rr.bottom > bot + 1) out++
+        }
+        return { n: ctrls.length, out, hiddenScroll }
+      })
+      if (r.err) throw new Error(r.err)
+      if (r.out || r.hiddenScroll) bad.push(`${w}: ${r.out} of ${r.n} controls clipped, ${f(r.hiddenScroll)}px hidden under a scroll`)
+      else got.push(`${w}: all ${r.n} visible`)
+    }
+    return [bad.length === 0, bad.length ? bad.join(' | ') : got.join('; ')]
+  }],
   ['Unit tests cover the single-box rect and the gap snap; size limits', 'a test mentions single-box / frameBox and one mentions gapSnap; Preview.tsx <=5100 lines; new src files <=400', async () => {
     const lines = (p) => fs.readFileSync(p, 'utf8').split('\n').length
     const files = []; const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) { if (e.name !== 'node_modules') walk(p) } else if (/\.test\.[tj]sx?$/.test(e.name)) files.push(p) } }
