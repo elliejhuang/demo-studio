@@ -207,7 +207,7 @@
   min-height: 0;
 }
 .acc.open {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
 }
 .acc-head {
   box-sizing: border-box;
@@ -216,7 +216,7 @@
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  height: 26px;
+  height: 24px;
   padding: 0 12px;
   border: 0;
   border-radius: 8px;
@@ -247,24 +247,20 @@
 .acc-body {
   box-sizing: border-box;
   display: flex;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   flex-direction: column;
-  gap: 6px;
   min-height: 0;
-  margin: 2px 0 4px;
-  padding: 8px 12px 0;
-  overflow-y: auto;
+  margin: 1px 0 3px;
+  padding: 6px 12px 0;
   border-radius: 10px;
   background: #fff;
 }
 .acc-foot {
-  position: sticky;
-  bottom: 0;
   display: flex;
   flex: none;
   justify-content: flex-end;
-  margin: auto -4px 0 0;
-  padding: 0 0 4px;
+  margin: 0 -4px 0 0;
+  padding: 0 0 2px;
   background: #fff;
 }
 .text-reset {
@@ -284,7 +280,7 @@
   color: #1a1a1a;
 }
 .text-reset:disabled {
-  opacity: 0.45;
+  color: #8a8a8a;
   cursor: default;
 }
 .style-panel.narrow,
@@ -637,14 +633,14 @@
 }
 
 /* Audio and Auto zoom inside the column: the accordion's card is the panel, so the panel drops its own box and title. */
-.acc-body > .panel {
+.acc-body .acc-scroll > .panel {
   padding: 0;
   border: 0;
   border-radius: 0;
   box-shadow: none;
   background: #fff;
 }
-.acc-body > .panel > .panel-head {
+.acc-body .acc-scroll > .panel > .panel-head {
   display: none;
 }
 
@@ -736,4 +732,32 @@
     min-width: 98px;
     max-width: 98px;
   }
+}
+
+/* The scrolling part of a body (Reset stays below it) and of Edit's column fade out while there is more below. */
+.acc-scroll {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+}
+.acc-scroll > * {
+  flex: none;
+}
+.acc-scroll.more,
+.col-body.scroll.more {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent);
+}
+.preset-chips {
+  margin-bottom: 8px;
+}
+.preset-chips .preset {
+  background: #fff;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+}
+.preset-chips .preset.on {
+  background: #e5e5e5;
 }

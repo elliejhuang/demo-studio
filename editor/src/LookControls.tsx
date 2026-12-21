@@ -29,9 +29,9 @@ export function LookControls(p: LookProps) {
   return (
     <>
       <div className="chips preset-chips" role="group" aria-label="Style presets">
-        {PRESETS.map((x) => (
+        {PRESETS.filter((x) => x.id !== 'none').map((x) => (
           <span key={x.id} className={`preset${p.preset.applied === x.id ? ' on' : ''}`}>
-            <button title={x.note} aria-pressed={p.preset.applied === x.id} onClick={() => p.preset.apply(x.id)}>
+            <button title={x.note} aria-pressed={p.preset.applied === x.id} onClick={() => p.preset.apply(p.preset.applied === x.id ? 'none' : x.id)}>
               {x.title}
             </button>
             <button className="star" aria-label={`Star ${x.title}`} aria-pressed={p.preset.starred === x.id} title={p.preset.starred === x.id ? 'New projects start with this. Press to clear.' : 'Start new projects with this'} onClick={() => p.preset.star(x.id)}>

@@ -65,7 +65,7 @@ import {
 import { paintGrain, GRAIN_STYLE } from './grain'
 import { EndScreenGuides } from './EndScreen'
 import { StylePanel, type StyleSection } from './StylePanel'
-import { AccSection } from './Accordion'
+import { AccSection, ScrollFade } from './Accordion'
 import { AutoZoom } from './AutoZoom'
 import { applyPreset, appliedPreset, withFill, PRESETS, type PresetId, type PresetState } from './presets'
 import { END_SCREEN_SECONDS, endScreenImage } from './EndScreen'
@@ -4635,10 +4635,10 @@ export function Preview({
           <div className="side-col left">
             {headLeft}
             {mode === 'edit' ? (
-              <div className="col-body scroll">
+              <ScrollFade className="col-body scroll">
                 <div className="tools-host" ref={setSideToolsEl} />
                 {editSettings}
-              </div>
+              </ScrollFade>
             ) : (
               <div className="col-body">{stylePanel}</div>
             )}
