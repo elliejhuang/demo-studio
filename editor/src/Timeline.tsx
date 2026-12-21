@@ -89,7 +89,17 @@ export function useReveal(style?: React.CSSProperties) {
     if (top + h > hi) {
       // The lane it hangs from: the one whose bottom is just above the pop-up.
       const lane = [...host.querySelectorAll('.tl-lane, .ptl-clips')].map((e) => e.getBoundingClientRect()).find((r) => Math.abs(r.bottom + 8 - top) < 3)
-      shift = lane && lane.top - 8 - h >= lo ? lane.top - 8 - h - top : Math.max(hi - h - top, lo - top)
+      const low = Math.max(hi - h - top, lo - top) // pushed up just enough to fit: stays over the lanes
+      shift = lane && lane.top - 8 - h >= lo ? lane.top - 8 - h - top : low
+      // Above its lane it would cover the Edit list: stay over the timeline instead.
+      const col = document.querySelector('.side-col.left')?.getBoundingClientRect()
+      const x = el.getBoundingClientRect()
+      if (col && shift !== low && x.left < col.right && x.right > col.left && top + shift < col.bottom) {
+        // Slide right, past the column, if the timeline is wide enough; else stay low over the lanes.
+        const left = col.right + 8 - host.getBoundingClientRect().left
+        if (left + x.width <= host.clientWidth) el.style.left = `${left}px`
+        else shift = low
+      }
     } else if (top < lo) shift = lo - top
     el.style.top = `${down + shift}px`
   })
