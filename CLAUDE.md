@@ -6,6 +6,6 @@ Before any UI, layout, colour, spacing or motion change, read `~/Desktop/Design/
 
 When Ellie points at her Design / Inspiration folder (`animations/`, `design:ui/`), look in `rules/jaezen/` first: the rules and reports are the distilled version of it.
 
-Checks that lock the look: `npm run test:polish`, `npm run test:ramp`, `npm run test:feel`, `npm run test:panel` (in `editor/`). Her checker: `node ~/Desktop/Design/Inspiration/rules/jaezen/check-ui-rules.mjs <url>`.
+Checks that lock the look: `npm run test:polish`, `npm run test:ramp`, `npm run test:feel`, `npm run test:panel`, `npm run test:style2` (in `editor/`). Her checker: `node ~/Desktop/Design/Inspiration/rules/jaezen/check-ui-rules.mjs <url>`.
 
 Do not loosen a frozen threshold to get a pass. If a check changes because she asked for a different design, say which check and why.
