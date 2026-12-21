@@ -1,5 +1,6 @@
 // The Look section: presets (each can be starred: the starred one is what new projects start with), the colour look,
-// and fade in / fade out / film grain as three small on / off buttons in one row.
+// and fade in / fade out / film grain as three small on / off buttons in one row. The colour looks are one row: a swatch each,
+// and the chosen one also shows its name.
 import { LOOKS, DEFAULT_FADE_SECONDS, type ColorLook } from './vlog'
 import { PRESETS, type PresetId } from './presets'
 import type { LookSettings } from './look'
@@ -45,7 +46,9 @@ export function LookControls(p: LookProps) {
           <button
             key={x.id}
             className={(look.grade ?? 'none') === x.id ? 'on' : ''}
-            title={x.note}
+            title={`${x.title}: ${x.note}`}
+            aria-label={x.title}
+            aria-pressed={(look.grade ?? 'none') === x.id}
             onClick={() =>
               p.setLook((l) => {
                 const n = { ...l }
@@ -56,7 +59,7 @@ export function LookControls(p: LookProps) {
             }
           >
             <span className={`look-swatch look-${x.id}`} aria-hidden />
-            {x.title}
+            <span className="look-name">{x.title}</span>
           </button>
         ))}
       </div>

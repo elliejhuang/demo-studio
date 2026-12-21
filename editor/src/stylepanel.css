@@ -939,11 +939,9 @@
   gap: 8px;
 }
 .acc-body:has(.preset-chips) .look-chips,
-.acc-body:has(.preset-chips) .pill-row {
-  margin-top: 14px;
-}
+.acc-body:has(.preset-chips) .pill-row,
 .acc-body:has(.preset-chips) .look-extras {
-  margin-top: 14px;
+  margin-top: 8px; /* plus the 6px flex gap of the scroller: 14px between groups */
 }
 .acc-body:has(.preset-chips) .preset-chips .preset,
 .acc-body:has(.preset-chips) .look-chips button,
@@ -954,4 +952,30 @@
 /* 8px above Reset; its own 2px under it as everywhere. */
 .acc-body:has(.preset-chips) .acc-foot {
   padding: 8px 0 2px;
+}
+
+/* Look (20 Dec, fixes3b): the colour looks are one row of 32px swatches; the chosen one grows to show its name. */
+.acc-body:has(.preset-chips) .look-chips {
+  display: flex;
+}
+.acc-body:has(.preset-chips) .look-chips button {
+  flex: 0 0 32px;
+  justify-content: center;
+  width: 32px;
+  padding: 0;
+  overflow: hidden;
+}
+.acc-body:has(.preset-chips) .look-chips button.on {
+  flex: 1 1 0;
+  justify-content: flex-start;
+  width: auto;
+  padding: 0 0 1px 9px;
+}
+.look-chips .look-name {
+  display: none;
+}
+.look-chips button.on .look-name {
+  display: inline;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
