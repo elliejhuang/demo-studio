@@ -6091,6 +6091,20 @@ details.more > .fields {
   pointer-events: none;
   backdrop-filter: blur(1.3cqw);
   -webkit-backdrop-filter: blur(1.3cqw);
+  /* A box's soft edge is two gradients (across and down); only where both are solid is solid. */
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+/* A blur's pop-up: shape, strength, then its keys, spaced apart. */
+.mask-pop {
+  display: grid;
+  gap: 12px;
+}
+.mask-pop .pop-head .small {
+  margin: 0;
+}
+.mask-pop .mask-keys {
+  justify-content: space-between;
 }
 /* A spotlight fills the picture; its dimming (an SVG with the box cut out) reaches past it. */
 .spot-dim {
