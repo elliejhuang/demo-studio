@@ -109,8 +109,8 @@ import {
 import { Versions } from './Versions'
 import { deviceGeometry, devicePlacement, normalizeDevice, screenCorners, type DeviceFrame, type DeviceKind } from './device'
 import { DeviceBezel, DeviceShadow } from './DeviceFrame'
-import { areaToMask, maskAt, maskToArea, MASK_SECONDS, MASK_TITLES, normalizeMask, type MaskBox, type MaskKind } from './masks'
-import { MaskLayer, paintMasks } from './MaskLayer'
+import { areaToMask, BLUR_STRONG, boxAt, maskAt, maskToArea, MASK_SECONDS, MASK_TITLES, normalizeMask, placeAt, type MaskBox, type MaskKind, type MaskShape } from './masks'
+import { BlurMenuItem, MaskLayer, paintMasks, useMaskEls } from './MaskLayer'
 import { quietParts, savedBy, QUIET, type Motion } from './quiet'
 import { defaultFrom, newClipFrame, newProjectLook, saveDefaultLook, savedDefault } from './defaultLook'
 import { GIF_SIZES } from './gif'
@@ -749,11 +749,9 @@ export function Preview({
   const [notice, setNotice] = useState<string | null>(null)
   const [editingText, setEditingText] = useState<string | null>(null)
   const textEls = useRef(new Map<string, HTMLElement>())
-  const maskEls = useRef(new Map<string, HTMLElement>())
-  const maskRef = (id: string) => (el: HTMLElement | null) => {
-    if (el) maskEls.current.set(id, el)
-    else maskEls.current.delete(id)
-  }
+  const [maskEls, maskRef] = useMaskEls()
+  // The same boxes on the dissolve's still of the other clip, so a blurred face stays blurred through a transition.
+  const [ghostMaskEls, ghostMaskRef] = useMaskEls()
   const textRef = (id: string) => (el: HTMLElement | null) => {
     if (el) textEls.current.set(id, el)
     else textEls.current.delete(id)
@@ -1119,6 +1117,14 @@ export function Preview({
     box.style.transform = cameraTransform(cameraAt(zooms, r, zoom, zoomEnd(doc.clips, live.current.lay, g.clip), camCursor(gc)))
     const pf = pictureFilter(gc.color, look.grade, look.gradeStrength)
     setFilter(v, pf)
+    // Its blurs, where they are on that frame: the moment it plays in the video (a hair before
+    // the clip's end for its last frame, so a blur that ends with the clip still covers it).
+    if (doc.edit.boxes?.length) {
+      const slot = live.current.lay.slots[g.clip]
+      const Tg = (slot?.start ?? 0) + outputTime(gc.edit, r) - (g.end === 'last' ? 1e-3 : 0)
+      const gv = infoOf(gc.media).data.video
+      paintMasks(ghostMaskEls.current, doc.edit.boxes, Tg, null, { cqw: rect.w * 100, aspect: gv.width / gv.height })
+    }
     const gf = ghostFillRef.current
     if (gf) {
       const on = !rect.full && gc.fit === 'blur' && !gc.device && !gc.cover.enabled
@@ -1208,7 +1214,10 @@ export function Preview({
       el.style.opacity = String(a)
       el.style.visibility = a > 0.001 ? 'visible' : 'hidden'
     }
-    paintMasks(maskEls.current, doc.edit.boxes ?? [], T, !playing && selected?.kind === 'mask' ? selected.id : null)
+    if (doc.edit.boxes?.length) {
+      const v = infoOf(c.media).data.video
+      paintMasks(maskEls.current, doc.edit.boxes, T, !playing && selected?.kind === 'mask' ? selected.id : null, { cqw: rect.w * 100, aspect: v.width / v.height })
+    }
 
     // A clip of another shape sits on a blurred, enlarged copy of itself.
     const fill = fillRef.current
@@ -2295,7 +2304,8 @@ export function Preview({
     ...soundItems(sel),
     { label: 'Copy', keys: '⌘C', disabled: !copyOf(sel), onPick: () => copySel(sel), sep: true },
     { label: 'Paste', keys: '⌘V', disabled: !hasCopy, onPick: () => pasteCopy() },
-    { label: 'Blur area', onPick: () => addMask('blur', pin), sep: true },
+    { label: 'Blur face', onPick: () => addMask('blur', pin, { shape: 'ellipse' }), sep: true },
+    { label: 'Blur area', onPick: () => addMask('blur', pin, { amount: BLUR_STRONG }) },
     { label: 'Spotlight', onPick: () => addMask('spotlight', pin) },
     { ...captions.menuItem(sel), sep: true },
   ]
@@ -3302,8 +3312,8 @@ export function Preview({
 
   // Blur and spotlight boxes: added at the playhead (where you right-clicked on the video), for
   // MASK_SECONDS; moved and resized on the video like text and layers.
-  const patchMask = (id: string, patch: Partial<MaskBox>) => setProject((e) => ({ ...e, boxes: (e.boxes ?? []).map((m) => (m.id === id ? { ...m, ...patch } : m)) }))
-  const addMask = (kind: MaskKind, pin?: { x: number; y: number }) => {
+  // A blur can be an oval (a face) and stronger than the default (an email, a label).
+  const addMask = (kind: MaskKind, pin?: { x: number; y: number }, look?: { shape?: MaskShape; amount?: number }) => {
     pause()
     const { lay, doc } = live.current
     const c = doc.clips[pos.current.i] ?? doc.clips[0]
@@ -3312,20 +3322,27 @@ export function Preview({
     const y = pin ? clamp((pin.y - rect.y) / rect.h, 0, 1) : 0.5
     // Rounded down, so the box is already on at the playhead it was added at.
     const start = Math.floor(clamp(nowT(), 0, Math.max(0, lay.total - 0.5)) * 1000) / 1000
-    const m = maskAt(kind, newId(), start, r3(Math.min(start + MASK_SECONDS, lay.total)), x, y, aspectOf(c))
+    const m = maskAt(kind, newId(), start, r3(Math.min(start + MASK_SECONDS, lay.total)), x, y, aspectOf(c), look)
     setProject((e) => ({ ...e, boxes: [...(e.boxes ?? []), m] }))
     setMode('edit')
     setSelected({ kind: 'mask', id: m.id })
   }
-  // A box as the handles over the video show it (on the recording area, through the camera),
-  // and the way back from a dragged box to the picture's fractions.
+  // A box as the handles over the video show it (on the recording area, through the camera, where
+  // its keys have it at the playhead), and the way back from a dragged box to the picture's
+  // fractions. A box with keys changes its key at the playhead (a new one if none is close).
   const maskSel = (m: MaskBox) => {
     const c = clips[activeIdx]
     if (!c) return null
     const rect = rectOf(c)
     const cam = clipCamera(activeIdx, clipTime)
     const main = fitInBox(mainBoxNow().box, screenAspect, screenAspect, 'fit')
-    return { box: maskToArea(m, rect, cam, main), except: 'mask', label: MASK_TITLES[m.kind], onChange: (b: Box) => patchMask(m.id, areaToMask(b, rect, cam, main)) }
+    const T = time
+    return {
+      box: maskToArea(boxAt(m, T), rect, cam, main),
+      except: 'mask',
+      label: MASK_TITLES[m.kind],
+      onChange: (b: Box) => setProject((e) => ({ ...e, boxes: (e.boxes ?? []).map((x) => (x.id === m.id ? placeAt(x, T, areaToMask(b, rect, cam, main)) : x)) })),
+    }
   }
   const pressMask = (m: MaskBox, e: React.PointerEvent) => {
     if (e.button !== 0) return
@@ -3982,6 +3999,7 @@ export function Preview({
           <canvas ref={ghostFillRef} className="fill" width={fillW} height={Math.max(1, Math.round(fillW / screenAspect))} style={{ display: 'none' }} />
           <div className="content" ref={ghostContentRef}>
             <video ref={ghostVidRef} preload="auto" playsInline muted />
+            <MaskLayer masks={doc.edit.boxes ?? []} aspect={ghostClip ? aspectOf(ghostClip) : 1} selectedId={null} register={ghostMaskRef} />
           </div>
           {ghostClip?.cover.enabled && !ghostClip.device && <BrowserHeader cover={ghostClip.cover} barRef={ghostBarRef} />}
           {ghostClip?.device && <DeviceBezel device={ghostClip.device} areaAspect={screenAspect} aspect={aspectOf(ghostClip)} />}
@@ -4742,6 +4760,7 @@ export function Preview({
                             {t.id === 'plain' && <kbd>T</kbd>}
                           </button>
                         ))}
+                        <BlurMenuItem onPick={() => (setTextMenu(false), addMask('blur', undefined, { shape: 'ellipse' }))} />
                         <button role="menuitem" disabled={makingEnd} onClick={() => void addEndScreen()}>
                           <span className="tpl-icon tpl-end" aria-hidden>
                             <span />

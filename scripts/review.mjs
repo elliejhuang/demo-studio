@@ -405,6 +405,8 @@ function problems(spec, current, media) {
       if (o.lowercase !== undefined && o.lowercase !== true) out.push(`${at}.lowercase must be true (shown in lowercase), or left out`)
     })
   }
+  // Blurs go in edit.boxes; a list anywhere else would be quietly left out of the video.
+  if (e.blurs !== undefined) out.push('edit.blurs is not a list Demo Studio reads: put blurs in edit.boxes with kind "blur" (see docs/edit-spec.md, Blur and spotlight boxes)')
   // Blur and spotlight boxes (editor/src/masks.ts): project time, and a box on the clip's picture.
   if (e.boxes !== undefined) {
     if (!Array.isArray(e.boxes)) out.push('edit.boxes must be a list')
@@ -417,7 +419,24 @@ function problems(spec, current, media) {
         seen.add(m.id)
         if (!['blur', 'spotlight'].includes(m.kind)) out.push(`${at}.kind must be blur or spotlight`)
         if (!inRange(m.start, 0, total) || !inRange(m.end, 0, total) || !(m.end > m.start)) out.push(`${at} needs start < end inside the video (0 to ${total.toFixed(2)})`)
-        if (!inRange(m.x, -1, 2) || !inRange(m.y, -1, 2) || !inRange(m.w, 0.01, 3) || !inRange(m.h, 0.01, 3)) out.push(`${at} needs x, y, w, h as fractions of the clip's picture (0 to 1 is the picture)`)
+        const placed = (b) => inRange(b.x, -1, 2) && inRange(b.y, -1, 2) && inRange(b.w, 0.01, 3) && inRange(b.h, 0.01, 3)
+        if (!placed(m)) out.push(`${at} needs x, y, w, h as fractions of the clip's picture (0 to 1 is the picture)`)
+        const blurOnly = ['shape', 'amount', 'feather', 'keys'].filter((k) => m[k] !== undefined)
+        if (m.kind !== 'blur' && blurOnly.length) out.push(`${at}: ${blurOnly.join(', ')} are for a blur only`)
+        if (m.shape !== undefined && !['rect', 'ellipse'].includes(m.shape)) out.push(`${at}.shape must be rect or ellipse (left out: rect)`)
+        if (m.amount !== undefined && !inRange(m.amount, 1, 100)) out.push(`${at}.amount must be 1 to 100, the blur's radius as a percent of the box's shorter side (left out: 15; a label wants about 35)`)
+        if (m.feather !== undefined && !inRange(m.feather, 0, 1)) out.push(`${at}.feather must be 0 to 1, the soft edge outside the box as a fraction of its shorter side (left out: 0.25)`)
+        if (m.keys !== undefined) {
+          if (!Array.isArray(m.keys) || !m.keys.length) out.push(`${at}.keys must be a list of { t, x, y, w, h } (or left out)`)
+          else
+            m.keys.forEach((k, j) => {
+              const kat = `${at}.keys[${j}]`
+              if (!k || typeof k !== 'object') return out.push(`${kat} must be an object`)
+              if (!inRange(k.t, 0, total)) out.push(`${kat}.t must be a time inside the video (0 to ${total.toFixed(2)})`)
+              else if (j > 0 && !(k.t > m.keys[j - 1].t)) out.push(`${kat}.t must come after the key before it (keys in time order, one per moment)`)
+              if (!placed(k)) out.push(`${kat} needs x, y, w, h as fractions of the clip's picture (0 to 1 is the picture)`)
+            })
+        }
       })
     }
   }
@@ -602,7 +621,13 @@ if (cmd === 'list') {
         textStyles: TEXT,
         // Blur hides what's under the box; spotlight dims everything outside it. x, y, w, h are
         // fractions of the clip's picture, so zooms move the box with the picture.
-        boxes: (spec.edit.boxes ?? []).map((m) => ({ id: m.id, kind: m.kind, start: m.start, end: m.end, x: m.x, y: m.y, w: m.w, h: m.h })),
+        // A blur can be an oval (shape), stronger or weaker (amount), softer (feather), and move
+        // between keys (straight lines, held before the first and after the last).
+        boxes: (spec.edit.boxes ?? []).map((m) => ({
+          id: m.id, kind: m.kind, start: m.start, end: m.end, x: m.x, y: m.y, w: m.w, h: m.h,
+          ...(m.kind === 'blur' ? { shape: m.shape ?? 'rect', amount: m.amount ?? 15, feather: m.feather ?? 0.25 } : {}),
+          ...(m.keys ? { keys: m.keys } : {}),
+        })),
         // Clips' sound detached into blocks: each plays its recording from `recordingFrom` at `rate`.
         clipAudio: (spec.edit.audio ?? []).map((c) => ({ id: c.id, media: c.media, plays: { from: c.start, to: c.end }, recordingFrom: c.offset, rate: c.rate, volume: c.volume, ...(c.muted ? { muted: true } : {}), ...(c.track ? { track: c.track } : {}) })),
         finish: {

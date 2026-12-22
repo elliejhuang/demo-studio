@@ -1,9 +1,12 @@
-import { maskOpacity, MASK_TITLES, type MaskBox } from './masks'
+import { useRef } from 'react'
+import { blurLook, boxAt, maskOpacity, MASK_TITLES, type MaskBox } from './masks'
 
 // Blur and spotlight boxes, drawn inside the clip's picture (so the zoom camera moves them with
 // it; see masks.ts). Shown and hidden by the paint loop (paintMasks), like text, so the export's
-// frames get them exactly. A blur is the picture under it, blurred (backdrop-filter); a spotlight
-// is a clear box with the rest of the picture dimmed around it.
+// frames get them exactly. A blur is the picture under it, blurred (backdrop-filter, on `.mask-glass`),
+// with a soft edge just outside the box (mask-image), so the whole box stays fully blurred; it
+// moves between its keys in the paint loop. A spotlight is a clear box with the rest of the
+// picture dimmed around it.
 export function MaskLayer(props: {
   masks: MaskBox[]
   aspect: number // the picture's width / height, so a spotlight's corners stay round
@@ -21,10 +24,11 @@ export function MaskLayer(props: {
           style={{ visibility: 'hidden', ...(m.kind === 'blur' ? place(m) : { inset: 0 }) }}
         >
           {m.kind === 'spotlight' && <SpotDim m={m} aspect={props.aspect} />}
+          {m.kind === 'blur' && <div className="mask-glass" />}
           <div
             className="mask-hit"
             style={m.kind === 'blur' ? { inset: 0 } : place(m)}
-            title={props.onPress ? `${MASK_TITLES[m.kind]}. Drag to move it; pick it to resize.` : undefined}
+            title={props.onPress ? `${MASK_TITLES[m.kind]}. Drag to move it; pick it to resize.${m.keys?.length ? ' It has keys: moving it changes the key at the playhead.' : ''}` : undefined}
             onPointerDown={props.onPress ? (e) => props.onPress!(m, e) : undefined}
           />
         </div>
@@ -52,16 +56,91 @@ function SpotDim({ m, aspect }: { m: MaskBox; aspect: number }) {
 }
 
 // Shows the boxes on at project time T. The selected one shows while paused even outside its
-// time (only in the editor), so you can see what you're placing.
-export function paintMasks(els: Map<string, HTMLElement>, masks: MaskBox[], T: number, keep?: string | null) {
+// time (only in the editor), so you can see what you're placing. `pic` is the clip's picture:
+// its width in the zoom layer's cqw and its width / height, which turn a blur's strength and soft
+// edge (fractions of the box's shorter side) into lengths.
+export function paintMasks(els: Map<string, HTMLElement>, masks: MaskBox[], T: number, keep?: string | null, pic?: { cqw: number; aspect: number }) {
   for (const m of masks) {
     const el = els.get(m.id)
     if (!el) continue
     let a = maskOpacity(m, T)
     if (keep === m.id && a === 0) a = 0.6
     const s = a > 0.001 ? String(Math.round(a * 1000) / 1000) : '0'
-    if (el.style.opacity !== s) el.style.opacity = s
     const v = a > 0.001 ? 'visible' : 'hidden'
     if (el.style.visibility !== v) el.style.visibility = v
+    if (m.kind !== 'blur') {
+      if (el.style.opacity !== s) el.style.opacity = s
+      continue
+    }
+    if (v === 'hidden') continue
+    // A blur's opacity goes on the glass itself: opacity on a parent would cut the glass off
+    // from the picture behind it.
+    const glass = el.firstElementChild as HTMLElement | null
+    if (!glass) continue
+    if (glass.style.opacity !== s) glass.style.opacity = s
+    const b = boxAt(m, T)
+    setStyle(el, 'left', pct(b.x))
+    setStyle(el, 'top', pct(b.y))
+    setStyle(el, 'width', pct(b.w))
+    setStyle(el, 'height', pct(b.h))
+    if (!pic) continue
+    const boxAspect = (b.w * pic.aspect) / b.h
+    const look = blurLook(m, boxAspect)
+    const hc = (b.h / pic.aspect) * pic.cqw // the box's height in cqw
+    const f = look.feather * hc
+    const out = `${-f.toFixed(3)}cqw`
+    setStyle(glass, 'inset', out)
+    const blur = `blur(${(look.radius * hc).toFixed(3)}cqw)`
+    setStyle(glass, 'backdropFilter', blur)
+    setStyle(glass, 'webkitBackdropFilter', blur)
+    // The soft edge: solid over the box, fading to nothing over `f` outside it.
+    const fl = `${f.toFixed(3)}cqw`
+    const mask =
+      look.shape === 'ellipse'
+        ? `radial-gradient(closest-side, #000 ${(look.stop * 100).toFixed(2)}%, rgba(0,0,0,0.5) ${((look.stop + (1 - look.stop) * 0.5) * 100).toFixed(2)}%, transparent 100%)`
+        : `linear-gradient(to right, transparent, #000 ${fl}, #000 calc(100% - ${fl}), transparent), linear-gradient(to bottom, transparent, #000 ${fl}, #000 calc(100% - ${fl}), transparent)`
+    setStyle(glass, 'maskImage', mask)
+    setStyle(glass, 'webkitMaskImage', mask)
   }
+}
+
+const pct = (v: number) => `${(v * 100).toFixed(4)}%`
+// The last value set on each element, so a frame that changes nothing writes nothing (the browser
+// reads some values back in its own spelling). The box's place is compared on the element itself,
+// as a re-render puts it back at x, y, w, h.
+const lastSet = new WeakMap<HTMLElement, Record<string, string>>()
+function setStyle(el: HTMLElement, k: string, v: string) {
+  const st = el.style as unknown as Record<string, string>
+  const geo = k === 'left' || k === 'top' || k === 'width' || k === 'height'
+  let seen = lastSet.get(el)
+  if (!seen) lastSet.set(el, (seen = {}))
+  if (geo ? st[k] === v || st[k] === seen[k + ':css'] && seen[k] === v : seen[k] === v) return
+  st[k] = v
+  seen[k] = v
+  if (geo) seen[k + ':css'] = st[k]
+}
+
+// The boxes' elements by id, for the paint loop, and the ref callback that fills it.
+export function useMaskEls() {
+  const els = useRef(new Map<string, HTMLElement>())
+  const register = (id: string) => (el: HTMLElement | null) => {
+    if (el) els.current.set(id, el)
+    else els.current.delete(id)
+  }
+  return [els, register] as const
+}
+
+// The Blur item in the Text menu: an oval blur at the playhead, in the middle of the picture.
+export function BlurMenuItem({ onPick }: { onPick: () => void }) {
+  return (
+    <button role="menuitem" onClick={onPick}>
+      <span className="tpl-icon tpl-blur" aria-hidden>
+        <span />
+      </span>
+      <span className="tpl-text">
+        <strong>Blur</strong>
+        <span className="muted small">Hide a face or a label</span>
+      </span>
+    </button>
+  )
 }

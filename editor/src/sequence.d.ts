@@ -96,3 +96,4 @@ export function followFootage(
   to: Doc,
   opts?: { keep?: (kind: 'overlay' | 'sound' | 'layer' | 'music' | 'box' | 'audio', item: { id: string }) => boolean },
 ): { edit: ProjectEdit; comments: ReviewComment[]; markers?: Marker[]; layers?: Layer[] }
+export function keyedBox(keys: { t: number; x: number; y: number; w: number; h: number }[], T: number): { x: number; y: number; w: number; h: number }
