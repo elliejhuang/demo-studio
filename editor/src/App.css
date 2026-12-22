@@ -6084,12 +6084,13 @@ details.more > .fields {
   pointer-events: auto;
   cursor: move;
 }
-.mask.blur {
-  overflow: hidden;
-  border-radius: 0.5cqw;
+/* A blur: the glass is the box plus its soft edge (set by the paint loop, see MaskLayer.tsx). */
+.mask-glass {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
   backdrop-filter: blur(1.3cqw);
   -webkit-backdrop-filter: blur(1.3cqw);
-  background: rgba(150, 150, 160, 0.14);
 }
 /* A spotlight fills the picture; its dimming (an SVG with the box cut out) reaches past it. */
 .spot-dim {
@@ -6207,6 +6208,28 @@ details.more > .fields {
 }
 .tpl-end.blurred span {
   background: #fff;
+}
+/* The Blur item in the Text menu: a soft oval. */
+.tpl-blur span {
+  left: 13px;
+  top: 4px;
+  width: 14px;
+  height: 16px;
+  border-radius: 50%;
+  background: #9a9a9a;
+  filter: blur(2px);
+}
+/* A blur's keys on its timeline block: small diamonds where it was placed. */
+.tl-mask .mask-key {
+  position: absolute;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin: -3.5px 0 0 -3.5px;
+  transform: rotate(45deg);
+  border-radius: 1px;
+  background: currentColor;
+  pointer-events: none;
 }
 /* Timeline popovers sit above the stage row (45), the top bar (46) and the divider (44), so the Edit list and
    the preview never draw over them. */

@@ -1,3 +1,5 @@
+import { keyedBox } from './sequence.js'
+
 // Blur and spotlight boxes (`edit.boxes`): a stretch of project time, and a box pinned to the
 // recording. Blur hides what's under it (an email, a client's data); Spotlight dims everything
 // outside it.
@@ -9,6 +11,16 @@
 // video (which aren't zoomed), and turn a box dragged there back into the picture's fractions.
 
 export type MaskKind = 'blur' | 'spotlight'
+export type MaskShape = 'rect' | 'ellipse'
+// Where a blur is at one moment (project time t). Between keys it moves in a straight line, so
+// it can follow a face; before the first key and after the last it stays put.
+export interface MaskKey {
+  t: number
+  x: number
+  y: number
+  w: number
+  h: number
+}
 export interface MaskBox {
   id: string
   kind: MaskKind
@@ -18,22 +30,107 @@ export interface MaskBox {
   y: number
   w: number
   h: number
+  // Blur only (left out: the default). A spotlight is always a round-cornered box that stays put.
+  shape?: MaskShape // left out: rect
+  amount?: number // how strong: the blur radius as a percent of the box's shorter side (left out: BLUR_AMOUNT)
+  feather?: number // the soft edge, outside the box, as a fraction of its shorter side (left out: BLUR_FEATHER)
+  keys?: MaskKey[] // sorted by t, each t inside start..end. With keys, they place the box and x, y, w, h are the first key's.
 }
 
 export const MASK_KINDS: MaskKind[] = ['blur', 'spotlight']
 export const MASK_TITLES: Record<MaskKind, string> = { blur: 'Blur', spotlight: 'Spotlight' }
 export const MASK_SECONDS = 3 // how long a new one lasts
 export const SPOT_FADE = 0.3 // spotlight dims in and out over this long; a blur is never half on
-
+// A blur's default strength: subtle, but a face under it can't be recognised. A label or text
+// wants more (about 35); the Blur area menu item adds one at BLUR_STRONG.
+export const BLUR_AMOUNT = 15
+export const BLUR_STRONG = 35
+export const BLUR_AMOUNT_RANGE = [1, 100] as const
+export const BLUR_FEATHER = 0.25
+export const KEY_SNAP = 0.05 // seconds: a change this close to a key changes that key
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 const r4 = (v: number) => Math.round(v * 10000) / 10000
 
 export function normalizeMask(m: unknown): MaskBox | null {
   if (!m || typeof m !== 'object') return null
   const v = m as Partial<MaskBox>
-  const n = (x: unknown) => typeof x === 'number' && Number.isFinite(x)
+  const n = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
   if (typeof v.id !== 'string' || !n(v.start) || !n(v.end) || !(v.end! > v.start!) || ![v.x, v.y, v.w, v.h].every(n) || !(v.w! > 0) || !(v.h! > 0)) return null
-  return { id: v.id, kind: v.kind === 'spotlight' ? 'spotlight' : 'blur', start: v.start!, end: v.end!, x: v.x!, y: v.y!, w: v.w!, h: v.h! }
+  const out: MaskBox = { id: v.id, kind: v.kind === 'spotlight' ? 'spotlight' : 'blur', start: v.start!, end: v.end!, x: v.x!, y: v.y!, w: v.w!, h: v.h! }
+  if (out.kind !== 'blur') return out
+  if (v.shape === 'ellipse' || v.shape === 'rect') out.shape = v.shape
+  if (n(v.amount)) out.amount = clamp(v.amount, BLUR_AMOUNT_RANGE[0], BLUR_AMOUNT_RANGE[1])
+  if (n(v.feather)) out.feather = clamp(v.feather, 0, 1)
+  if (Array.isArray(v.keys)) {
+    const keys = sortKeys(v.keys.filter((k): k is MaskKey => !!k && [k.t, k.x, k.y, k.w, k.h].every(n) && k.w > 0 && k.h > 0).map((k) => ({ t: k.t, x: k.x, y: k.y, w: k.w, h: k.h })))
+    if (keys.length) Object.assign(out, { keys }, pick(keys[0]))
+  }
+  return out
+}
+
+const pick = (b: Rect): Rect => ({ x: b.x, y: b.y, w: b.w, h: b.h })
+// Sorted by time, one key per moment (the later one wins).
+function sortKeys(keys: MaskKey[]): MaskKey[] {
+  const out: MaskKey[] = []
+  for (const k of [...keys].sort((a, b) => a.t - b.t)) {
+    if (out.length && Math.abs(out[out.length - 1].t - k.t) < 1e-6) out[out.length - 1] = k
+    else out.push(k)
+  }
+  return out
+}
+
+// Where the box is at project time T: its keys, in a straight line between them, held before
+// the first and after the last; without keys, x, y, w, h.
+export function boxAt(m: MaskBox, T: number): Rect {
+  return m.keys?.length ? keyedBox(m.keys, T) : pick(m)
+}
+
+// The key at T, if there is one within KEY_SNAP.
+export const keyNear = (m: MaskBox, T: number): MaskKey | undefined => m.keys?.find((k) => Math.abs(k.t - T) <= KEY_SNAP)
+
+// The box moved or resized at T: without keys, the box itself; with keys, the key at T (a new
+// one if there's none close by). x, y, w, h follow the first key.
+export function placeAt(m: MaskBox, T: number, b: Rect): MaskBox {
+  const r = { x: r4(b.x), y: r4(b.y), w: r4(b.w), h: r4(b.h) }
+  if (!m.keys?.length) return { ...m, ...r }
+  const near = keyNear(m, T)
+  const t = near ? near.t : r4(clamp(T, m.start, m.end))
+  const keys = sortKeys([...m.keys.filter((k) => k !== near), { t, ...r }])
+  return { ...m, ...pick(keys[0]), keys }
+}
+
+// Adds a key at T where the box is now (so nothing jumps), or with keys none.
+export function addKey(m: MaskBox, T: number): MaskBox {
+  if (keyNear(m, T)) return m
+  const t = r4(clamp(T, m.start, m.end))
+  const keys = sortKeys([...(m.keys ?? []), { t, ...boxAt(m, T) }])
+  return { ...m, ...pick(keys[0]), keys }
+}
+
+// Takes away the key at T. The last one going leaves the box where that key had it.
+export function removeKey(m: MaskBox, T: number): MaskBox {
+  const near = keyNear(m, T)
+  if (!near) return m
+  const keys = m.keys!.filter((k) => k !== near)
+  const { keys: _gone, ...rest } = m
+  return keys.length ? { ...rest, ...pick(keys[0]), keys } : { ...rest, ...pick(near) }
+}
+
+// The box moved in time by dt (dragged along the timeline): its keys move with it.
+export const shiftMask = (m: MaskBox, dt: number): MaskBox =>
+  m.keys?.length ? { ...m, start: m.start + dt, end: m.end + dt, keys: m.keys.map((k) => ({ ...k, t: Math.round((k.t + dt) * 1e6) / 1e6 })) } : { ...m, start: m.start + dt, end: m.end + dt }
+
+// A blur's look, in the units the paint loop needs. `boxAspect` is the box's width / height on
+// screen. Radius and feather are fractions of the box's shorter side; `stop` is where an oval's
+// solid middle ends, as a fraction of its feathered outline, so the whole box stays fully blurred.
+export function blurLook(m: MaskBox, boxAspect: number) {
+  const amount = m.amount ?? BLUR_AMOUNT
+  const feather = m.feather ?? BLUR_FEATHER
+  // With the box's height as 1, its width is boxAspect.
+  const short = Math.min(boxAspect, 1)
+  const f = feather * short
+  const stop = Math.max(boxAspect / (boxAspect + 2 * f), 1 / (1 + 2 * f))
+  return { shape: m.shape ?? 'rect', radius: (amount / 100) * short, feather: f, stop }
 }
 
 // How much a box shows at project time T: 0 or 1 for a blur, fading at the ends for a spotlight.
@@ -45,10 +142,16 @@ export function maskOpacity(m: MaskBox, T: number): number {
 }
 
 // A new box around a spot (x, y on the picture), a third of the picture wide, kept inside it.
-export function maskAt(kind: MaskKind, id: string, start: number, end: number, x: number, y: number, pictureAspect: number): MaskBox {
-  const w = kind === 'blur' ? 0.24 : 0.34
-  const h = Math.min(0.9, (w * pictureAspect) / (kind === 'blur' ? 4 : 2.4))
-  return { id, kind, start, end, x: r4(clamp(x - w / 2, 0, 1 - w)), y: r4(clamp(y - h / 2, 0, 1 - h)), w, h: r4(h) }
+// A blur can be an oval for a face (a little taller than it is wide on screen) and stronger or
+// weaker than the default (`look`).
+export function maskAt(kind: MaskKind, id: string, start: number, end: number, x: number, y: number, pictureAspect: number, look?: { shape?: MaskShape; amount?: number }): MaskBox {
+  const oval = kind === 'blur' && look?.shape === 'ellipse'
+  const w = oval ? 0.2 : kind === 'blur' ? 0.24 : 0.34
+  const h = Math.min(0.9, oval ? (w * pictureAspect) / 0.8 : (w * pictureAspect) / (kind === 'blur' ? 4 : 2.4))
+  const m: MaskBox = { id, kind, start, end, x: r4(clamp(x - w / 2, 0, 1 - w)), y: r4(clamp(y - h / 2, 0, 1 - h)), w, h: r4(h) }
+  if (oval) m.shape = 'ellipse'
+  if (kind === 'blur' && look?.amount !== undefined) m.amount = look.amount
+  return m
 }
 
 // The chain from the picture to the recording area:

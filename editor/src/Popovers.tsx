@@ -3,6 +3,7 @@ import { BUILTIN_SOUNDS, soundTitle, type LibraryItem, type MusicTrack, type Sou
 import { PlayButton } from './AudioPanel'
 import { CaptionPopover, type CaptionPopProps } from './CaptionsPanel'
 import { fmt } from './edit'
+import { addKey, BLUR_AMOUNT, BLUR_AMOUNT_RANGE, keyNear, removeKey, type MaskBox, type MaskShape } from './masks'
 import { TEXT_COLORS, TEXT_PRESETS, type TextAlign, type TextOverlay } from './overlay'
 import { LAYOUT_LIST, LAYOUT_TITLES, LayoutIcon } from './Layers'
 import { useReveal } from './Timeline'
@@ -264,3 +265,48 @@ function alignTo(o: TextOverlay, align: TextAlign): Partial<TextOverlay> {
 
 // The colour a text's preset gives it when it has none of its own.
 const presetColor = (o: TextOverlay) => (o.preset === 'light' ? '#1a1a1f' : '#ffffff')
+
+// A blur box's pop-up: its shape, how strong it is, and its keys. With no keys the box stays
+// put; Add key here pins where it is at the playhead, and after that moving it on the video
+// changes (or adds) the key at the playhead, so it can follow a face.
+export const MASK_POP_W = 300
+export function MaskPopover(props: { mask: MaskBox; time: number; style: React.CSSProperties; onChange: (f: (m: MaskBox) => MaskBox) => void }) {
+  const { mask: m, time, onChange } = props
+  const ref = useReveal(props.style)
+  const keys = m.keys ?? []
+  const here = keyNear(m, time)
+  return (
+    <div className="tl-pop mask-pop" style={props.style} ref={ref}>
+      <div className="pop-head">
+        <strong>Blur at {fmt(m.start)}</strong>
+        <span className="muted small">{(m.end - m.start).toFixed(1)}s</span>
+      </div>
+      <div className="chips">
+        {MASK_SHAPES.map((x) => (
+          <button key={x.id} className={(m.shape ?? 'rect') === x.id ? 'on' : ''} onClick={() => onChange((b) => ({ ...b, shape: x.id }))}>
+            {x.title}
+          </button>
+        ))}
+      </div>
+      <div className="pop-fields">
+        <Slider label="Strength" value={m.amount ?? BLUR_AMOUNT} min={BLUR_AMOUNT_RANGE[0]} max={BLUR_AMOUNT_RANGE[1]} step={1} unit="" onChange={(v) => onChange((b) => ({ ...b, amount: Math.round(v) }))} />
+      </div>
+      <div className="pop-actions mask-keys">
+        <span className="muted small">{keys.length ? `${keys.length} ${keys.length === 1 ? 'key' : 'keys'}` : 'Stays put'}</span>
+        {here ? (
+          <button onClick={() => onChange((b) => removeKey(b, time))} title="Take away the key at the playhead">
+            Remove key
+          </button>
+        ) : (
+          <button onClick={() => onChange((b) => addKey(b, time))} title="Pin where the blur is at the playhead. Then move the playhead, and move the blur on the video to make it follow">
+            Add key here
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+const MASK_SHAPES: { id: MaskShape; title: string }[] = [
+  { id: 'ellipse', title: 'Oval' },
+  { id: 'rect', title: 'Box' },
+]

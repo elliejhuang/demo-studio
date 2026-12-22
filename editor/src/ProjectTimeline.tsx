@@ -6,9 +6,9 @@ import { fmt, normalizeTrim, subtractRange, type EditState, type SpeedSection } 
 import { MEDIA_ACCEPT } from './importing'
 import { aspectOf, filmSlots, frameHeight, frameNow, nearestFrame, requestFrame } from './frames'
 import type { TextOverlay } from './overlay'
-import { MASK_TITLES, type MaskBox } from './masks'
+import { MASK_TITLES, shiftMask, type MaskBox } from './masks'
 import type { CaptionPopProps } from './CaptionsPanel'
-import { LAYER_POP_W, LayerPopover, MusicPopover, SoundPopover, TEXT_POP_W, TextPopover, type LayerInfo } from './Popovers'
+import { LAYER_POP_W, LayerPopover, MASK_POP_W, MaskPopover, MusicPopover, SoundPopover, TEXT_POP_W, TextPopover, type LayerInfo } from './Popovers'
 import { freeTrack, inSection, isHiddenClick, layoutBoxes, projectTime, recordingTimeAt, shownClicks, clickZooms, type Layout } from './sequence.js'
 import { dropEmpty, MIN_TOTAL, round3, selIds, SpeedPopover, toggleSel, useReveal, ZoomPopover, zoomOfSel, type Sel } from './Timeline'
 import type { Layer, LayerLayout, Marker, ProjectEdit } from './types'
@@ -1657,7 +1657,9 @@ export function ProjectTimeline(p: Props) {
           end = start + span
         } else if (mode === 'l') start = clamp(snapTo(m.start + dt), 0, m.end - MIN_LEN)
         else end = clamp(snapTo(m.end + dt), m.start + MIN_LEN, Math.max(len, m.end))
-        setProject((x) => ({ ...x, boxes: (x.boxes ?? []).map((b) => (b.id === m.id ? { ...b, start: round(start), end: round(end) } : b)) }))
+        // Moved along: its keys go with it. Stretched: they stay with the footage.
+        const moved = mode === 'move' ? shiftMask(m, round(start) - m.start) : m
+        setProject((x) => ({ ...x, boxes: (x.boxes ?? []).map((b) => (b.id === m.id ? { ...moved, start: round(start), end: round(end) } : b)) }))
         p.onSeek(mode === 'r' ? Math.max(start, end - 0.02) : start)
       },
       () => setSnap(null),
@@ -2189,6 +2191,7 @@ export function ProjectTimeline(p: Props) {
     return press && { clip: clips[i], t: press.t, label: press.label, hidden: isHiddenKey(clips[i].edit, press.t), at: P(i, press.t) }
   })()
   const selText = selected?.kind === 'text' ? project.overlays.find((o) => o.id === selected.id) : undefined
+  const selMask = selected?.kind === 'mask' ? (project.boxes ?? []).find((m) => m.id === selected.id && m.kind === 'blur') : undefined
   const selSound = selected?.kind === 'sound' ? project.sounds.find((s) => s.id === selected.id) : undefined
   const selMusic = selected?.kind === 'music' ? project.music.find((m) => m.id === selected.id) : undefined
   const selLayer = selected?.kind === 'layer' ? p.layers.find((l) => l.id === selected.id) : undefined
@@ -2901,6 +2904,7 @@ export function ProjectTimeline(p: Props) {
               <div key={m.id} className={`tl-block text tl-mask ${m.kind} ${on ? 'on' : ''}`} style={{ ...blockAt(m.start, m.end), top: (textRow.get(`m:${m.id}`) ?? 0) * (LANE_H + TEXT_GAP) + 4, bottom: 'auto', height: LANE_H - 8 }} onPointerDown={dragMask(m, 'move')} title="Drag to move it. Move and resize the box on the video.">
                 <span className={`edge l ${on ? 'bar' : ''}`} onPointerDown={dragMask(m, 'l')} />
                 <span className="tl-text">{MASK_TITLES[m.kind]}</span>
+                {m.keys?.map((k) => (k.t >= m.start && k.t <= m.end ? <span key={k.t} className="mask-key" style={{ left: `${((k.t - m.start) / (m.end - m.start)) * 100}%` }} /> : null))}
                 <span className={`edge r ${on ? 'bar' : ''}`} onPointerDown={dragMask(m, 'r')} />
               </div>
             )
@@ -3107,6 +3111,15 @@ export function ProjectTimeline(p: Props) {
             style={popPlace((selText.start + selText.end) / 2, textTop + textH, Math.min(TEXT_POP_W, w || TEXT_POP_W))}
             onChange={(patch) => patchText(selText.id, patch)}
             captions={p.captions?.popover(selText)}
+          />
+        )}
+        {selMask && w > 0 && (
+          <MaskPopover
+            key={selMask.id}
+            mask={selMask}
+            time={p.time}
+            style={popPlace((selMask.start + selMask.end) / 2, textTop + textH, Math.min(MASK_POP_W, w || MASK_POP_W))}
+            onChange={(f) => setProject((x) => ({ ...x, boxes: (x.boxes ?? []).map((b) => (b.id === selMask.id ? f(b) : b)) }))}
           />
         )}
         {selSound && w > 0 && (
