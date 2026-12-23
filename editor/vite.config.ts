@@ -14,6 +14,7 @@ import { joinFadeFilters } from './src/joinFade.ts'
 import { cameraRecording, takeFile, voiceOf } from './server/takes.ts'
 import { captionsPlugin, writeCaptionsSrt } from './server/captions.ts'
 import { grabFrame, writeDescription, writeThumbnail } from './server/youtube.ts'
+import { renderInOrder, workerCount } from './server/exportPool.ts'
 
 const HERE = import.meta.dirname
 const RECORDINGS = path.resolve(HERE, '../recordings')
@@ -1444,24 +1445,54 @@ const blurSamples = (px: number) => (px < 2 ? 1 : px < 4 ? 2 : px < 8 ? 4 : 8)
 // way, and players and YouTube expect HD video to be BT.709 with limited range, so colours and contrast shifted.
 const HD_COLOUR = 'scale=in_range=pc:in_color_matrix=bt601:out_range=tv:out_color_matrix=bt709:flags=lanczos+accurate_rnd+full_chroma_int,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709'
 
+// Frames are rendered on several pages at once, each in its own headless Chrome (pages of one
+// Chrome share its GPU process, which made captures queue), and written in order to one ffmpeg.
+const EXPORT_BLOCK = 15 // frames a page takes at a time: half a second at 30 fps
+
+// Waits until the page has its fonts and background pictures: a page captured over the DevTools
+// protocol doesn't wait for them itself, and every worker's page is a fresh one.
+const SETTLE = `(async () => {
+  await document.fonts.ready
+  const urls = new Set([...document.images].map((i) => i.src))
+  for (const el of document.querySelectorAll('*'))
+    for (const m of getComputedStyle(el).backgroundImage.matchAll(/url\\("(.*?)"\\)/g)) urls.add(m[1])
+  await Promise.all([...urls].map((u) => new Promise((r) => { const i = new Image(); i.onload = i.onerror = r; i.src = u })))
+})()`
+
 async function runExport(j: ExportJob, origin: string, width: number, fps: number, blur = false, gif = false) {
-  let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null
+  const browsers: Awaited<ReturnType<typeof chromium.launch>>[] = []
   let ffmpeg: ReturnType<typeof spawn> | null = null
   const out = uniqueOutput(j.name, gif ? 'gif' : 'mp4')
   const tmp = `${out}.part.mp4`
   try {
     if (!fs.existsSync(CHROME)) throw new Error('Google Chrome was not found in /Applications.')
-    browser = await chromium.launch({ executablePath: CHROME, headless: true })
-    const page = await browser.newPage({ viewport: { width, height: 400 }, deviceScaleFactor: 1 })
-    await page.goto(`${origin}/?export=${encodeURIComponent(j.name)}`)
-    await page.waitForFunction('window.__studio', null, { timeout: 30000 })
-    const info = (await page.evaluate(
-      `(async () => { const s = window.__studio; await s.ready; return { times: s.frameTimes(${fps}), aspect: s.aspect, audio: s.audioPlan() } })()`,
-    )) as { times: number[]; aspect: number; audio: AudioPlan }
-    const height = Math.round(width / info.aspect / 2) * 2
-    await page.setViewportSize({ width, height })
+    const openPage = async () => {
+      const browser = await chromium.launch({ executablePath: CHROME, headless: true })
+      browsers.push(browser)
+      const page = await browser.newPage({ viewport: { width, height: 400 }, deviceScaleFactor: 1 })
+      await page.goto(`${origin}/?export=${encodeURIComponent(j.name)}`)
+      await page.waitForFunction('window.__studio', null, { timeout: 30000 })
+      const info = (await page.evaluate(
+        `(async () => { const s = window.__studio; await s.ready; return { times: s.frameTimes(${fps}), aspect: s.aspect, audio: s.audioPlan() } })()`,
+      )) as { times: number[]; aspect: number; audio: AudioPlan }
+      await page.setViewportSize({ width, height: Math.round(width / info.aspect / 2) * 2 })
+      await page.evaluate(SETTLE)
+      const cdp = await page.context().newCDPSession(page)
+      // The same JPEG as page.screenshot, byte for byte, in about half the time.
+      const shoot = async () => Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 95, optimizeForSpeed: true })).data, 'base64')
+      return { page, info, shoot }
+    }
+    const first = await openPage()
+    const { info, page } = first
     j.total = info.times.length
     if (!j.total) throw new Error('Nothing to export: the trim and cuts leave no video.')
+    const workers = Number(process.env.EXPORT_WORKERS) || workerCount(j.total, os.cpus().length, os.loadavg()[0])
+    const opened = await Promise.allSettled(Array.from({ length: workers - 1 }, openPage))
+    const pages = [first]
+    for (const o of opened) {
+      if (o.status === 'rejected') throw o.reason
+      pages.push(o.value)
+    }
 
     ffmpeg = spawn(
       'ffmpeg',
@@ -1476,34 +1507,62 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     ffmpeg.stderr?.on('data', (d) => (ffErr += d))
     const closed = new Promise<number>((resolve) => ffmpeg!.on('close', (c) => resolve(c ?? 1)))
     ffmpeg.stdin?.on('error', () => {})
+    const failure = () => new Error(`ffmpeg failed: ${ffErr.trim().split('\n').pop()}`)
 
     const send = async (jpg: Buffer) => {
-      if (!ffmpeg!.stdin!.write(jpg)) await new Promise((r) => ffmpeg!.stdin!.once('drain', r))
+      const enc = ffmpeg!
+      if (enc.exitCode !== null) throw failure()
+      if (enc.stdin!.write(jpg)) return
+      // Room in the pipe again, or ffmpeg gone (which would never drain).
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          enc.stdin!.off('drain', done)
+          enc.off('close', done)
+          resolve()
+        }
+        enc.stdin!.on('drain', done)
+        enc.on('close', done)
+      })
     }
-    for (let i = 0; i < info.times.length; i++) {
-      if (j.cancelled) throw new Error('cancelled')
+    let rendered = 0
+    // One finished frame: its picture or, with motion blur, its moments, each sent `times` times.
+    const render = async (w: number, i: number) => {
+      const { page, shoot } = pages[w]
       const n = blur ? blurSamples((await page.evaluate(`window.__studio.moving(${i}, ${SHUTTER})`)) as number) : 1
+      const shots: { jpg: Buffer; times: number }[] = []
       if (n > 1) {
         for (let k = 0; k < n; k++) {
           const sub = (k / (n - 1) - 0.5) * SHUTTER
           await page.evaluate(`window.__studio.renderFrame(${i}, ${sub}, ${k > 0})`)
-          const jpg = await page.screenshot({ type: 'jpeg', quality: 95 })
-          for (let c = 0; c < BLUR_SUBS / n; c++) await send(jpg)
+          shots.push({ jpg: await shoot(), times: BLUR_SUBS / n })
         }
         j.blurred = (j.blurred ?? 0) + 1
       } else {
         await page.evaluate(`window.__studio.renderFrame(${i})`)
-        const jpg = await page.screenshot({ type: 'jpeg', quality: 95 })
-        for (let k = 0; k < (blur ? BLUR_SUBS : 1); k++) await send(jpg)
+        shots.push({ jpg: await shoot(), times: blur ? BLUR_SUBS : 1 })
       }
-      j.done = i + 1
+      j.done = ++rendered
+      return shots
     }
+    await renderInOrder({
+      total: j.total,
+      workers: pages.length,
+      block: EXPORT_BLOCK,
+      ahead: pages.length * EXPORT_BLOCK * 2,
+      cancelled: () => j.cancelled,
+      render,
+      write: async (_, shots) => {
+        for (const s of shots) for (let k = 0; k < s.times; k++) await send(s.jpg)
+      },
+    })
+    // The other pages are done with; the first one stays for the thumbnail.
+    await Promise.all(browsers.filter((b) => b !== page.context().browser()).map((b) => b.close().catch(() => {})))
     // The thumbnail: the frame at the playhead, drawn by this same page.
     const thumbTmp = `${out}.thumb.png`
     if (!gif && j.thumbAt != null) await grabFrame(page, j.thumbAt, thumbTmp)
     ffmpeg.stdin!.end()
     const code = await closed
-    if (code !== 0) throw new Error(`ffmpeg failed: ${ffErr.trim().split('\n').pop()}`)
+    if (code !== 0) throw failure()
     // A GIF: the rendered frames, without sound, in two palette passes (see src/gif.ts).
     if (gif) {
       j.phase = 'gif'
@@ -1560,7 +1619,7 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
       j.error = e instanceof Error ? e.message : String(e)
     }
   } finally {
-    await browser?.close().catch(() => {})
+    await Promise.all(browsers.map((b) => b.close().catch(() => {})))
   }
 }
 
