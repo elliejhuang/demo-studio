@@ -332,7 +332,7 @@ export function AudioPanel(props: {
           })}
         </ul>
       )}
-      {finding === k && <p className="muted small audio-note">Free Creative Commons audio from Openverse. CC BY needs a credit, saved next to your export.</p>}
+      {finding === k && results && <p className="muted small audio-note">Free Creative Commons audio from Openverse. CC BY needs a credit, saved next to your export.</p>}
     </>
   )
 
@@ -427,7 +427,8 @@ export function AudioPanel(props: {
         <div className="audio-row">
           <span className="audio-label">Sounds</span>
           {finder('sound')}
-          {importButton('sound')}
+          {/* The open search takes the whole line: beside it, this button wrapped onto a second one. */}
+          {finding !== 'sound' && importButton('sound')}
         </div>
         {below('sound')}
         {sounds.length > 0 && (
