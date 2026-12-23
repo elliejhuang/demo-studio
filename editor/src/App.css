@@ -2325,6 +2325,10 @@ details.fold > summary .small {
   justify-content: space-between;
   margin-top: 10px;
 }
+/* The text pop-up's Spacing wraps to a second row, under Size. */
+.text-pop .pop-trio {
+  row-gap: 10px;
+}
 
 
 /* Importing media: the sidebar's call to action, in the primary purple */
@@ -3759,7 +3763,7 @@ body.box-dragging * {
 .ov .ov-sub {
   display: block;
   font-size: 0.68em;
-  font-weight: 450;
+  font-weight: var(--ov-sub-weight, 450);
   opacity: 0.82;
 }
 

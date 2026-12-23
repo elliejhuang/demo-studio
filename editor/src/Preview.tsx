@@ -44,7 +44,7 @@ import {
   type Layout,
 } from './sequence.js'
 import { pickedOf, selIds, toggleSel, togglePick, zoomOfSel, type Sel } from './Timeline'
-import { normalizeOverlay, overlayOpacity, TEXT_TEMPLATES, type TextOverlay } from './overlay'
+import { anchorShift, normalizeOverlay, overlayOpacity, TEXT_TEMPLATES, type TextOverlay } from './overlay'
 import { TextLayer } from './TextLayer'
 import {
   CUSTOM_MAX,
@@ -976,9 +976,13 @@ export function Preview({
           b.style.height = `${cur.h * 100}%`
         }
         main.dataset.split = '1'
-        main.style.overflow = 'hidden'
         // One box: a clip in Browser, iPad or iPhone is drawn by its frame, which carries the radius and shadow itself.
-        const paints = boxPaints(doc.clips[playing?.i ?? pos.current.i] ?? { cover: { enabled: false } })
+        const ci = playing?.i ?? pos.current.i
+        const shownClip = doc.clips[ci]
+        const paints = boxPaints(shownClip ?? { cover: { enabled: false } })
+        // A browser window's shadow falls outside the box, so the box only clips when the clip has zooms to keep inside it.
+        const open = !!shownClip?.cover.enabled && !shownClip.device && !zoomsOn(doc.clips, lay, ci, live.current.zoom).length
+        main.style.overflow = open ? 'visible' : 'hidden'
         main.style.borderRadius = paints ? `${look.radius * u}cqw` : ''
         main.style.boxShadow = !paints ? 'none' : look.shadow > 0 ? `0 ${look.shadow * 1.6 * u}cqw ${look.shadow * 4 * u}cqw rgba(0,0,0,${0.15 + look.shadow * 0.35})` : 'none'
         screen.style.background = 'transparent'
@@ -3746,7 +3750,7 @@ export function Preview({
     if (!a?.width || !a.height) return
     const r = el.getBoundingClientRect()
     const box = { x: (r.left - a.left) / a.width, y: (r.top - a.top) / a.height, w: r.width / a.width, h: r.height / a.height }
-    const shift = o.align === 'left' ? 0 : o.align === 'right' ? box.w : box.w / 2
+    const shift = anchorShift(o, box.w)
     // Other text and pictures picked with it (an After label and the image it labels) showing now
     // move by as much as this one does.
     const together = groupOnVideo > 1 && pickedOf(selected, 'text').includes(o.id)

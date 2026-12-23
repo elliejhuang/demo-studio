@@ -4,7 +4,7 @@ import { PlayButton } from './AudioPanel'
 import { CaptionPopover, type CaptionPopProps } from './CaptionsPanel'
 import { fmt } from './edit'
 import { addKey, BLUR_AMOUNT, BLUR_AMOUNT_RANGE, keyNear, removeKey, type MaskBox, type MaskShape } from './masks'
-import { TEXT_COLORS, TEXT_PRESETS, type TextAlign, type TextOverlay } from './overlay'
+import { realignedX, TEXT_COLORS, TEXT_PRESETS, TRACKING_MAX, type TextAlign, type TextOverlay } from './overlay'
 import { LAYOUT_LIST, LAYOUT_TITLES, LayoutIcon } from './Layers'
 import { useReveal } from './Timeline'
 import type { Layer, LayerLayout } from './types'
@@ -134,9 +134,11 @@ export function TextPopover(props: { overlay: TextOverlay; style: React.CSSPrope
             {x.title}
           </button>
         ))}
-        <button className={`chip-gap ${o.weight === 'bold' ? 'on' : ''}`} onClick={() => onChange({ weight: o.weight === 'bold' ? 'regular' : 'bold' })}>
-          Bold
-        </button>
+        {(['light', 'bold'] as const).map((w, i) => (
+          <button key={w} className={`${i ? '' : 'chip-gap'} ${o.weight === w ? 'on' : ''}`} aria-pressed={o.weight === w} onClick={() => onChange({ weight: o.weight === w ? 'regular' : w })}>
+            {w === 'light' ? 'Light' : 'Bold'}
+          </button>
+        ))}
       </div>
       <div className="text-look">
         <div className="text-colors" role="radiogroup" aria-label="Text colour">
@@ -165,6 +167,7 @@ export function TextPopover(props: { overlay: TextOverlay; style: React.CSSPrope
         <Slider label="Size" value={o.size} min={1} max={15} step={0.5} unit="" onChange={(size) => onChange({ size })} />
         <Slider label="Fade in" value={o.fadeIn} min={0} max={3} step={0.1} unit="s" onChange={(fadeIn) => onChange({ fadeIn })} />
         <Slider label="Fade out" value={o.fadeOut} min={0} max={3} step={0.1} unit="s" onChange={(fadeOut) => onChange({ fadeOut })} />
+        <Slider label="Spacing" value={o.tracking ?? 0} min={0} max={TRACKING_MAX} step={0.05} unit="em" onChange={(v) => onChange({ tracking: v || undefined })} />
       </div>
     </div>
   )
@@ -257,8 +260,7 @@ function alignTo(o: TextOverlay, align: TextAlign): Partial<TextOverlay> {
   const layer = el?.parentElement
   if (!el || !layer || !layer.offsetWidth) return { align }
   const w = el.offsetWidth / layer.offsetWidth
-  const left = o.align === 'left' ? o.x : o.align === 'right' ? o.x - w : o.x - w / 2
-  const x = align === 'left' ? left : align === 'right' ? left + w : left + w / 2
+  const x = realignedX(o, align, w)
   // The text stays where it is on screen (it can sit out in the frame's padding: no 0 to 1 clamp).
   return { align, x: Math.round(x * 1000) / 1000 }
 }

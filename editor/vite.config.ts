@@ -1333,7 +1333,11 @@ function mixAudio(video: string, out: string, plan: AudioPlan, total: number, so
   const fout = plan.fades?.out ?? 0
   if (fin > 0) master.push(`afade=t=in:st=0:d=${fin.toFixed(3)}`)
   if (fout > 0) master.push(`afade=t=out:st=${Math.max(0, total - fout).toFixed(3)}:d=${fout.toFixed(3)}`)
-  const mixf = `${labels.join('')}amix=inputs=${labels.length}:normalize=0:dropout_transition=0,alimiter=limit=0.95,apad=whole_dur=${total.toFixed(3)},atrim=end=${total.toFixed(3)}${master.length ? ',' + master.join(',') : ''}[mix]`
+  // A silent track as long as the video goes first. Without it amix sometimes (about 2 runs in 5) ends the
+  // whole mix where its first input ends, so a video whose first music section stops at 0:18 was
+  // silent from there on (22 Dec). With it, 0 of 42 runs.
+  chains.push(`anullsrc=r=48000:cl=stereo:d=${total.toFixed(3)}[base]`)
+  const mixf = `[base]${labels.join('')}amix=inputs=${labels.length + 1}:normalize=0:dropout_transition=0,alimiter=limit=0.95,apad=whole_dur=${total.toFixed(3)},atrim=end=${total.toFixed(3)}${master.length ? ',' + master.join(',') : ''}[mix]`
   const graph = [...chains, mixf].join(';')
   if (!plan.loudness) {
     const args = ['-y', '-loglevel', 'error', ...inputs, '-filter_complex', graph,
@@ -1436,6 +1440,10 @@ const BLUR_SUBS = 8
 const SHUTTER = 0.5
 const blurSamples = (px: number) => (px < 2 ? 1 : px < 4 ? 2 : px < 8 ? 4 : 8)
 
+// The page's screenshots are JPEGs: full-range, SD (BT.601) colour. Left alone, the video was saved and labelled that
+// way, and players and YouTube expect HD video to be BT.709 with limited range, so colours and contrast shifted.
+const HD_COLOUR = 'scale=in_range=pc:in_color_matrix=bt601:out_range=tv:out_color_matrix=bt709:flags=lanczos+accurate_rnd+full_chroma_int,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709'
+
 async function runExport(j: ExportJob, origin: string, width: number, fps: number, blur = false, gif = false) {
   let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null
   let ffmpeg: ReturnType<typeof spawn> | null = null
@@ -1458,8 +1466,10 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     ffmpeg = spawn(
       'ffmpeg',
       ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(blur ? fps * BLUR_SUBS : fps), '-c:v', 'mjpeg', '-i', '-',
-       ...(blur ? ['-vf', `tmix=frames=${BLUR_SUBS},select=eq(mod(n\\,${BLUR_SUBS})\\,${BLUR_SUBS - 1}),setpts=N/(${fps}*TB)`, '-r', String(fps)] : []),
-       '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', tmp],
+       '-vf', [...(blur ? [`tmix=frames=${BLUR_SUBS},select=eq(mod(n\\,${BLUR_SUBS})\\,${BLUR_SUBS - 1}),setpts=N/(${fps}*TB)`] : []), HD_COLOUR].join(','),
+       ...(blur ? ['-r', String(fps)] : []),
+       '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p',
+       '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', tmp],
       { stdio: ['pipe', 'ignore', 'pipe'] },
     )
     let ffErr = ''
