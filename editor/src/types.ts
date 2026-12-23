@@ -10,6 +10,7 @@ export interface EventsFile {
   video: { file: string; width: number; height: number; fps: number; duration: number; hasAudio?: boolean }
   // kind is 'window' or 'display' for the recorder, 'import' for a video file brought in.
   source: { kind: string; app?: string; title?: string }
+  header?: number | null // not in the file: where the real browser's header ends (cover.ts, readEvents)
   stats: { clicks: number; cursorSamples: number; clickSource: string; droppedFrames: number }
   events: StudioEvent[]
   // What newer recorder takes add (docs/recorder-events.md); all optional.
@@ -142,6 +143,9 @@ export interface ProjectFile {
   fades?: Fades
   // Loudness normalisation of the export's sound to YouTube's level (-14 LUFS). Left out: on.
   loudness?: boolean
+  // Short fades (JOIN_FADE) where the export joins kept pieces of a clip's sound, so a cut that
+  // lands on a sound doesn't click. Left out: off, so click sounds and hard audio cuts stay crisp.
+  joinFades?: boolean
 }
 
 export interface Marker {

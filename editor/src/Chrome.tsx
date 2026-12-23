@@ -18,6 +18,7 @@ export interface Cover {
   enabled: boolean
   height: number // % of the recording's height (older projects); the Style panel shows pixels
   y?: number // gap to the recording in recording pixels: 0 touches it, negative overlaps it (frameRect.ts)
+  cut?: number // recording pixels hidden from the top (the real browser's header); left out: 0
   theme: 'light' | 'dark'
   label: string
   url: string
@@ -50,13 +51,14 @@ function AvatarMark({ avatar }: { avatar: Avatar }) {
 const icon = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
 
 // Puts the bar where frameRect says (fractions of the area), and the window behind bar and recording (its
-// shadow). The bar's text and icons scale with its width.
-export function placeBar(el: HTMLElement | null, win: HTMLElement | null, r: FrameRects | null) {
+// shadow). The bar's text and icons scale with its width, and grow with a bar taller than usual (r.grow).
+export function placeBar(el: HTMLElement | null, win: HTMLElement | null, r: FrameRects | null, media: HTMLElement) {
+  media.style.clipPath = r?.clip ?? '' // the recording's own header, when it is hidden
   const b = r?.bar
   if (win) {
     win.style.display = r ? '' : 'none'
     if (r) {
-      const top = Math.min(b ? b.y : 1, r.media.y)
+      const top = Math.min(b ? b.y : 1, r.top)
       const bottom = Math.max(b ? b.y + b.h : 0, r.media.y + r.media.h)
       win.style.left = `${r.media.x * 100}%`
       win.style.width = `${r.media.w * 100}%`
@@ -72,7 +74,7 @@ export function placeBar(el: HTMLElement | null, win: HTMLElement | null, r: Fra
   el.style.width = `${b.w * 100}%`
   el.style.height = `${b.h * 100}%`
   el.style.right = 'auto'
-  el.style.setProperty('--u', `${1.136 * b.w}cqw`)
+  el.style.setProperty('--u', `${1.136 * b.w * (r?.grow ?? 1)}cqw`)
 }
 
 export function BrowserHeader({ cover, barRef, main }: { cover: Cover; barRef?: Ref<HTMLDivElement>; main?: boolean }) {

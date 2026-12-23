@@ -1,0 +1,196 @@
+/* The sidebar's project list: pictures and folders (ProjectList.tsx). Rows keep the sidebar's one left
+   and right edge; what is in a folder is set in by its picture, not by a narrower row. */
+.projects-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 8px;
+}
+.projects-head h2 {
+  margin: 0;
+}
+.new-folder {
+  width: 28px;
+  height: 28px;
+}
+.new-folder svg {
+  stroke-linecap: round;
+}
+.new-folder:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+aside li .pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  color: #1a1a1a;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+.proj-thumb {
+  position: relative;
+  flex: none;
+  width: 64px;
+  height: 40px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #dcdcdc;
+}
+.proj-thumb img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.proj-thumb.padded img {
+  inset: 4px 6px;
+  width: calc(100% - 12px);
+  height: calc(100% - 8px);
+  object-position: top;
+  border-radius: 2px;
+}
+/* A hairline over the picture, so a white one still has an edge on the grey. */
+.proj-thumb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+.pick-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+.pick-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: 17px;
+}
+.pick-text .clip-count {
+  margin: 0;
+  padding: 0;
+  background: none;
+}
+aside li.dragging {
+  opacity: 0.45;
+}
+
+aside li.folder {
+  display: block;
+}
+aside li.folder:hover {
+  background: none;
+}
+aside li .folder-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: #1a1a1a;
+  font-weight: 500;
+  text-align: left;
+  transition: background-color 120ms ease-out;
+}
+aside li .folder-head:hover,
+aside li .folder-head.holds {
+  background: #e5e5e5;
+}
+aside li .folder-head:focus-visible,
+aside li .pick:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: -2px;
+}
+.folder-chev {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: #676767;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.folder-head[aria-expanded='true'] .folder-chev {
+  transform: rotate(90deg);
+}
+.folder-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.folder-count {
+  color: #5b5b5b;
+  font-size: 11px;
+  font-weight: 400;
+}
+aside li.folder > .name-input {
+  box-sizing: border-box;
+  width: calc(100% - 8px);
+}
+aside li.folder > ul {
+  margin-top: 6px;
+  animation: folder-in 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+aside li.folder > ul .pick {
+  padding-left: 28px;
+}
+aside li.folder-empty,
+aside li.folder-empty:hover {
+  padding: 4px 8px 8px 28px;
+  background: none;
+  color: #676767;
+  font-size: 13px;
+}
+/* Where a dragged project will land: a filled purple box, as on the timeline. */
+aside li.folder.drop-in,
+aside ul.drop-out {
+  background: rgba(91, 91, 240, 0.18);
+  border-radius: 8px;
+}
+.project-menu {
+  max-width: 224px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.project-menu button {
+  flex: none;
+}
+.project-menu button > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.project-menu .ctx-sep {
+  flex: none;
+}
+@keyframes folder-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .folder-chev,
+  aside li .folder-head {
+    transition: none;
+  }
+  aside li.folder > ul {
+    animation: none;
+  }
+}

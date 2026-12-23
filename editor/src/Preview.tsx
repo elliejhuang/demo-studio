@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom'
 import { avatarOf, BrowserHeader, placeBar, type Avatar, type Cover } from './Chrome'
 import { barPxOf, frameRect } from './frameRect'
 import { boxPaints } from './frameBox'
+import { autoBarPct, coverOf, defaultCover, findHeader, guessCut, readEvents, sameCover, withCut } from './cover'
+import { CutLine } from './CutLine'
 
 import { AudioEngine, audioPlan, clipGainAt, normalizeMusic, OverhangPlayer, type AudioPlan, type ClickSound, type LibraryItem, type SoundCue, type SoundId } from './audio'
 import { AudioPanel, type ClicksSetting } from './AudioPanel'
@@ -13,7 +15,6 @@ import { BoxGrid, BoxHandles, BoxMover, dragBox, useDismiss, type BoxDrag, type 
 import {
   DEFAULT_LOOK,
   backgroundCss,
-  imageLayer,
   frameLayout,
   lookSettingsOf,
   type LookSettings,
@@ -65,6 +66,7 @@ import {
   type Quiet,
 } from './pauses'
 import { paintGrain, GRAIN_STYLE } from './grain'
+import { Backdrop } from './Backdrop'
 import { EndScreenGuides } from './EndScreen'
 import { SafeGuides, liftedY } from './SafeArea'
 import { StylePanel, type StyleSection } from './StylePanel'
@@ -268,6 +270,7 @@ interface Doc {
   fades?: Fades
   // Loudness normalisation in the export (left out: on).
   loudness?: boolean
+  joinFades?: boolean // soft joins at the export's audio cuts (left out: off)
 }
 
 interface MediaInfo {
@@ -281,17 +284,6 @@ function readMedia(data: EventsFile): MediaInfo {
   const pointer = data.events.filter((e): e is PointerEvent_ => e.type === 'move' || e.type === 'down' || e.type === 'up')
   const { real, test } = clicksIn(data)
   return { data, pointer, realClicks: real, testClicks: test }
-}
-
-function defaultCover(data: EventsFile): Cover {
-  const title = data.source.title ?? ''
-  return {
-    enabled: /chrome|safari|firefox|arc|edge|brave|browser/i.test(data.source.app ?? ''),
-    height: 13,
-    theme: 'light',
-    label: title,
-    url: title ? `${title.toLowerCase().replace(/[^a-z0-9]+/g, '')}.com` : '',
-  }
 }
 
 // The narrowest the columns beside the video can be (the name, Edit / Style, and icon buttons for
@@ -511,7 +503,7 @@ export function Preview({
       // Left out, a clip follows the project's fill (Style).
       fit: c.fit && ['blur', 'bars', 'crop'].includes(c.fit) ? c.fit : (look.fill ?? 'blur'),
       useTest,
-      cover: { ...defaultCover(info.data), ...fresh?.cover, ...c.cover },
+      cover: coverOf(info.data, fresh?.cover, c.cover),
       ...(device ? { device } : {}),
       ...(isBox(c.box) ? { box: c.box } : {}),
       ...(c.cleanVoice === true ? { cleanVoice: true } : {}),
@@ -537,7 +529,7 @@ export function Preview({
       // Layers from before overlay tracks get one each, drawn just as before.
       layers: assignTracks(f.layers ?? []),
       ...(f.fades && ((f.fades.in ?? 0) > 0 || (f.fades.out ?? 0) > 0) ? { fades: { ...(f.fades.in ? { in: f.fades.in } : {}), ...(f.fades.out ? { out: f.fades.out } : {}) } } : {}),
-      ...(f.loudness === false ? { loudness: false } : {}),
+      ...(f.loudness === false ? { loudness: false } : {}), ...(f.joinFades ? { joinFades: true } : {}),
     }
   }
   const [doc, setDocState] = useState<Doc>(() => loadDoc(saved))
@@ -629,7 +621,8 @@ export function Preview({
   // The browser bar and the recording, fitted together in the area (frameRect.ts, shared by preview and export).
   const framesOf = (c: ClipState) => {
     const v = infoOf(c.media).data.video
-    return frameRect({ areaAspect: screenAspect, videoW: v.width, videoH: v.height, barPx: barPxOf(c.cover.height, v.height), y: c.cover.y ?? 0 })
+    const whole = live.current.cutting === c.id // choosing what to hide: the whole recording, no bar
+    return frameRect({ areaAspect: screenAspect, videoW: v.width, videoH: v.height, barPx: whole ? 0 : barPxOf(c.cover.height, v.height), y: c.cover.y ?? 0, cut: whole ? 0 : c.cover.cut })
   }
 
   // Undo. Each pause between changes starts a new step, so a whole drag undoes in one go.
@@ -757,8 +750,9 @@ export function Preview({
     else textEls.current.delete(id)
   }
 
-  const live = useRef({ doc, lay, zoom, selected, playing, editingText, look })
-  live.current = { doc, lay, zoom, selected, playing, editingText, look }
+  const [cutting, setCutting] = useState<string | null>(null) // the clip whose old header is being marked (CutLine)
+  const live = useRef({ doc, lay, zoom, selected, playing, editingText, look, cutting })
+  live.current = { doc, lay, zoom, selected, playing, editingText, look, cutting }
 
   const projectTimeOf = (i: number, r: number) => {
     const { doc, lay } = live.current
@@ -795,7 +789,7 @@ export function Preview({
     box.style.top = `${r.y * 100}%`
     box.style.width = `${r.w * 100}%`
     box.style.height = `${r.h * 100}%`
-    placeBar(barRef.current, winRef.current, c.cover.enabled && !c.device ? framesOf(c) : null)
+    placeBar(barRef.current, winRef.current, c.cover.enabled && !c.device ? framesOf(c) : null, box)
     const v = infoOf(c.media).data.video
     const h = Math.round((1600 * v.height) / v.width)
     if (canvas.height !== h) canvas.height = h
@@ -894,7 +888,7 @@ export function Preview({
       d.layers
         .filter((x) => mediaRef.current[x.media])
         .map((x) => ({ layer: x, duration: infoOf(x.media).data.video.duration, hasSound: !!infoOf(x.media).data.video.hasAudio })),
-      { windows: transitionWindows(d.clips, l), fades: d.fades, loudness: d.loudness !== false, audio: clipAudioSources(d.edit.audio, l.total, soundInfoOf) },
+      { windows: transitionWindows(d.clips, l), fades: d.fades, loudness: d.loudness !== false, joinFades: !!d.joinFades, audio: clipAudioSources(d.edit.audio, l.total, soundInfoOf) },
     )
   // What detaching (and playing detached audio) needs to know about a recording.
   const soundInfoOf = (m: string): SoundInfo | null => {
@@ -943,7 +937,7 @@ export function Preview({
     }
     applyClipLayout(pos.current.i)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clips, screenAspect])
+  }, [clips, screenAspect, cutting])
 
   // Shows the layers on at project time T, keeps their videos on T, and moves the main
   // sequence into a layer's mainBox. In the editor a playing layer runs on its own and is
@@ -1058,6 +1052,7 @@ export function Preview({
   const clipCamera = (i: number, r: number) => {
     const { doc, zoom, lay } = live.current
     const c = doc.clips[i]
+    if (live.current.cutting === c.id) return { scale: 1, cx: 0.5, cy: 0.5 }
     const rect = rectOf(c)
     // Its own zooms, and any from earlier clips that run on into it.
     const own = zoomsOn(doc.clips, lay, i, zoom)
@@ -1109,7 +1104,7 @@ export function Preview({
     content.style.top = `${rect.y * 100}%`
     content.style.width = `${rect.w * 100}%`
     content.style.height = `${rect.h * 100}%`
-    placeBar(ghostBarRef.current, null, gc.cover.enabled && !gc.device ? framesOf(gc) : null)
+    placeBar(ghostBarRef.current, null, gc.cover.enabled && !gc.device ? framesOf(gc) : null, content)
     content.style.borderRadius = gc.device ? screenCorners(gc.device.kind, aspectOf(gc)) : ''
     content.style.overflow = gc.device ? 'hidden' : ''
     const own = zoomsOn(doc.clips, live.current.lay, g.clip, zoom)
@@ -1760,7 +1755,7 @@ export function Preview({
       ...(s.doc.markers.length ? { markers: s.doc.markers } : {}),
       ...(s.doc.layers.length || hadLayers.current ? { layers: s.doc.layers } : {}),
       ...(s.doc.fades ? { fades: s.doc.fades } : {}),
-      ...(s.doc.loudness === false ? { loudness: false } : {}),
+      ...(s.doc.loudness === false ? { loudness: false } : {}), ...(s.doc.joinFades ? { joinFades: true } : {}),
     } satisfies ProjectFile)
   const firstDuration = infoOf(doc.clips[0].media).data.video.duration
   const migrate = (raw: unknown) => migrateProject(raw, name, mediaRef.current[name]?.video.duration ?? firstDuration)
@@ -1791,13 +1786,7 @@ export function Preview({
   const ensureMedia = async (names: string[]) => {
     const missing = [...new Set(names)].filter((m) => !mediaRef.current[m])
     if (!missing.length) return true
-    const got = await Promise.all(
-      missing.map((m) =>
-        fetch(`/recordings/${encodeURIComponent(m)}/events.json`)
-          .then((r) => (r.ok ? (r.json() as Promise<EventsFile>) : null))
-          .catch(() => null),
-      ),
-    )
+    const got = await Promise.all(missing.map((m) => readEvents(m).catch(() => null)))
     if (got.some((g) => !g)) return false
     const add: Record<string, EventsFile> = {}
     missing.forEach((m, i) => (add[m] = got[i]!))
@@ -3184,6 +3173,14 @@ export function Preview({
       if (key === 'y' && !value) delete n.y // 0 is the default: an older project's file stays as it was
       return n
     })
+  const setCut = (px: number) => setClips((cs) => withCut(cs, focus.id, px))
+  const chooseCut = (on: boolean) => {
+    setCutting(on ? focus.id : null)
+    if (on) pause()
+    else return
+    if (activeId.current !== focus.id) seekClip(focusIdx, startOf(focus.edit))
+    if (!cover.cut) void findHeader(focus.media).then((px) => setCut(px ?? guessCut(focusInfo.data.video)))
+  }
   const avatar = avatarOf(cover)
   const setAvatar = (patch: Partial<Avatar>) => setCover((c) => ({ ...c, avatar: { ...avatarOf(c), ...patch } }))
   // The profile picture is drawn tiny, so the picked image is cropped square and shrunk to
@@ -3213,9 +3210,9 @@ export function Preview({
 
   // Each style section can go back to its defaults on its own.
   const SHAPE_KEYS = ['ratio'] as const
-  const BACKGROUND_KEYS = ['kind', 'colorA', 'colorB', 'angle', 'solid', 'image', 'blur', 'padding', 'radius', 'shadow'] as const
+  const BACKGROUND_KEYS = ['kind', 'colorA', 'colorB', 'angle', 'solid', 'image', 'blur', 'texture', 'padding', 'radius', 'shadow'] as const
   const lookIsDefault = (keys: readonly (keyof LookSettings)[]) => keys.every((k) => look[k] === DEFAULT_LOOK[k])
-  const coverIsDefault = JSON.stringify({ ...cover, y: undefined }) === JSON.stringify({ ...defaultCover(focusInfo.data), y: undefined }) && !cover.y
+  const coverIsDefault = sameCover(cover, defaultCover(focusInfo.data))
   // The Style tab's one Reset: the shape, background, colour look, fades, cursor and shortcut
   // pills go back to how a new project starts. (The browser header is per clip and keeps its own.)
   const LOOK_KEYS = [...SHAPE_KEYS, ...BACKGROUND_KEYS] as const
@@ -3243,7 +3240,7 @@ export function Preview({
     })
     setFades(() => undefined)
   }
-  const CANVAS_KEYS = ['ratio', 'kind', 'colorA', 'colorB', 'angle', 'solid', 'image', 'blur'] as const
+  const CANVAS_KEYS = ['ratio', 'kind', 'colorA', 'colorB', 'angle', 'solid', 'image', 'blur', 'texture'] as const
   const WINDOW_KEYS = ['padding', 'radius', 'shadow'] as const
   const canvasIsDefault = lookIsDefault(CANVAS_KEYS) && !look.fill
   const windowIsDefault = lookIsDefault(WINDOW_KEYS)
@@ -3296,7 +3293,7 @@ export function Preview({
       await resetDefault()
       return
     }
-    if (await saveDefaultLook(defaultFrom(applyPreset(id, presetState()).look, focus.cover, focus.device))) {
+    if (await saveDefaultLook(defaultFrom(applyPreset(id, presetState()).look, { ...focus.cover, height: focus.cover.height === autoBarPct(focusInfo.data.video) ? undefined : focus.cover.height }, focus.device))) {
       setHasDefault(true)
       keepStar(id)
       showToast(`New projects will start with ${PRESETS.find((x) => x.id === id)?.title ?? 'this'}`)
@@ -3960,8 +3957,8 @@ export function Preview({
       }}
       {...(exportMode ? {} : dropProps)}
     >
-      {imageLayer(look) && <div className="bg-image" style={imageLayer(look)!} />}
-      <div className={`screen${spill ? ' spill' : ''}${active.device ? ' device-on' : ''}${framed ? ' framed' : ''}`} ref={screenRef} style={{ ...layoutFrame.screen, ['--win-r' as string]: `${look.radius}cqw`, ['--win-shadow' as string]: layoutFrame.screen.boxShadow }}>
+      <Backdrop look={look} aspect={layoutFrame.aspect} />
+      <div className={`screen${spill ? ' spill' : ''}${active.device ? ' device-on' : ''}${framed ? ' framed' : ''}${framed && (active.cover.y ?? 0) < 0 ? ' overlap' : ''}`} ref={screenRef} style={{ ...layoutFrame.screen, ['--win-r' as string]: `${look.radius}cqw`, ['--win-shadow' as string]: layoutFrame.screen.boxShadow }}>
         <div className="main-box" ref={mainRef}>
         <div className="zoom" ref={zoomRef}>
           <canvas ref={fillRef} className="fill" width={fillW} height={Math.max(1, Math.round(fillW / screenAspect))} style={{ display: 'none' }} />
@@ -3982,6 +3979,7 @@ export function Preview({
             ))}
             <MaskLayer masks={doc.edit.boxes ?? []} aspect={aspectOf(active)} selectedId={selected?.kind === 'mask' ? selected.id : null} register={maskRef} onPress={exportMode || commenting ? undefined : pressMask} />
             <canvas ref={canvasRef} width={1600} height={900} />
+            {cutting === active.id && framed && <CutLine cut={cover.cut ?? 0} videoH={infoOf(active.media).data.video.height} onChange={setCut} onDone={() => setCutting(null)} />}
           </div>
           {framed && <BrowserHeader cover={active.cover} barRef={barRef} main />}
           {active.device && <DeviceBezel device={active.device} areaAspect={screenAspect} aspect={aspectOf(active)} />}
@@ -4302,7 +4300,9 @@ export function Preview({
       setSection={setStyleSection}
       clipLabel={multi ? clipLabel : null}
       device={focus.device}
-      videoH={infoOf(focus.media).data.video.height}
+      videoH={focusInfo.data.video.height}
+      videoW={focusInfo.data.video.width}
+      {...{ cutting: !!cutting, setCut, setCutting: chooseCut }}
       frameIsDefault={coverIsDefault && !focus.device}
       resetFrame={() => setClips((cs) => cs.map((c) => (c.id === focus.id ? { ...c, cover: defaultCover(focusInfo.data), device: undefined } : c)))}
       fades={{ in: doc.fades?.in ?? 0, out: doc.fades?.out ?? 0 }}
@@ -4513,6 +4513,7 @@ export function Preview({
                     fps={exportFps}
                     sourceFps={sourceFps}
                     loudness={doc.loudness !== false}
+                    joinFades={!!doc.joinFades}
                     motionBlur={motionBlur}
                     more={exportMore}
                     savingFrame={savingFrame}
@@ -4521,6 +4522,7 @@ export function Preview({
                     onWidth={setExportWidth}
                     onFps={setExportFps}
                     onLoudness={(on) => setDocState((d) => ({ ...d, loudness: on ? undefined : false }))}
+                    onJoinFades={(on) => setDocState((d) => ({ ...d, joinFades: on ? true : undefined }))}
                     onBlur={setBlurChoice}
                     onMore={setExportMore}
                     onSaveFrame={() => {

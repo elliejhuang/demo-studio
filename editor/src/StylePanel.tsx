@@ -38,6 +38,10 @@ export interface StyleProps {
   setFrame: (k: Frame, color?: DeviceFrame['color']) => void
   device?: DeviceFrame
   videoH: number
+  videoW: number
+  cutting: boolean
+  setCut: (px: number) => void
+  setCutting: (on: boolean) => void
   frameIsDefault: boolean
   resetFrame: () => void
   fades: LookProps['fades']
@@ -100,6 +104,8 @@ export function StylePanel(p: StyleProps) {
             {look.image && <Slider label="Blur" value={look.blur} min={0} max={5} step={0.1} unit="" onChange={(v) => setL('blur', v)} />}
           </>
         )}
+        {/* On any background; 0 is saved as none. */}
+        <Slider label="Texture" value={look.texture ?? 0} min={0} max={100} step={5} unit="%" onChange={(v) => setL('texture', v || undefined)} />
       </AccSection>
 
       <AccSection title="Window" {...open('window')} onReset={p.resetWindow} resetDisabled={p.windowIsDefault}>
@@ -109,7 +115,7 @@ export function StylePanel(p: StyleProps) {
       </AccSection>
 
       <AccSection title="Frame" {...open('frame')} onReset={p.resetFrame} resetDisabled={p.frameIsDefault} resetTitle={p.clipLabel ? `Back to how ${p.clipLabel.toLowerCase()} started` : undefined}>
-        <FrameControls {...{ frameKind: p.frameKind, setFrame: p.setFrame, device: p.device, cover: p.cover, setC: p.setC, avatar: p.avatar, setAvatar: p.setAvatar, pickAvatar: p.pickAvatar, videoH: p.videoH }} />
+        <FrameControls {...{ frameKind: p.frameKind, setFrame: p.setFrame, device: p.device, cover: p.cover, setC: p.setC, avatar: p.avatar, setAvatar: p.setAvatar, pickAvatar: p.pickAvatar, videoH: p.videoH, videoW: p.videoW, cutting: p.cutting, setCut: p.setCut, setCutting: p.setCutting }} />
       </AccSection>
 
       {(p.hasCursor || p.hasKeys) && (

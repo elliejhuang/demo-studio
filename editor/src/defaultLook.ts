@@ -15,10 +15,11 @@ export interface DefaultLook {
 }
 
 // What gets saved from the current project.
-export function defaultFrom(look: LookSettings, cover: Cover, device: DeviceFrame | undefined): DefaultLook {
+// A bar at its automatic height (from the video's width) is passed without one, so it stays automatic.
+export function defaultFrom(look: LookSettings, cover: Omit<Cover, 'height'> & { height?: number }, device: DeviceFrame | undefined): DefaultLook {
   return {
     look,
-    cover: { theme: cover.theme, height: cover.height, ...(cover.avatar ? { avatar: cover.avatar } : {}) },
+    cover: { theme: cover.theme, ...(cover.height !== undefined ? { height: cover.height } : {}), ...(cover.avatar ? { avatar: cover.avatar } : {}) },
     device: device ?? null,
   }
 }

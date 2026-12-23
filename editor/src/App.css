@@ -48,8 +48,6 @@ aside li .pick {
   flex: 1;
   min-width: 0;
   text-align: left;
-  padding: 8px 12px;
-  word-break: break-all;
 }
 main {
   padding: 20px 28px;
@@ -7195,6 +7193,19 @@ aside li.active {
   border-radius: 0 0 var(--win-r) var(--win-r);
   overflow: hidden;
   background: #000;
+}
+/* 22 Dec: when the bar overlaps the recording (offset Y below 0), the recording's top corners sit right behind
+   the bar's rounded ones; square, they showed as light wedges at both top corners of the window. */
+.screen.framed.overlap [data-frame-media] {
+  border-radius: var(--win-r);
+}
+
+/* With the tools under the video (a tall one), its box takes the row: sized by its content it had no width,
+   and the video, which is as wide as its box allows, shrank to nothing. */
+.preview:not(.sides) > .stage-row > .stage-block {
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: center;
 }
 
 /* YouTube's safe areas, over the frame while text is dragged (SafeArea.tsx). */

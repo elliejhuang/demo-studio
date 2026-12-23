@@ -2,7 +2,7 @@
 // recording, -1 overlaps it by 1 px, -2 by 2 px; positive leaves a gap. The preview and the export share this.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { frameRect } from '../src/frameRect.ts'
+import { BAR_OF_WIDTH, MAX_BAR_GROW, frameRect } from '../src/frameRect.ts'
 
 const base = { areaAspect: 16 / 9, videoW: 1280, videoH: 720, barPx: 94 }
 // How far the bar's bottom is below the recording's top, in recording pixels.
@@ -38,4 +38,14 @@ test('no bar: the recording is just fitted', () => {
   const r = frameRect({ ...base, barPx: 0, y: 0 })
   assert.equal(r.bar, null)
   assert.ok(Math.abs(r.media.w - 1) < 1e-9 && Math.abs(r.media.h - 1) < 1e-9)
+})
+
+// A taller bar is a bigger browser bar: its contents grow with it past the usual height.
+test('bar contents: same size up to the usual height, then grow with it', () => {
+  const at = (barPx: number) => frameRect({ areaAspect: 16 / 9, videoW: 2944, videoH: 1656, barPx, y: 0 }).grow
+  assert.equal(at(120), 1)
+  assert.equal(at(216), 1) // the Markbot film's bar keeps its look
+  assert.ok(Math.abs(at(2944 * BAR_OF_WIDTH) - 1) < 1e-9)
+  assert.ok(Math.abs(at(496) - 496 / (2944 * BAR_OF_WIDTH)) < 1e-9)
+  assert.equal(at(100000), MAX_BAR_GROW)
 })

@@ -57,6 +57,7 @@ export interface ExportPanelProps {
   fps: 'match' | (typeof EXPORT_RATES)[number]
   sourceFps: number
   loudness: boolean
+  joinFades: boolean // Soften audio cuts: 10 ms fades at every cut (left out of the project: off)
   motionBlur: boolean
   more: boolean
   savingFrame: boolean
@@ -65,6 +66,7 @@ export interface ExportPanelProps {
   onWidth: (w: number) => void
   onFps: (f: 'match' | (typeof EXPORT_RATES)[number]) => void
   onLoudness: (on: boolean) => void
+  onJoinFades: (on: boolean) => void
   onBlur: (on: boolean) => void
   onMore: (open: boolean) => void
   onSaveFrame: () => void
@@ -171,6 +173,9 @@ export function ExportPanel(p: ExportPanelProps) {
                 </div>
                 <div className="export-field" title="Brings the sound to YouTube's level (-14 LUFS). The preview plays your sound as it is.">
                   <Toggle on={p.loudness} onChange={p.onLoudness} label="Even out loudness" />
+                </div>
+                <div className="export-field" title="Fades the sound in and out over 10 ms at every cut, so a cut that lands on a word or noise doesn't click. Leave off to keep click sounds and hard cuts crisp.">
+                  <Toggle on={p.joinFades} onChange={p.onJoinFades} label="Soften audio cuts" />
                 </div>
                 <div className="export-field" title="Softens fast zooms and cursor moves. Only frames that move fast are blurred, so the export stays quick.">
                   <Toggle on={p.motionBlur} onChange={p.onBlur} label="Motion blur" />

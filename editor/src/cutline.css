@@ -1,0 +1,47 @@
+.cut-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+}
+.cut-shade {
+  position: absolute;
+  inset: 0 0 auto;
+  background: rgba(91, 91, 240, 0.28);
+}
+.cut-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 24px;
+  margin-top: -12px;
+  outline: none;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.cut-line::before {
+  content: '';
+  position: absolute;
+  inset: 11px 0;
+  background: #5b5bf0;
+}
+.cut-line:focus-visible::before {
+  inset: 10px 0;
+}
+.cut-line > span {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #5b5bf0;
+  color: #fff;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+/* The Frame section with every row showing just fits beside the video at 1280x800. */
+.cut-row {
+  margin-block: -1px;
+}

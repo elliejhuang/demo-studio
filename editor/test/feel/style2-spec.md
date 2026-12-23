@@ -1,7 +1,7 @@
 # Style pass 2 — spec (Ellie, 20 Dec 2026)
 
 Repo: /Users/elliehuang/Developer/demo-studio, app in `editor/`, branch `feat/control-panels` (PR #21).
-Read first: `~/Desktop/Design/Inspiration/rules/jaezen/RULES.md` (J1–J27, D1–D18). Her screenshot of the timeline bug:
+Read first: `~/Desktop/Design/Inspiration/checks/jaezen/RULES.md` (J1–J27, D1–D18). Her screenshot of the timeline bug:
 `/private/tmp/claude-503/-Users-elliehuang-Developer-demo-studio/b684268a-2278-4586-90ef-911c86b128e2/images/1.png`.
 Main files: `src/Preview.tsx` (layout, timeline, frame/window rendering), `src/StylePanel.tsx`, `src/stylepanel.css`, `src/App.css`, `src/ui.tsx`, `src/AudioPanel.tsx`.
 

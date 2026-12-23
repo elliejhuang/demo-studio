@@ -1,6 +1,6 @@
 // The Frame section: None / Browser / iPad / iPhone, and under Browser a compact row of options (tab title and
 // address, dark bar, profile picture in a pop-over, bar height and Y in recording pixels). Labels are aria-labels only.
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Avatar, AvatarKind, Cover } from './Chrome'
 import type { DeviceFrame, DeviceKind } from './device'
 import { barPctOf, barPxOf } from './frameRect'
@@ -14,6 +14,10 @@ const FRAMES: { id: Frame; label: string }[] = [
   { id: 'ipad', label: 'iPad' },
   { id: 'iphone', label: 'iPhone' },
 ]
+const WAYS = [
+  { id: 'top', label: 'Add on top' },
+  { id: 'replace', label: 'Replace browser' },
+] as const
 const SHADES = [
   { id: 'dark', label: 'Dark' },
   { id: 'light', label: 'Light' },
@@ -34,6 +38,10 @@ export interface FrameProps {
   avatar: Avatar
   setAvatar: (p: Partial<Avatar>) => void
   pickAvatar: (f: File | undefined) => void
+  videoW: number
+  cutting: boolean // choosing where the old header ends, on the video
+  setCut: (px: number) => void
+  setCutting: (on: boolean) => void // on: also suggests a place when nothing is hidden yet
   videoH: number // the clip's recording height in pixels (the bar's height and Y are in recording pixels)
 }
 
@@ -42,6 +50,8 @@ export function FrameControls(p: FrameProps) {
   const [pop, setPop] = useState(false)
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
   const file = useRef<HTMLInputElement>(null)
+  const { setCutting } = p
+  useEffect(() => () => setCutting(false), []) // leaving the Frame section ends it
   const pickKind = (k: AvatarKind) => {
     if (k === 'image' && !avatar.image) file.current?.click()
     else if (k === 'initial' && !avatar.letter.trim()) p.setAvatar({ kind: 'initial', letter: (cover.label.trim()[0] ?? 'A').toUpperCase() })
@@ -57,6 +67,15 @@ export function FrameControls(p: FrameProps) {
             <input className="text" type="text" aria-label="Tab title" value={cover.label} placeholder="Tab title" onChange={(e) => p.setC('label', e.target.value)} />
             <input className="text" type="text" aria-label="Address" value={cover.url} placeholder="Address" onChange={(e) => p.setC('url', e.target.value)} />
           </div>
+          <Seg label="Where the browser header goes" value={cover.cut || p.cutting ? 'replace' : 'top'} options={WAYS} onPick={(k) => (k === 'replace' ? setCutting(true) : (setCutting(false), p.setCut(0)))} />
+          {(!!cover.cut || p.cutting) && (
+            <div className="mini-row cut-row">
+              <NumField label="Hide from the top" prefix="Hide top" value={cover.cut ?? 0} min={0} max={Math.floor(p.videoH * 0.6)} onChange={p.setCut} />
+              <button type="button" className="reset-btn" aria-pressed={p.cutting} title="Drag a line on the video to where the old header ends" onClick={() => setCutting(!p.cutting)}>
+                {p.cutting ? 'Done' : 'Adjust'}
+              </button>
+            </div>
+          )}
           <div className="mini-row">
             <IconToggle on={cover.theme === 'dark'} label="Dark browser bar" onChange={(on) => p.setC('theme', on ? 'dark' : 'light')}>
               <svg viewBox="0 0 16 16" aria-hidden>
@@ -81,7 +100,7 @@ export function FrameControls(p: FrameProps) {
                 {avatar.kind === 'initial' ? avatar.letter.trim()[0]?.toUpperCase() : ''}
               </span>
             </button>
-            <NumField label="Bar height" prefix="Height" value={barPxOf(cover.height, p.videoH)} min={Math.ceil(p.videoH * 0.04)} max={Math.floor(p.videoH * 0.3)} onChange={(px) => p.setC('height', barPctOf(px, p.videoH))} />
+            <NumField label="Bar height" prefix="Height" value={barPxOf(cover.height, p.videoH)} min={Math.ceil(Math.min(p.videoW, p.videoH) * 0.04)} max={Math.floor(Math.max(p.videoH * 0.3, p.videoW * 0.15))} onChange={(px) => p.setC('height', barPctOf(px, p.videoH))} />
             <NumField label="Browser Y offset" prefix="Y" value={cover.y ?? 0} min={-p.videoH} max={p.videoH} onChange={(y) => p.setC('y', y)} />
           </div>
           {pop && (

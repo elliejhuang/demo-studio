@@ -3,6 +3,8 @@ import { inSection, keptRuns, MUSIC_DEFAULTS, normalizeMusic, outputTime, type L
 import type { Layer, ProjectEdit } from './types'
 import { masterGainAt, type Fades, type Transition, type TransitionWindow } from './vlog'
 import { trackSound, type RecTrack, type TrackSource } from './recorder'
+import { JOIN_FADE } from './joinFade'
+export { JOIN_FADE, joinFadeFilters } from './joinFade'
 
 export { normalizeMusic }
 
@@ -135,6 +137,8 @@ export interface AudioPlan {
   fades?: Fades
   // Normalise the export's loudness to -14 LUFS (YouTube's level).
   loudness?: boolean
+  // Fade length (s) at each end of every kept piece of a source's sound: soft joins at cuts.
+  joinFade?: number
   // The stretches of a clip's sound that play outside its own picture (a J-cut's sound before
   // the cut, an L-cut's after it). The export has them in `sources`; the preview plays them
   // from a second audio element (see OverhangPlayer), since the clip's video isn't showing.
@@ -229,6 +233,7 @@ export interface PlanExtras {
   windows?: TransitionWindow[]
   fades?: Fades
   loudness?: boolean
+  joinFades?: boolean
 }
 
 // A layer, as the audio plan needs it: its recording's length and whether it has sound.
@@ -296,6 +301,7 @@ export function audioPlan(clips: PlanClip[], project: ProjectEdit, lay: Layout, 
   if (overhangs.length) plan.overhangs = overhangs
   if (extras.fades && ((extras.fades.in ?? 0) > 0 || (extras.fades.out ?? 0) > 0)) plan.fades = extras.fades
   if (extras.loudness) plan.loudness = true
+  if (extras.joinFades) plan.joinFade = JOIN_FADE
   return plan
 }
 

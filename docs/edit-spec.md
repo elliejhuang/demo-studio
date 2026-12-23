@@ -45,11 +45,12 @@ When clips change (trimmed, cut, sped up, reordered, removed), the editor moves 
   ],
   "edit": { "overlays", "sounds", "music", "boxes" },  // project time, see Audio, Overlays, and Blur and spotlight boxes
   "zoom":  { … },             // auto-zoom defaults, see Zooms and pans
-  "look":  { … },             // background, padding, corners, shadow, aspect ratio; "grade", "gradeStrength", "grain"
+  "look":  { … },             // background, padding, corners, shadow, aspect ratio; "grade", "gradeStrength", "grain", "texture"
                               // (optional), see Colour; "fill" (optional), see The frame; "endColor" (optional), see
                               // End screen; "cursor" (optional), see Cursor; "keys" (optional), see Recorder takes
   "fades": { "in": 1, "out": 1 },  // fade from and to black at the ends, seconds (optional), see Transitions
   "loudness": false,          // left out (or true): the export evens the sound out to -14 LUFS, see Audio
+  "joinFades": true,          // left out: off. 10 ms fades at every audio cut in the export, see Audio
   "markers": [                // places to come back to, dropped with M (optional)
     { "id", "t", "label" }    // t: project time; label (optional): its name, used for YouTube chapters
   ],
@@ -251,6 +252,8 @@ It plays `offset + (T - start) × rate` of its recording from `start` to `end` (
 
 **Loudness** (`loudness`, left out means on): the export evens the whole mix out to YouTube's level, -14 LUFS integrated with peaks kept under -1 dB. The mix is measured (EBU R128, ffmpeg `ebur128`), turned up or down by the difference through a limiter, measured again and nudged by what the limiter took off, so it lands within a few tenths of -14. `false` keeps the mix exactly as before (the same audio, sample for sample, as an export from before this setting existed). The editor shows it as **Even out loudness** in the Export MP4 panel. A (nearly) silent mix is left alone.
 
+**Soft joins** (`joinFades`, left out means off): the export fades each kept piece of a clip's sound in and out over 10 ms (`JOIN_FADE`, at most half a piece), so a cut that lands on a word, breath or room noise doesn't click. It is per project and off by default, so projects whose click sounds or hard audio cuts should stay crisp are unchanged, sample for sample. The preview plays the joins as they are (10 ms isn't heard as a fade). The editor shows it as **Soften audio cuts** in the Export MP4 panel.
+
 Click sounds are placed in each clip's recording time, so they move with its cuts and speed changes; a click inside a cut or outside the trim doesn't play. Sound effects and music run in project time (sound effects follow their footage when clips change, see Two clocks). Each clip's own sound plays its kept stretches at their speeds, starting where the clip starts. The export renders one frame per 1/fps of project time, so the MP4 is as long as the plan and every sound lands on its frame. The editor turns all of this into one plan (`audioPlan` in `editor/src/audio.ts`) that both the preview and the export use. The export renders the video first, then mixes the plan under it with ffmpeg, padding with silence to the video's length. When a library track's license asks for a credit, the export writes `outputs/<name>-credits.txt` next to the MP4.
 
 Library routes: `GET /api/audio` (the list), `GET`/`DELETE /api/audio/file/<file>`, `POST /api/audio/upload?name=&kind=music|sound` (raw file body), `POST /api/audio/fetch` (`{ url, title, kind, license?, creator?, credit?, sourceUrl? }`, https only), and `GET /api/audio/search?q=&kind=` (free CC0 and CC BY audio from Openverse).
@@ -273,6 +276,8 @@ Dips and fades are a black layer over everything (text and layers included); a d
 **`clips[].color`** (optional): `{ brightness, contrast, saturation, warmth }`, whole numbers -100 to 100, 0 or left out meaning unchanged. Set from the **Colour** disclosure in the clip's settings. Brightness, contrast and saturation are CSS filters (±100 is ×0.5 to ×1.5 for brightness and contrast, ×0 to ×2 for saturation); warmth is an SVG colour matrix that lifts red and lowers blue (or the reverse).
 
 **`look.grade`** (optional): a look over every clip and layer: `none` (default) | `warm` | `film` (soft film) | `clean` | `cool` | `bw` (black and white). Chosen in the Style tab under **Colour and fades**. It applies after the clip's own colour. The background and text aren't graded. **`look.gradeStrength`** (optional, 0 to 100, left out: 100) scales the look: each of its brightness, contrast, saturation and warmth values by that share, and black and white as `grayscale` of that amount; 100 is exactly the look as before.
+
+**`look.texture`** (optional, 0 to 100, %; left out: none): light and dark specks over the backdrop, behind the video, on any background and on top of `look.blur` (the specks stay sharp). They sit loosely on a fine grid (one per 0.36% of the frame's width) and are blended with `overlay`, so each is a tint of the colour under it. They never move and come from a fixed seed (`editor/src/texture.ts`), so the preview and the export match. Set with **Texture** in the Style tab, under Canvas. Not to be confused with `look.grain`, which is over the video.
 
 **`look.grain`** (optional, `true`): subtle film grain over the picture (clips and layers, not the background or text): a 480×270 grey noise texture blended with `overlay` at 14% that changes 24 times a second. Each grain frame comes from its frame number, `floor(T × 24)`, through a seeded random sequence (`editor/src/grain.ts`), so the export, which renders the same project times, shows exactly the grain the preview did.
 
@@ -346,7 +351,9 @@ Captions are ordinary overlays with `caption: true`, so they sit on the Text lan
 ```jsonc
 "cover": {
   "enabled": true,
-  "height": 13,               // % of the recording's height it covers
+  "height": 13,               // the bar's height, % of the recording's height (new clips: 9% of its width)
+  "cut": 242,                 // recording pixels hidden from the top, usually the real browser's header (optional)
+  "y": 0,                     // gap to the recording in its pixels; negative overlaps it (optional)
   "theme": "light",           // light | dark
   "label": "Joy Cards",       // tab title
   "url": "joycards.com",      // address bar
@@ -358,6 +365,12 @@ Captions are ordinary overlays with `caption: true`, so they sit on the Text lan
   }
 }
 ```
+
+**Placement.** The bar sits right on top of the part of the recording that shows, and the two are fitted together in the recording area (`editor/src/frameRect.ts`, shared by preview and export). `cut` is clipped off the picture, not moved: zooms, clicks, the cursor and blur boxes keep their places on the recording. `y` counts from the part that shows.
+
+**Which clips start with one** (`editor/src/cover.ts`). A browser window recorded here gets the clean header in place of its own: `GET /api/recordings/<name>/header` finds where the real one ends (the first line across the whole width that stays on the same row in five frames; kept in the recording's `header.json`). When there is no clear edge, the header starts off. A saved clip with no `cut` gets the automatic one too, unless it has a `y` (placed by hand): that one stays as it was. `cut: 0` means nothing is hidden, and is kept.
+
+**Imports** start with no header. Under Frame, Browser: **Add on top** hides nothing, **Replace browser** suggests a `cut` and shows a line to drag on the video. Setting it applies to the other clips of the same recording too, except ones with a `y`.
 
 Without `avatar` (every file saved before it existed), or with fields left out, the header shows the light blue dot (`dot`, `#8ab4f8`), the avatar older files always had. (The small coloured favicon dot next to the tab title is gone from every header.) An `image` avatar with no image falls back to the dot.
 
@@ -433,7 +446,9 @@ With no cursor or clicks, an imported video gets no auto zooms, cursor, click ri
 
 | Route | What it does |
 | --- | --- |
-| `GET /api/projects` | the sidebar: `[{ name, clips, created }]`, every project file plus each recording with no file that isn't a clip in another project or marked as a clip, newest first. `created` (ms) is when the project's earliest clip recording was made (its folder's creation time, which saves and renames leave alone), so the order doesn't change while you edit |
+| `GET /api/projects` | the sidebar: `[{ name, clips, created, thumb }]`, every project file plus each recording with no file that isn't a clip in another project or marked as a clip, newest first. `created` (ms) is when the project's earliest clip recording was made (its folder's creation time, which saves and renames leave alone), so the order doesn't change while you edit. `thumb` is what its small picture needs (`{ v, padded, bg, bgV }`, or null) |
+| `GET /api/projects/<name>/thumb?v=` | that picture: a 192 px wide JPEG frame of the project's longest clip, a quarter into its trim. With `part=bg`, its background picture instead. Kept in `projects/.thumbs/` |
+| `GET`, `PUT /api/project-folders` | the sidebar's folders, `[{ id, name, projects: [<name>] }]`, saved in `projects/.folders.json`. A project is in one folder or none; renaming or deleting a project updates them. PUT replaces the whole list |
 | `POST /api/projects` | make a version 3 project from recordings that exist, body `{ name, clips: [<recording>, …] }` (up to 200). The name is made free of other projects and recordings; replies `{ name }` |
 | `GET /api/projects/<name>` | the spec, or 404 |
 | `PUT /api/projects/<name>` | write the spec and reply `{ revision, updatedAt }`; a write that changes nothing keeps `revision`. With an `X-Base-Revision` header, the write is refused (409, with what's on disk) if someone else saved since that revision. Refused (404) when there's neither a project file nor a recording by that name. Writing version 3 over a version 1 or 2 file keeps the old file as a version first |
@@ -448,6 +463,7 @@ With no cursor or clicks, an imported video gets no auto zooms, cursor, click ri
 | `GET /api/recordings/<name>/scenes` | where its picture changes at once, `[{ t, score }]` in recording time, every frame scoring 0.1 or more, cached the same way. Split at scene changes uses it |
 | `GET /api/recordings/<name>/colorstats?from=&to=` | five frames between `from` and `to` (recording time) measured for Auto colour: `[{ yavg, ylow, yhigh, satavg, uavg, vavg }]`, ffmpeg `signalstats` on 8-bit video (luma 16 to 235, chroma 128 neutral) |
 | `POST /api/recordings/<name>/camera` | a recorder take's `camera.mp4` as the recording `<name> camera` (made once), for its bubble layer (see Recorder takes); replies `{ name }`, or 404 when the take has no camera |
+| `GET /api/recordings/<name>/header` | where a real browser's header ends in it, `{ px }` in its pixels from the top, or null. See Browser header |
 | `POST /api/recordings/<name>/freeze?t=` | the frame at recording time `t` as a new still recording (see Freeze frames); replies `{ name }` |
 | `POST /api/recordings/<name>/transcribe` | the words its speech says, `{ words: [{ t, end, text, at }], source }` in recording time (whisper.cpp, cached the same way); `GET` the same route for `{ state, progress }` while it runs. See Captions |
 | `POST /api/export?name=<project>&width=&fps=&blur=1&srt=1&format=gif` | render the project to `outputs/` (one at a time); `fps` is 24, 25, 30, 50 or 60 (default 30; the editor's Match uses the clips' highest, at most 60); `srt=1` also writes the captions as `<name>.srt` next to it. The editor's sizes are 720p (1280), Standard (1920), Large (2560) and 4K (3840), the longest side. `format=gif` makes a looping GIF with no sound (and no `.srt`) instead: rendered at 15 fps and `width` (at most 1080; the editor offers 640, 800 and 1080), then ffmpeg's `palettegen` and `paletteuse` (Bayer dithering) in two passes (`gifArgs` in `editor/src/gif.ts`). `GET /api/export` for progress (`phase: "gif"` while the GIF is made, `srtFile` when one was written), `DELETE` to cancel |
