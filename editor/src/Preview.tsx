@@ -1439,10 +1439,12 @@ export function Preview({
         // Let React draw this clip's browser header before the frame is taken.
         await new Promise((r) => setTimeout(r, 30))
       }
-      if (Math.abs(el.currentTime - f.t) > 1e-4) {
+      // activate() has already set the time on a new clip, and currentTime reads the target at once,
+      // so a seek still landing is waited for too: otherwise the last picture could be captured.
+      if (el.seeking || Math.abs(el.currentTime - f.t) > 1e-4) {
         await new Promise<void>((resolve) => {
           el.addEventListener('seeked', () => resolve(), { once: true })
-          el.currentTime = f.t
+          if (Math.abs(el.currentTime - f.t) > 1e-4) el.currentTime = f.t
         })
       }
       pos.current = { i: f.c, r: f.t }
