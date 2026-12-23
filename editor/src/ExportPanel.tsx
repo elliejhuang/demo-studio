@@ -114,6 +114,7 @@ export function ExportPanel(p: ExportPanelProps) {
       <button className="btn primary export-go" data-export-youtube onClick={p.onGo} title={p.gif ? 'A looping GIF, no sound' : 'MP4 for YouTube, with a thumbnail, a description and the captions beside it'}>
         {goLabel(p.gif, p.width)}
       </button>
+      <p className="export-where">Saves to the outputs folder on this Mac. Nothing is uploaded.</p>
       <div className={`export-more ${p.more ? 'open' : ''}`}>
         <button className="more-toggle" aria-expanded={p.more} onClick={() => p.onMore(!p.more)}>
           <svg className="caret" viewBox="0 0 12 12" aria-hidden>

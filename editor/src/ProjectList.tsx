@@ -248,7 +248,7 @@ export function ProjectList({ projects, selected, onSelect, onRename, onRemove, 
           </svg>
         </button>
       </div>
-      {projects.length === 0 && <p className="muted">No projects yet. Make a recording with the recorder, or import videos or images.</p>}
+      {projects.length === 0 && <p className="muted">Your projects will show up here.</p>}
       <ul className={over === '' && dragging && folderOf(folders, dragging) ? 'drop-out' : undefined} {...target('')}>
         {/* Nothing until the folders are in, so the rows don't jump when they land. */}
         {groups.map(({ folder: f, items }) => {

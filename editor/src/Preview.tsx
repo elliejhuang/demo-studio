@@ -118,8 +118,10 @@ import { quietParts, savedBy, QUIET, type Motion } from './quiet'
 import { defaultFrom, newClipFrame, newProjectLook, saveDefaultLook, savedDefault } from './defaultLook'
 import { GIF_SIZES } from './gif'
 import { ExportPanel, EXPORT_SIZES, canvasPicture } from './ExportPanel'
+import { ExportRun } from './ExportRun'
+import { StageHint } from './StageHint'
 import { shortcutLetter, typingIn } from './keys'
-import { AlertGlyph, CheckGlyph, ContextMenu, CrossGlyph, ExportGlyph, Slider, type MenuItem } from './ui'
+import { AlertGlyph, CheckGlyph, ContextMenu, ExportGlyph, Slider, type MenuItem } from './ui'
 import {
   DEFAULT_ZOOM,
   activeFocus,
@@ -4011,6 +4013,7 @@ export function Preview({
         <canvas ref={grainRef} className="grain" style={GRAIN_STYLE} aria-hidden />
         {!exportMode && active.endScreen && <EndScreenGuides aspect={screenAspect} />}
         <div className="key-pill" ref={keyPillRef} aria-hidden />
+        {commenting && !draft && <StageHint esc="to stop">Click the spot you want to comment on</StageHint>}
         {!exportMode && (
           <div className="pins-box" ref={pinsBoxRef}>
           <div className="pins-zoom" ref={pinsZoomRef}>
@@ -4430,18 +4433,7 @@ export function Preview({
       </div>
       <div className="export-bar">
         {exp.state === 'running' && sides ? (
-          // Progress takes Export's own slot (a ring round a cross: click to cancel), so the column stays put.
-          <button
-            className="side-icon export-run"
-            onClick={() => fetch('/api/export', { method: 'DELETE' })}
-            aria-label="Cancel export"
-            title={`${exp.phase === 'audio' ? 'Adding audio' : exp.phase === 'gif' ? 'Making the GIF' : `Exporting ${exp.total ? Math.round(((exp.done ?? 0) / exp.total) * 100) : 0}%`}. Click to cancel`}
-          >
-            <svg className="export-ring" viewBox="0 0 32 32" aria-hidden>
-              <circle cx="16" cy="16" r="13" pathLength={100} strokeDasharray={100} strokeDashoffset={100 - (exp.phase ? 100 : exp.total ? ((exp.done ?? 0) / exp.total) * 100 : 0)} />
-            </svg>
-            <CrossGlyph />
-          </button>
+          <ExportRun exp={exp} />
         ) : exp.state === 'running' ? (
           <>
             <span className="muted small">

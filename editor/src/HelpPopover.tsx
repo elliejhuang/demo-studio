@@ -52,7 +52,7 @@ const FILES: [string, string][] = [
 
 // A command you click to copy. Where the browser won't allow that, the command is selected
 // instead, ready for ⌘C.
-function Cmd({ cmd }: { cmd: string }) {
+export function Cmd({ cmd }: { cmd: string }) {
   const [state, setState] = useState<'idle' | 'copied' | 'select'>('idle')
   const timer = useRef<number | undefined>(undefined)
   const code = useRef<HTMLElement>(null)

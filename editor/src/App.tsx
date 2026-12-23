@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { FirstRun } from './FirstRun'
 import { importFile, MEDIA_ACCEPT, MEDIA_HINT, pickMedia } from './importing'
 import { HelpGlyph, HelpPopover } from './HelpPopover'
 import { Preview } from './Preview'
@@ -80,6 +81,8 @@ export default function App() {
 
 function Studio() {
   const [projects, setProjects] = useState<ProjectEntry[]>([])
+  // The list has arrived: until then nothing says there are no projects.
+  const [listed, setListed] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   // undefined while loading
   const [loaded, setLoaded] = useState<Loaded | undefined>(undefined)
@@ -121,6 +124,7 @@ function Studio() {
       .then((r) => r.json())
       .then((list: ProjectEntry[]) => {
         setProjects(list)
+        setListed(true)
         return list
       })
 
@@ -316,6 +320,7 @@ function Studio() {
       {help && <HelpPopover from={help} onClose={() => setHelp(null)} />}
       <main>
         {error && <p className="error">{error}</p>}
+        {listed && !projects.length && <FirstRun importing={importing} onPick={() => fileInput.current?.click()} onFiles={(f) => void importVideos(f)} />}
         {loaded && selected && loadedFor === selected && (
           <>
             <Preview
