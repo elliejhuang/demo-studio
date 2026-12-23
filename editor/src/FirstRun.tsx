@@ -34,7 +34,7 @@ export function FirstRun({ importing, onPick, onFiles }: { importing: string | n
         Import media
       </button>
       <div className="first-run-rec">
-        <p>Or record your screen. In Terminal, in the Demo Studio folder:</p>
+        <p>Or record your screen, from Terminal in this folder:</p>
         <Cmd cmd="./bin/demo-recorder" />
       </div>
       <p className="first-run-private">Your videos stay on this Mac.</p>

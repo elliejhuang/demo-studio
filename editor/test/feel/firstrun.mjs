@@ -63,9 +63,9 @@ async function main() {
 
     await check(1, 'No projects: the main area invites you in', 'one block centred in the main area (within 60px), with a drop line, an Import button, the record command and where files stay', async () => {
       list = []; await p.goto(BASE); await p.waitForSelector('[data-first-run]', { timeout: 8000 })
-      const o = await p.evaluate(() => { const m = document.querySelector('main').getBoundingClientRect(), r = document.querySelector('[data-first-run]').getBoundingClientRect(); return { dx: Math.abs(r.left + r.width / 2 - m.left - m.width / 2), dy: Math.abs(r.top + r.height / 2 - m.top - m.height / 2) } })
+      const o = await p.evaluate(() => { const m = document.querySelector('main').getBoundingClientRect(), r = document.querySelector('[data-first-run]').getBoundingClientRect(); const b = getComputedStyle(document.querySelector('[data-first-run] button.primary')); return { btn: parseFloat(b.height) >= 32 && b.borderTopWidth === '0px' && parseFloat(b.borderRadius) >= 6, dx: Math.abs(r.left + r.width / 2 - m.left - m.width / 2), dy: Math.abs(r.top + r.height / 2 - m.top - m.height / 2) } })
       const t = await text('main'), has = [/drop/i, /import/i, /demo-recorder/, /on this mac/i].filter((x) => !x.test(t))
-      return [o.dx < 60 && o.dy < 60 && !has.length, `${o.dx.toFixed(0)}px and ${o.dy.toFixed(0)}px off centre; missing: ${has.join(' ') || 'nothing'}`]
+      return [o.dx < 60 && o.dy < 60 && !has.length && o.btn, `button styled ${o.btn}, ${o.dx.toFixed(0)}px and ${o.dy.toFixed(0)}px off centre; missing: ${has.join(' ') || 'nothing'}`]
     })
     await check(2, 'Dropping a file on the main area imports it', 'an import request, and a visible drop state', async () => {
       posted.length = 0
@@ -79,15 +79,15 @@ async function main() {
       await p.waitForSelector('.ptl', { timeout: 12000 }); const late = await p.locator('[data-first-run]').count()
       return [!early && !late, `while loading ${early}, with a project ${late}`]
     })
-    await check(4, 'Comment says what to do on the video itself', 'a hint inside the video and the window; a click on the video still opens the note box; Esc clears the hint', async () => {
+    await check(4, 'Comment says what to do on the video itself', 'a one-line hint inside the video and the window; a click on the video still opens the note box; Esc clears the hint', async () => {
       await p.keyboard.press('c'); await sleep(300)
-      const q = () => p.evaluate(() => { const h = document.querySelector('[data-stage-hint]'); if (!h) return null; const r = h.getBoundingClientRect(), s = document.querySelector('.stage').getBoundingClientRect(); return { in: r.left >= s.left && r.right <= s.right && r.top >= s.top && r.bottom <= Math.min(s.bottom, innerHeight), t: h.innerText.replace(/\s+/g, ' ') } })
+      const q = () => p.evaluate(() => { const h = document.querySelector('[data-stage-hint]'); if (!h) return null; const r = h.getBoundingClientRect(), s = document.querySelector('.stage').getBoundingClientRect(); return { in: r.left >= s.left && r.right <= s.right && r.top >= s.top && r.bottom <= Math.min(s.bottom, innerHeight), h: Math.round(r.height), t: h.innerText.replace(/\s+/g, ' ') } })
       const h = await q(); await p.keyboard.press('Escape'); await sleep(200); const gone = !(await q())
       await p.keyboard.press('c'); await sleep(200)
       const c = await p.evaluate(() => { const r = (document.querySelector('[data-stage-hint]') ?? document.querySelector('.stage')).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })
       await p.mouse.click(...c); await sleep(300)
       const box = await p.evaluate(() => /TEXTAREA|INPUT/.test(document.activeElement?.tagName ?? '')); await p.keyboard.press('Escape'); await p.keyboard.press('Escape')
-      return [!!h?.in && gone && box, `${JSON.stringify(h)}, gone after Esc ${gone}, typing after a click ${box}`]
+      return [!!h?.in && h.h < 40 && gone && box, `${JSON.stringify(h)}, gone after Esc ${gone}, typing after a click ${box}`]
     })
     await check(5, 'The export panel says where the file goes', '“outputs” and that nothing is uploaded, without opening More', async () => {
       await p.click('button[aria-label="Export"]'); await sleep(300); const t = await text('.export-panel'); await p.keyboard.press('Escape')

@@ -4013,7 +4013,7 @@ export function Preview({
         <canvas ref={grainRef} className="grain" style={GRAIN_STYLE} aria-hidden />
         {!exportMode && active.endScreen && <EndScreenGuides aspect={screenAspect} />}
         <div className="key-pill" ref={keyPillRef} aria-hidden />
-        {commenting && !draft && <StageHint esc="to stop">Click the spot you want to comment on</StageHint>}
+        {commenting && !draft && <StageHint esc="to stop">Click the spot to comment on</StageHint>}
         {!exportMode && (
           <div className="pins-box" ref={pinsBoxRef}>
           <div className="pins-zoom" ref={pinsZoomRef}>

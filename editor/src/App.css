@@ -7343,12 +7343,28 @@ aside li.active {
   font-size: 13px;
 }
 .first-run .btn.primary {
+  height: 36px;
   margin: 12px 0 20px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease-out;
+}
+.first-run .btn.primary:hover:not(:disabled) {
+  background: #4a4adf;
+}
+.first-run .btn.primary:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 2px;
 }
 .first-run-rec {
   display: grid;
   gap: 8px;
-  width: min(320px, 100%);
+  width: min(360px, 100%);
 }
 .first-run .first-run-private {
   margin-top: 16px;
@@ -7370,6 +7386,7 @@ aside li.active {
   color: #1a1a1a;
   font-size: 13px;
   line-height: 1.2;
+  white-space: nowrap;
   pointer-events: none;
   transform: translateX(-50%);
   animation: stage-hint-in 160ms cubic-bezier(0.23, 1, 0.32, 1);
