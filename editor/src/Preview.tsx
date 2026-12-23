@@ -21,6 +21,7 @@ import {
 } from './look'
 import { ProjectTimeline, type ClipMeta, type LayerMedia } from './ProjectTimeline'
 import { EXPORT_RATES, clipRangeAt, matchFps, rippleDelete, shiftPoint, shiftSpan, shiftSpeed, trimToPlayhead } from './editing'
+import { tallBy, videoSize } from './tallLayout'
 import { clipRate, moveTileEdge, rearrange, segsOf, selectionAfterSplit, splitClip, tileEdgeAt, tilesOf, uniformRate, wholeClipSpeed, type ClipState, type Seg, type Tile } from './clipOps'
 import {
   assignTracks,
@@ -156,6 +157,7 @@ import {
 } from './recorder'
 import './recorder.css'
 import './stylepanel.css'
+import './tall.css'
 
 const RIPPLE_SECONDS = 0.6
 // Seeks a paused video without piling seeks up (skimming fast, or far zoomed out): while one is
@@ -292,10 +294,6 @@ const LEFT_W = 320 // the column beside the video: title, Edit / Style, tools or
 const RIGHT_W = 48 // the icon column at the right
 const SIDE_VIDEO_MIN = 360 // narrower than this and the bar goes on top instead
 const SIDE_GAP = 16
-// The video and the timeline are one column, one width. It's what the video gets (no taller than its
-// share of the window), but never narrower than this, so a tall video doesn't squeeze the timeline.
-// The video's width: what its height allows (a tall one is narrow), never wider than the room. The timeline under it is always the full width.
-const colWidth = (room: number, ideal: number) => Math.min(room, ideal)
 // How tall the video may be, as a share of the window. The rest goes to the timeline, as in
 // iMovie; drag the line between them to trade space (remembered on this Mac, double-click resets).
 const VIEW_KEY = 'demo-studio:viewer-height'
@@ -305,9 +303,9 @@ const VIEW_MAX = 0.8
 const readView = () => {
   try {
     const v = Number(localStorage.getItem(VIEW_KEY))
-    return v >= VIEW_MIN && v <= VIEW_MAX ? v : VIEW_DEFAULT
+    return v >= VIEW_MIN && v <= VIEW_MAX ? v : null // null: nothing dragged, sized automatically
   } catch {
-    return VIEW_DEFAULT
+    return null
   }
 }
 
@@ -4168,18 +4166,15 @@ export function Preview({
       window.removeEventListener('resize', measure)
     }
   }, [])
-  // Beside the video: a fixed left column, free space, the video, then the icon column. The video
-  // takes what its height allows, or what's left of the row, and sides holds while that is wide enough.
-  const ideal = viewH * room.vh * layoutFrame.aspect
+  // Beside the video: a fixed left column, free space, the video, then the icon column (tallLayout.ts).
   const rowRoom = room.w - LEFT_W - RIGHT_W - 2 * SIDE_GAP
-  const sides = room.w > 0 && Math.min(ideal, rowRoom) >= SIDE_VIDEO_MIN
-  const stageW = sides ? Math.min(ideal, rowRoom) : colWidth(room.w, ideal)
+  const { sides, stageW, share } = videoSize({ room: room.w, beside: rowRoom, sideMin: SIDE_VIDEO_MIN, vh: room.vh, aspect: layoutFrame.aspect, set: viewH, auto: VIEW_DEFAULT, max: VIEW_MAX })
   // The line under the video: drag it to make the video taller or shorter.
   const dragDivider = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
     e.preventDefault()
     const y0 = e.clientY
-    const v0 = viewH
+    const v0 = share
     // Past the height the width allows, the video can't grow, so the line stops there too.
     const most = Math.min(VIEW_MAX, room.w / layoutFrame.aspect / window.innerHeight)
     let v = v0
@@ -4200,7 +4195,7 @@ export function Preview({
     window.addEventListener('pointerup', up)
   }
   const resetDivider = () => {
-    setViewH(VIEW_DEFAULT)
+    setViewH(null)
     try {
       localStorage.removeItem(VIEW_KEY)
     } catch {
@@ -4563,9 +4558,9 @@ export function Preview({
 
   return (
     <div
-      className={`preview ${sides ? 'sides' : ''}`}
+      className={`preview ${sides ? 'sides' : ''} ${tallBy(room.vh) ? 'tall' : ''}`}
       ref={previewRef}
-      style={{ '--col-w': `min(100%, ${viewH * 100 * layoutFrame.aspect}vh)` } as React.CSSProperties}
+      style={{ '--col-w': `min(100%, ${share * 100 * layoutFrame.aspect}vh)` } as React.CSSProperties}
     >
       {!sides && (
         <div className="mode-bar">
@@ -4667,7 +4662,7 @@ export function Preview({
         role="separator"
         aria-orientation="horizontal"
         aria-label="Video height"
-        aria-valuenow={Math.round(viewH * 100)}
+        aria-valuenow={Math.round(share * 100)}
         aria-valuemin={VIEW_MIN * 100}
         aria-valuemax={VIEW_MAX * 100}
         tabIndex={0}
@@ -4678,7 +4673,7 @@ export function Preview({
           if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
           e.preventDefault()
           e.stopPropagation()
-          const v = clamp(viewH + (e.key === 'ArrowDown' ? 0.05 : -0.05), VIEW_MIN, VIEW_MAX)
+          const v = clamp(share + (e.key === 'ArrowDown' ? 0.05 : -0.05), VIEW_MIN, VIEW_MAX)
           setViewH(v)
           try {
             localStorage.setItem(VIEW_KEY, String(v))

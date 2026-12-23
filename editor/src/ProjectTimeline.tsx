@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useRowHeights } from './tallLayout'
 import { createPortal, flushSync } from 'react-dom'
 import { musicEnd, soundTitle, type LibraryItem, type MusicItem, type SoundCue } from './audio'
 import { tilesOf, type ClipState, type Tile } from './clipOps'
@@ -38,12 +39,10 @@ const MIN_WIN = 1 // the closest you can zoom the timeline, in seconds (closer o
 
 // Vertical layout. The rows take these heights inline, so drags and pop-ups always know them.
 const RULER_H = 28
-const MAIN_H = 88 // the clips row (tall enough to read the frames, like iMovie)
 const LANE_GAP = 6
 const OV_H = 28 // a Clips 2+ block (a layer) is a title-label strip, about a third of a clip's height
 const OV_ROW = OV_H + LANE_GAP // one overlay track: a block, and a gap
 const OV_EMPTY = OV_H // the empty overlay track shown before there are any layers
-const LANE_H = 36
 const TEXT_GAP = 4 // between stacked text rows (Text 1, Text 2 …)
 const AUDIO_H = 40 // the Clip audio row (detached sound)
 const SOUND_H = 40 // sound effects as tags, with the music bar under them
@@ -198,6 +197,7 @@ type Drag = (
 
 export function ProjectTimeline(p: Props) {
   const { total, project, setProject, selected, setSelected, clips, lay, zoom: defaults } = p
+  const { MAIN_H, LANE_H } = useRowHeights() // taller in a tall window
   const ref = useRef<HTMLDivElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const [w, setW] = useState(0)

@@ -114,7 +114,9 @@ const measure = () => page.evaluate(() => {
   document.querySelector('main').scrollTop = 0
   const r = (s) => document.querySelector(s).getBoundingClientRect()
   const s = r('.stage-wrap'), t = r('.timeline.ptl')
-  return { video: s.height, box: t.height, seen: Math.max(0, Math.min(t.bottom, innerHeight) - t.top), strip: Math.max(0, innerHeight - t.bottom), stacked: !document.querySelector('.preview.sides') }
+  // Empty means under the last thing: with the columns above the video, the closed Auto zoom and Audio headings sit under the timeline.
+  const last = Math.max(...[...document.querySelectorAll('.work > *')].map((e) => e.getBoundingClientRect()).filter((b) => b.height > 0).map((b) => b.bottom))
+  return { video: s.height, box: t.height, seen: Math.max(0, Math.min(t.bottom, innerHeight) - t.top), strip: Math.max(0, innerHeight - last), stacked: !document.querySelector('.preview.sides') }
 })
 
 const data = {} // name -> width -> height -> numbers
@@ -151,7 +153,7 @@ const checks = [
     const bad = each([RICH, SPARSE, VERTICAL], [1100, 1400], (m, n, w, h) => { const g = m.seen - data[n][w][900].seen, need = T.share * (h - 900); return g < need ? `+${g.toFixed(0)} < ${need.toFixed(0)}` : '' })
     return [bad.length === 0, verdict(bad, 'every size')]
   }],
-  ['No dead strip', `at 1100 and 1400, ≤${T.stripMax}px empty under the timeline`, async () => {
+  ['No dead strip', `at 1100 and 1400, ≤${T.stripMax}px empty at the bottom`, async () => {
     const bad = each([RICH, SPARSE, VERTICAL], [1100, 1400], (m) => (m.strip > T.stripMax ? `${m.strip.toFixed(0)}px` : ''))
     return [bad.length === 0, verdict(bad, 'none')]
   }],
