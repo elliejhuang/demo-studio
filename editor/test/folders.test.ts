@@ -1,0 +1,54 @@
+// The sidebar's folders (editor/src/folders.ts) and which frame a project's thumbnail shows.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { cleanFolders, folderOf, freeName, groupProjects, moveProject, renameInFolders } from '../src/folders.ts'
+import { thumbClip } from '../projectList.server.ts'
+
+const F = () => [
+  { id: 'b', name: 'Work', projects: ['P1', 'P2'] },
+  { id: 'a', name: 'joy', projects: ['P3'] },
+]
+
+test('a project is in one folder at a time, and null takes it out', () => {
+  const moved = moveProject(F(), 'P1', 'a')
+  assert.deepEqual(moved.map((f) => f.projects), [['P2'], ['P3', 'P1']])
+  assert.equal(folderOf(moveProject(moved, 'P1', null), 'P1'), undefined)
+  assert.deepEqual(moveProject(F(), 'P3', 'a')[1].projects, ['P3'])
+})
+
+test('folders by name, projects in list order, no project lost or shown twice', () => {
+  const projects = ['P4', 'P2', 'P3', 'P1'].map((name) => ({ name }))
+  const { groups, loose } = groupProjects(projects, F())
+  assert.deepEqual(groups.map((g) => [g.folder.name, g.items.map((p) => p.name)]), [['joy', ['P3']], ['Work', ['P2', 'P1']]])
+  assert.deepEqual(loose.map((p) => p.name), ['P4'])
+})
+
+test('a project that is gone is not shown, and an empty folder stays', () => {
+  const { groups } = groupProjects([{ name: 'P1' }], F())
+  assert.deepEqual(groups.map((g) => g.items.length), [0, 1])
+})
+
+test('a renamed project stays in its folder', () => {
+  assert.equal(folderOf(renameInFolders(F(), 'P2', 'New'), 'New')?.id, 'b')
+})
+
+test('bad saved data becomes valid folders', () => {
+  assert.deepEqual(cleanFolders(null), [])
+  assert.deepEqual(cleanFolders([{ id: 'x', name: '  ', projects: ['A', 'A', 3] }, { id: 'x', name: 'again' }, { id: 'y', name: 'Y', projects: ['A', 'B'] }, 5]), [
+    { id: 'x', name: 'Folder', projects: ['A'] },
+    { id: 'y', name: 'Y', projects: ['B'] },
+  ])
+  assert.equal(freeName([{ id: '1', name: 'new folder', projects: [] }]), 'New folder 2')
+})
+
+test('the thumbnail comes from the longest clip, a quarter in', () => {
+  const clips = [
+    { media: 'title', edit: { trim: { start: 0, end: 3 } } },
+    { media: 'film', edit: { trim: { start: 10, end: 30 } } },
+  ]
+  const r = thumbClip(clips, () => 60)
+  assert.equal(r?.clip.media, 'film')
+  assert.equal(r?.t, 15)
+  assert.equal(thumbClip([{ media: 'whole' }], () => 8)?.t, 2)
+  assert.equal(thumbClip([], () => 8), null)
+})

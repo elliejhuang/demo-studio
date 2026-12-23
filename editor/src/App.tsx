@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { importFile, MEDIA_ACCEPT, MEDIA_HINT, pickMedia } from './importing'
 import { HelpGlyph, HelpPopover } from './HelpPopover'
 import { Preview } from './Preview'
+import { ProjectList } from './ProjectList'
+import type { ProjectEntry } from './ProjectThumb'
 import { Tooltips } from './Tooltip'
+import { readEvents } from './cover'
 import { fetchDefaultLook } from './defaultLook'
 import { migrateProject, type EventsFile, type ProjectFile } from './types'
 import './App.css'
@@ -27,17 +30,17 @@ async function loadProject(name: string): Promise<Loaded> {
   const media: Record<string, EventsFile> = {}
   await Promise.all(
     names.map(async (m) => {
-      const r = await fetch(`/recordings/${encodeURIComponent(m)}/events.json`)
-      if (!r.ok) throw new Error(`its clip "${m}" is missing from recordings/`)
-      media[m] = await r.json()
+      const d = await readEvents(m)
+      if (!d) throw new Error(`its clip "${m}" is missing from recordings/`)
+      media[m] = d
     }),
   )
   await Promise.all(
     layerNames
       .filter((m) => !media[m])
       .map(async (m) => {
-        const r = await fetch(`/recordings/${encodeURIComponent(m)}/events.json`).catch(() => null)
-        if (r?.ok) media[m] = await r.json()
+        const d = await readEvents(m).catch(() => null)
+        if (d) media[m] = d
       }),
   )
   return { saved: raw ? migrateProject(raw, name, media[name]?.video.duration) : null, media }
@@ -64,11 +67,6 @@ function SidebarIcon() {
   )
 }
 
-interface ProjectEntry {
-  name: string
-  clips: number
-}
-
 export default function App() {
   const exportName = new URLSearchParams(window.location.search).get('export')
   if (exportName) return <ExportView name={exportName} />
@@ -88,13 +86,7 @@ function Studio() {
   // Which project `loaded` belongs to, so a new pick never renders with the last one's edit.
   const [loadedFor, setLoadedFor] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [renaming, setRenaming] = useState<string | null>(null)
-  const [draft, setDraft] = useState('')
   const [renameError, setRenameError] = useState<string | null>(null)
-  const [confirming, setConfirming] = useState<string | null>(null)
-  // The right-click menu on a project in the sidebar.
-  const [menu, setMenu] = useState<{ name: string; x: number; y: number } | null>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
   const [titleEditing, setTitleEditing] = useState(false)
   const [titleDraft, setTitleDraft] = useState('')
   const [importing, setImporting] = useState<string | null>(null)
@@ -190,34 +182,6 @@ function Studio() {
     }
   }, [])
 
-  // The menu closes on Escape, a click anywhere else, scrolling or leaving the window.
-  useEffect(() => {
-    if (!menu) return
-    menuRef.current?.querySelector('button')?.focus()
-    const close = () => setMenu(null)
-    const down = (e: PointerEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) close()
-    }
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        close()
-      }
-    }
-    window.addEventListener('pointerdown', down, true)
-    window.addEventListener('keydown', key)
-    window.addEventListener('blur', close)
-    window.addEventListener('resize', close)
-    document.addEventListener('scroll', close, true)
-    return () => {
-      window.removeEventListener('pointerdown', down, true)
-      window.removeEventListener('keydown', key)
-      window.removeEventListener('blur', close)
-      window.removeEventListener('resize', close)
-      document.removeEventListener('scroll', close, true)
-    }
-  }, [menu])
-
   useEffect(() => {
     refresh()
       .then((list) => {
@@ -227,7 +191,6 @@ function Studio() {
   }, [])
 
   const remove = async (name: string) => {
-    setConfirming(null)
     const res = await fetch(`/api/projects/${encodeURIComponent(name)}/trash`, { method: 'POST' }).catch(() => null)
     if (!res || !res.ok) {
       setRenameError(`Couldn't delete "${name}". ${((await res?.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Try again.'}`)
@@ -241,17 +204,17 @@ function Studio() {
     }
   }
 
-  const rename = async (from: string, raw: string) => {
+  // Whether it now has the name (or there was nothing to change).
+  const rename = async (from: string, raw: string): Promise<boolean> => {
     const to = raw.trim()
     if (!to || to === from) {
-      setRenaming(null)
       setRenameError(null)
-      return
+      return true
     }
     // Pending edits go to disk under the old name first, so they move with it.
     if (from === selected && (await window.__studioSave?.()) === false) {
       setRenameError("Your edits couldn't be saved, so the project wasn't renamed. Save them first.")
-      return
+      return false
     }
     const res = await fetch(`/api/projects/${encodeURIComponent(from)}`, {
       method: 'PATCH',
@@ -260,12 +223,12 @@ function Studio() {
     })
     if (!res.ok) {
       setRenameError(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "Couldn't rename")
-      return
+      return false
     }
-    setRenaming(null)
     setRenameError(null)
     await refresh().catch(() => null)
     if (selected === from) setSelected(to)
+    return true
   }
 
   useEffect(() => {
@@ -330,7 +293,6 @@ function Studio() {
         >
           {importing ? `Importing ${importing}…` : 'Import media'}
         </button>
-        <h2>Projects</h2>
         <input
           ref={fileInput}
           type="file"
@@ -342,66 +304,7 @@ function Studio() {
             e.target.value = ''
           }}
         />
-        {projects.length === 0 && <p className="muted">No projects yet. Make a recording with the recorder, or import videos or images.</p>}
-        <ul>
-          {projects.map(({ name: n, clips }) => (
-            <li key={n} className={n === selected ? 'active' : ''}>
-              {renaming === n ? (
-                <input
-                  className="name-input"
-                  autoFocus
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onFocus={(e) => e.target.select()}
-                  onBlur={() => {
-                    setRenaming(null)
-                    setRenameError(null)
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') void rename(n, draft)
-                    if (e.key === 'Escape') {
-                      setRenaming(null)
-                      setRenameError(null)
-                    }
-                  }}
-                  aria-label={`Rename ${n}`}
-                />
-              ) : (
-                confirming === n ? (
-                  <div className="confirm-row" onKeyDown={(e) => e.key === 'Escape' && setConfirming(null)}>
-                    <button className="danger" autoFocus onClick={() => void remove(n)}>
-                      Delete
-                    </button>
-                    <button onClick={() => setConfirming(null)}>Cancel</button>
-                  </div>
-                ) : (
-                  <>
-                    <button
-                      className="pick"
-                      title="Double-click to rename. Right-click for more."
-                      aria-haspopup="menu"
-                      onClick={() => setSelected(n)}
-                      onDoubleClick={() => {
-                        setDraft(n)
-                        setRenaming(n)
-                      }}
-                      onContextMenu={(e) => {
-                        e.preventDefault()
-                        // From the keyboard (Shift-F10, the menu key) there's no pointer, so it opens under the row.
-                        const r = e.currentTarget.getBoundingClientRect()
-                        const kb = e.clientX === 0 && e.clientY === 0
-                        setMenu({ name: n, x: kb ? r.left + 12 : e.clientX, y: kb ? r.bottom : e.clientY })
-                      }}
-                    >
-                      {n}
-                      {clips > 1 && <span className="clip-count">{clips} clips</span>}
-                    </button>
-                  </>
-                )
-              )}
-            </li>
-          ))}
-        </ul>
+        <ProjectList projects={projects} selected={selected} onSelect={setSelected} onRename={rename} onRemove={(n) => void remove(n)} onError={setRenameError} />
         {renameError && <p className="side-error">{renameError}</p>}
         <div className="side-foot">
           <button className="help-link" onClick={toggleHelp} aria-haspopup="dialog" aria-expanded={!!help}>
@@ -409,43 +312,6 @@ function Studio() {
             How it works
           </button>
         </div>
-        {menu && (
-          <div
-            ref={menuRef}
-            className="ctx-menu"
-            role="menu"
-            aria-label={menu.name}
-            style={{ left: Math.min(menu.x, window.innerWidth - 168), top: Math.min(menu.y, window.innerHeight - 92) }}
-            onKeyDown={(e) => {
-              if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-              e.preventDefault()
-              const items = [...(menuRef.current?.querySelectorAll('button') ?? [])]
-              const at = items.indexOf(document.activeElement as HTMLButtonElement)
-              items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus()
-            }}
-          >
-            <button
-              role="menuitem"
-              onClick={() => {
-                setDraft(menu.name)
-                setRenaming(menu.name)
-                setMenu(null)
-              }}
-            >
-              Rename
-            </button>
-            <button
-              role="menuitem"
-              className="danger"
-              onClick={() => {
-                setConfirming(menu.name)
-                setMenu(null)
-              }}
-            >
-              Delete…
-            </button>
-          </div>
-        )}
       </aside>
       {help && <HelpPopover from={help} onClose={() => setHelp(null)} />}
       <main>

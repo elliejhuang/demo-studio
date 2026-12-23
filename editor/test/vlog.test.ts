@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { normalizeCustom, pauseLengths, talkPauses, PAUSE_MODES, type Quiet } from '../src/pauses.ts'
-import { addMusicAt, audioPlan, clipGainAt, duckGain, musicAt, normalizeMusic, sourceGainAt, DUCK_LEVEL, MUSIC_XFADE, type MusicItem, type PlanClip } from '../src/audio.ts'
+import { addMusicAt, audioPlan, clipGainAt, duckGain, joinFadeFilters, musicAt, normalizeMusic, sourceGainAt, DUCK_LEVEL, JOIN_FADE, MUSIC_XFADE, type MusicItem, type PlanClip } from '../src/audio.ts'
 import { followFootage, layout, migrateProject } from '../src/sequence.js'
 import { chapters, chapterTime } from '../src/chapters.ts'
 import { applyPreset, appliedPreset, presetMatches, withFill, type PresetState } from '../src/presets.ts'
@@ -314,4 +314,20 @@ test('grain is the same for the same frame time, and changes from frame to frame
     sum += a[i]
   }
   near(sum / (a.length / 4), 128, 6)
+})
+
+// ---- Soften audio cuts (joinFades) ---------------------------------------------------------
+test('soft joins: off by default, JOIN_FADE on the plan when asked', () => {
+  const lay = { slots: [], total: 10 } as never
+  const off = audioPlan([], { overlays: [], sounds: [], music: [] }, lay)
+  assert.equal(off.joinFade, undefined)
+  const on = audioPlan([], { overlays: [], sounds: [], music: [] }, lay, [], { joinFades: true })
+  assert.equal(on.joinFade, JOIN_FADE)
+})
+
+test('soft joins: each piece fades in and out, never more than half of it', () => {
+  assert.deepEqual(joinFadeFilters(2, undefined), [])
+  assert.deepEqual(joinFadeFilters(2, 0.01), ['afade=t=in:st=0:d=0.0100', 'afade=t=out:st=1.9900:d=0.0100'])
+  assert.deepEqual(joinFadeFilters(0.01, 0.01), ['afade=t=in:st=0:d=0.0050', 'afade=t=out:st=0.0050:d=0.0050'])
+  assert.deepEqual(joinFadeFilters(0.001, 0.01), [])
 })

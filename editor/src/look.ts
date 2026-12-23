@@ -31,6 +31,8 @@ export interface LookSettings {
   solid: string
   image: string | null
   blur: number
+  // Light and dark specks over the backdrop, 0 to 100 % (left out: none). See texture.ts.
+  texture?: number
   ratio: FrameRatio
   padding: number
   radius: number

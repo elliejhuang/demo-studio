@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Demo Studio "control panel" test: Ellie's 20 Dec ask (controls easy to read, beside the video, no
 // long scroll, Style uses the column Edit uses, video on the right) made measurable, with the rules
-// in ~/Desktop/Design/Inspiration/rules/jaezen/ref/reports/control-panels.md (P1-P13).
+// in ~/Desktop/Design/Inspiration/checks/jaezen/ref/reports/control-panels.md (P1-P13).
 // FROZEN: fix the interface, not the numbers. Run: npm run test:panel
 // Contract: the column beside the video is .side-col.left; in Style it holds a tablist named
 // "Style sections" and one visible [role=tabpanel]. The video is .stage-wrap.

@@ -23,22 +23,35 @@ export const Row = ({ label, children }: { label: string; children: ReactNode })
   </div>
 )
 
+// What is typed stays as typed ("-", "", or a number still too small) and only a number in range is used;
+// leaving the box or Enter brings it into range. A change from anywhere else replaces the typing.
 // A small number box. `prefix` is one short word or letter inside the box (the full name is the aria-label).
 export function NumField(p: { label: string; prefix: string; value: number; min?: number; max?: number; onChange: (v: number) => void }) {
+  const [typed, setTyped] = useState<{ text: string; of: number } | null>(null)
+  const min = p.min ?? -Infinity
+  const max = p.max ?? Infinity
   return (
     <label className="numbox pre" title={p.label}>
       <span aria-hidden>{p.prefix}</span>
       <input
         type="number"
         aria-label={p.label}
-        value={p.value}
+        value={typed && typed.of === p.value ? typed.text : String(p.value)}
         min={p.min}
         max={p.max}
         step={1}
         onChange={(e) => {
-          const v = e.target.valueAsNumber
-          if (Number.isFinite(v)) p.onChange(Math.min(p.max ?? Infinity, Math.max(p.min ?? -Infinity, Math.round(v))))
+          const v = Math.round(e.target.valueAsNumber)
+          const ok = Number.isFinite(v) && v >= min && v <= max
+          setTyped({ text: e.target.value, of: ok ? v : p.value })
+          if (ok && v !== p.value) p.onChange(v)
         }}
+        onBlur={(e) => {
+          const v = Math.min(max, Math.max(min, Math.round(e.target.valueAsNumber)))
+          setTyped(null)
+          if (Number.isFinite(v) && v !== p.value) p.onChange(v)
+        }}
+        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
       />
     </label>
   )

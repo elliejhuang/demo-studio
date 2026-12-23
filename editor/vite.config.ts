@@ -7,7 +7,10 @@ import react from '@vitejs/plugin-react'
 import { chromium } from 'playwright-core'
 import { defineConfig, type Plugin } from 'vite'
 import { extrasPlugin, makeGif } from './extras.server.ts'
+import { headerPlugin } from './header.server.ts'
+import { folderFollows, projectListPlugin, thumbInfo, type ThumbInfo } from './projectList.server.ts'
 import { GIF_FPS, gifWidth } from './src/gif.ts'
+import { joinFadeFilters } from './src/joinFade.ts'
 import { cameraRecording, takeFile, voiceOf } from './server/takes.ts'
 import { captionsPlugin, writeCaptionsSrt } from './server/captions.ts'
 import { grabFrame, writeDescription, writeThumbnail } from './server/youtube.ts'
@@ -652,16 +655,16 @@ function recordingsPlugin(): Plugin {
         if (url.pathname === '/api/projects' && req.method === 'GET') {
           const files = projectFiles()
           const used = new Set<string>()
-          const list: { name: string; clips: number; created: number }[] = []
+          const list: { name: string; clips: number; created: number; thumb: ThumbInfo | null }[] = []
           for (const n of files) {
             const spec = readSpec(n)
             if (isV3(spec)) {
               for (const c of spec.clips) used.add(String(c.media))
-              list.push({ name: n, clips: spec.clips.length, created: createdAt(n, spec.clips.map((c) => String(c.media))) })
-            } else if (hasRecording(n)) list.push({ name: n, clips: 1, created: createdAt(n, [n]) })
+              list.push({ name: n, clips: spec.clips.length, created: createdAt(n, spec.clips.map((c) => String(c.media))), thumb: thumbInfo(n, spec) })
+            } else if (hasRecording(n)) list.push({ name: n, clips: 1, created: createdAt(n, [n]), thumb: thumbInfo(n, spec) })
           }
           const recs = fs.existsSync(RECORDINGS) ? fs.readdirSync(RECORDINGS).filter(hasRecording) : []
-          for (const r of recs) if (!files.includes(r) && !used.has(r) && !importedAsClip(r)) list.push({ name: r, clips: 1, created: createdAt(r, [r]) })
+          for (const r of recs) if (!files.includes(r) && !used.has(r) && !importedAsClip(r)) list.push({ name: r, clips: 1, created: createdAt(r, [r]), thumb: thumbInfo(r, null) })
           return sendJson(200, list.sort((a, b) => b.created - a.created || (a.name < b.name ? 1 : a.name > b.name ? -1 : 0)))
         }
         // A new project made of recordings that already exist (several files imported at once).
@@ -719,6 +722,7 @@ function recordingsPlugin(): Plugin {
             fs.mkdirSync(path.join(dest, 'clips'), { recursive: true })
             fs.renameSync(path.join(RECORDINGS, m), path.join(dest, 'clips', m))
           }
+          folderFollows(name, null)
           res.statusCode = 204
           res.end()
           return
@@ -757,6 +761,7 @@ function recordingsPlugin(): Plugin {
               if (fs.existsSync(fromFile)) fs.renameSync(fromFile, toFile)
               moveVersions()
             }
+            folderFollows(from, to)
             res.statusCode = 204
             res.end()
           })
@@ -1237,6 +1242,7 @@ interface AudioPlan {
   sources?: (MixSource & { media: string })[]
   fades?: { in?: number; out?: number } // fades of the whole mix (from and to black)
   loudness?: boolean // normalise to -14 LUFS
+  joinFade?: number // fade (s) at both ends of every kept piece of a source's sound
 }
 type MixSource = { at: number; volume: number; runs: { a: number; b: number; rate: number }[]; fadeIn?: number; fadeOut?: number; clean?: boolean; ducks?: Duck[]; file?: string; start?: number }
 // A stretch (project time) where a clip's sound is turned down: J- and L-cuts, time-lapses.
@@ -1281,7 +1287,8 @@ function mixAudio(video: string, out: string, plan: AudioPlan, total: number, so
     if (!runs.length) continue
     const n = inputs.filter((x) => x === '-i').length
     inputs.push('-i', src.file)
-    const parts = runs.map((r, i) => `[s${n}_${i}]${['atrim=start=' + r.a.toFixed(3) + ':end=' + r.b.toFixed(3), 'asetpts=PTS-STARTPTS', ...tempo(r.rate)].join(',')}[r${n}_${i}]`)
+    // With soft joins on, each piece fades in and out over a few ms so cuts that land on a sound don't click.
+    const parts = runs.map((r, i) => `[s${n}_${i}]${['atrim=start=' + r.a.toFixed(3) + ':end=' + r.b.toFixed(3), 'asetpts=PTS-STARTPTS', ...tempo(r.rate), ...joinFadeFilters((r.b - r.a) / r.rate, plan.joinFade)].join(',')}[r${n}_${i}]`)
     // A take's mic.wav or system.wav starts `start` seconds into the recording: delayed by that
     // and padded with silence, its time is the recording's, so the runs cut it like the picture.
     const pre = src.start !== undefined ? `adelay=${Math.round(src.start * 1000)}:all=1,apad=whole_dur=${Math.max(...runs.map((r) => r.b)).toFixed(3)},` : ''
@@ -1334,13 +1341,19 @@ function mixAudio(video: string, out: string, plan: AudioPlan, total: number, so
     return ffmpegRun(args, 'Adding the audio failed')
   }
   // Loudness to YouTube's level (-14 LUFS). The mix goes to a WAV and is measured, turned up
-  // or down by the difference with a limiter keeping peaks under -1 dB, then measured again and
+  // or down by the difference with a limiter keeping true peaks under -1 dBTP, then measured again and
   // nudged by what the limiter took off, as it goes into the MP4. (loudnorm alone falls back to
   // its dynamic mode, about 1.5 dB short, whenever the gain would push peaks past -1 dB.)
   return (async () => {
     const wav = `${out}.mix.wav`
     const wav2 = `${out}.level.wav`
-    const LIMIT = 'alimiter=limit=0.891:level=false:attack=5:release=50'
+    // Limited at 4x the sample rate, so peaks between samples are caught too (true peak), with
+    // room for the AAC encoder's own overshoot: -1.9 dBFS here measures about -1.7 dBTP in the MP4.
+    // A second, faster stage catches what the first lets through on sharp hits when the gain is big
+    // (a quiet vlog turned up 15 dB measured +1.3 dBTP with one stage), and a last one at 48 kHz, after
+    // the resampling, catches the resampler's own ringing (-0.1 dBTP with two stages; on the same
+    // passages from the source, -1.0 with two and -1.9 with three; 22 Dec).
+    const LIMIT = 'aresample=192000,alimiter=limit=0.8:level=false:attack=5:release=50,aresample=48000,aresample=192000,alimiter=limit=0.75:level=false:attack=1:release=50,aresample=48000,alimiter=limit=0.7:level=false:attack=1:release=50'
     try {
       await ffmpegRun(['-y', '-loglevel', 'error', ...inputs, '-filter_complex', graph, '-map', '[mix]', '-c:a', 'pcm_s16le', '-t', total.toFixed(3), wav], 'Adding the audio failed')
       const i1 = await loudnessOf(wav)
@@ -1650,5 +1663,5 @@ function exportPlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), recordingsPlugin(), audioPlugin(), exportPlugin(), captionsPlugin({ recordings: RECORDINGS }), extrasPlugin()],
+  plugins: [react(), recordingsPlugin(), audioPlugin(), exportPlugin(), captionsPlugin({ recordings: RECORDINGS }), extrasPlugin(), projectListPlugin(), headerPlugin()],
 })
