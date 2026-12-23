@@ -927,6 +927,10 @@
 .acc-body .audio-list .audio-meta .small {
   white-space: nowrap;
 }
+/* Your own sounds: play, name, add and remove share one line. Only the "Used in this video" question wraps. */
+.acc-body .audio-list.mine li:not(:has(.in-use)) .audio-meta {
+  flex: 1 1 0;
+}
 
 /* ---- Fixes 3 (20 Dec): Look has room. Chips 32px, 8px between chips, 14px between the groups, 14px of body padding,
    Reset 8px below the last control. The column keeps its height; the body scrolls inside it. ---- */

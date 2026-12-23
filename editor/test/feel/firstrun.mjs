@@ -40,6 +40,7 @@ const stopVite = () => { if (vite && vite.exitCode === null) { try { process.kil
 let list = [] // what the page is told its projects are
 let slow = 0 // ms before the project list answers
 let exp = { state: 'idle' }
+const SOUNDS = ['Click', 'A longer sound name, second take'].map((title, i) => ({ title, kind: 'sound', license: i ? 'cc0' : 'by', creator: 'test', credit: i ? '' : 'Click by test, CC BY 4.0', sourceUrl: '', file: `zz-first-${i}.wav`, duration: 1 }))
 const posted = []
 async function main() {
   const t0 = Date.now()
@@ -54,6 +55,7 @@ async function main() {
       const q = r.request(), u = new URL(q.url()), m = q.method()
       if (u.pathname === '/api/projects' && m === 'GET') { if (slow) await sleep(slow); const res = await r.fetch(); return r.fulfill({ response: res, json: (await res.json()).filter((x) => list.includes(x.name)) }) }
       if (u.pathname === '/api/export' && m === 'GET') return r.fulfill({ json: exp })
+      if (u.pathname === '/api/audio' && m === 'GET') return r.fulfill({ json: SOUNDS })
       if (m !== 'GET') posted.push(`${m} ${u.pathname}`)
       if (m !== 'GET' && !decodeURIComponent(u.pathname + u.search).includes('zz-first-')) return r.fulfill({ status: 500, json: { error: 'blocked by the test' } })
       return r.continue()
@@ -99,6 +101,15 @@ async function main() {
       const f = () => p.evaluate(() => { const e = document.querySelector('button[aria-label="Cancel export"]'), r = e.getBoundingClientRect(), v = (s) => { const x = e.querySelector(s); return x ? +getComputedStyle(x).opacity : 0 }; return { at: [r.left, r.top, r.width, r.height].map(Math.round), pct: e.innerText.trim(), shown: v('.export-pct'), cross: v('.export-cross'), title: e.title || e.dataset.tip || '' } })
       const a = await f(); await p.hover('button[aria-label="Cancel export"]'); await sleep(300); const h = await f(); exp = { state: 'idle' }
       return [a.pct === '42%' && a.shown === 1 && a.cross === 0 && h.cross === 1 && h.shown === 0 && JSON.stringify(a.at) === JSON.stringify(at) && /42%/.test(a.title + h.title), `${JSON.stringify(a)}, hovered cross ${h.cross}, slot before ${at}`]
+    })
+    await check(7, 'Each of your sounds sits on one line', 'every row 48px tall or less, its buttons on one line, inside the panel, with a named plus that adds the sound at the playhead', async () => {
+      await p.goto(BASE); await p.waitForSelector('.ptl', { timeout: 12000 }); await p.getByRole('button', { name: /^Music/ }).first().click(); await p.waitForSelector('.audio-list.mine li')
+      const rows = await p.evaluate(() => { const pr = document.querySelector('.audio-list.mine').closest('section').getBoundingClientRect(); return [...document.querySelectorAll('.audio-list.mine li')].map((li) => { const b = [...li.querySelectorAll('button')].map((x) => x.getBoundingClientRect()); const mid = b.map((r) => r.top + r.height / 2); return { h: Math.round(li.getBoundingClientRect().height), line: Math.max(...mid) - Math.min(...mid) < 4, in: b.every((r) => r.right <= pr.right + 1), names: [...li.querySelectorAll('button')].map((x) => x.getAttribute('aria-label') || x.innerText) } }) })
+      const add = p.getByRole('button', { name: /^Add Click at the playhead$/ }); const has = await add.count(); posted.length = 0
+      const saved = () => { const j = JSON.parse(fs.readFileSync(path.join(PRJ, `${NAME}.json`), 'utf8')); return (j.edit?.sounds ?? j.sounds ?? []).length }
+      if (has) { await add.click(); for (let i = 0; i < 25 && !saved(); i++) await sleep(200) }
+      const got = saved()
+      return [rows.length === 2 && rows.every((r) => r.h <= 48 && r.line && r.in) && has === 1 && got === 1, `${JSON.stringify(rows)}, plus buttons ${has}, sounds saved ${got}`]
     })
   } finally { await b.close(); stopVite(); cleanup() }
   console.log(`\n${results.filter(Boolean).length}/${results.length} passed (${((Date.now() - t0) / 1000).toFixed(0)} s)`)
