@@ -44,7 +44,7 @@ Two separate numbers, where Height and Y now do both jobs:
 - The five browser recordings: one header, no strip of the old one, preview and export the same.
 - Imports at 16:9, 4:3, 9:16 and very wide, in both modes.
 - A zoom, a click ripple and a blur box land on the same pixels before and after.
-- The Markbot projects (Y set to -216 by hand) look exactly the same.
+- Older projects (Y set to -216 by hand) look exactly the same.
 
 ## Limits
 
