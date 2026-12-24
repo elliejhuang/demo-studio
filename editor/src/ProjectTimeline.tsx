@@ -3705,7 +3705,8 @@ function Filmstrip({ src, a, b, widthPx, leftPx, viewPx }: { src: string; a: num
   return (
     <span className="ptl-strip" ref={ref}>
       {box.h > 0 &&
-        slots.map((sl) => <FilmFrame key={sl.k} src={src} t={sl.t} h={box.h} style={{ left: sl.x, width: fw }} />)}
+        // Whole pixels, so two pictures meet without a dark line of the tile between them.
+        slots.map((sl) => <FilmFrame key={sl.k} src={src} t={sl.t} h={box.h} style={{ left: Math.round(sl.x), width: Math.round(sl.x + fw) - Math.round(sl.x) }} />)}
     </span>
   )
 }

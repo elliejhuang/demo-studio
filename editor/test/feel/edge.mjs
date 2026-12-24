@@ -35,8 +35,11 @@ try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }); page.setDefaultTimeout(60000)
     await page.goto(`${url}?project=${encodeURIComponent(name)}`); await page.locator('.stage-wrap').waitFor()
     await until(() => page.evaluate(() => [...document.querySelectorAll('.stage video')].some((v) => v.readyState >= 2 && getComputedStyle(v).visibility === 'visible'))); await sleep(600)
-    let worst = [255, '', 0]
-    for (let vw = 1100; vw <= 1500; vw += 23) { await page.setViewportSize({ width: vw, height: 900 - (vw % 7) * 9 }); await sleep(180); const b = await page.locator('.stage').first().boundingBox(); const [low, at] = await dark(page, b); if (low < worst[0]) worst = [low, at, vw] }
+    let worst = [255, '', 0], seam = [255, '', 0]
+    for (let vw = 1100; vw <= 1500; vw += 23) { await page.setViewportSize({ width: vw, height: 900 - (vw % 7) * 9 }); await sleep(180); const b = await page.locator('.stage').first().boundingBox(); const [low, at] = await dark(page, b); if (low < worst[0]) worst = [low, at, vw]
+      // The pictures along the clip on the timeline meet without a gap too.
+      const f = await page.locator('.ptl-strip').first().boundingBox(), [sl, sa] = await dark(page, { x: f.x + 12, y: f.y + 8, width: Math.min(f.width, vw - f.x) - 24, height: f.height - 16 }); if (sl < seam[0]) seam = [sl, sa, vw] }
+    ok(`${w}×${h}: no gap between the clip's pictures on the timeline`, seam[0] > 150, `darkest ${seam[0]} at ${seam[1]}, window ${seam[2]} wide`)
     ok(`${w}×${h}: no dark line in the editor at 18 window sizes`, worst[0] > 180, `darkest ${worst[0]} at ${worst[1]}, window ${worst[2]} wide`)
     if (process.env.EDGE_SHOT) { await page.setViewportSize({ width: worst[2] || 1100, height: 900 - ((worst[2] || 1100) % 7) * 9 }); await sleep(300); await page.screenshot({ path: `${process.env.EDGE_SHOT}-${w}.png` }) }
     await page.close()
