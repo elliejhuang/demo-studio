@@ -212,6 +212,8 @@ test('captions are text overlays with caption: true, bottom centre, in the chose
   assert.equal(captionStyleOf({ ...caps[0], ...captionLook('bold') }), 'bold')
   assert.equal(captionStyleOf({ ...caps[0], ...captionLook('clean') }), 'clean')
   assert.equal(captionStyleOf(makeCaptions([{ start: 0, end: 1, text: 'x' }])[0]), 'clean')
+  assert.equal(makeCaptions([{ start: 0, end: 1, text: 'x' }], { font: 'Avenir Next' })[0].font, 'Avenir Next')
+  assert.ok(!('font' in makeCaptions([{ start: 0, end: 1, text: 'x' }])[0]))
 })
 
 test('captionsIn finds a clip’s captions by where their middle falls', () => {

@@ -3,8 +3,9 @@ import { BUILTIN_SOUNDS, soundTitle, type LibraryItem, type MusicTrack, type Sou
 import { PlayButton } from './AudioPanel'
 import { CaptionPopover, type CaptionPopProps } from './CaptionsPanel'
 import { fmt } from './edit'
+import { FontField } from './FontField'
 import { addKey, BLUR_AMOUNT, BLUR_AMOUNT_RANGE, keyNear, removeKey, type MaskBox, type MaskShape } from './masks'
-import { NO_LIGHT, realignedX, TEXT_COLORS, TEXT_FONTS, TEXT_PRESETS, TRACKING_MAX, type TextAlign, type TextOverlay } from './overlay'
+import { NO_LIGHT, realignedX, TEXT_COLORS, TEXT_PRESETS, TRACKING_MAX, type TextAlign, type TextOverlay } from './overlay'
 import { LAYOUT_LIST, LAYOUT_TITLES, LayoutIcon } from './Layers'
 import { useReveal } from './Timeline'
 import type { Layer, LayerLayout } from './types'
@@ -171,18 +172,7 @@ export function TextPopover(props: { overlay: TextOverlay; style: React.CSSPrope
         <Slider label="Fade in" value={o.fadeIn} min={0} max={3} step={0.1} unit="s" onChange={(fadeIn) => onChange({ fadeIn })} />
         <Slider label="Fade out" value={o.fadeOut} min={0} max={3} step={0.1} unit="s" onChange={(fadeOut) => onChange({ fadeOut })} />
         <Slider label="Spacing" value={o.tracking ?? 0} min={0} max={TRACKING_MAX} step={0.05} unit="em" onChange={(v) => onChange({ tracking: v || undefined })} />
-        <div className="field row text-font">
-          <span>Font</span>
-          <select className="select" aria-label="Font" value={o.font ?? ''} onChange={(e) => onChange({ font: e.target.value || undefined })}>
-            <option value="">System font</option>
-            {/* A font a spec named that isn't in the list still shows as itself. */}
-            {(o.font && !TEXT_FONTS.includes(o.font) ? [o.font, ...TEXT_FONTS] : TEXT_FONTS).map((f) => (
-              <option key={f} value={f}>
-                {f}
-              </option>
-            ))}
-          </select>
-        </div>
+        <FontField font={o.font} onChange={(font) => onChange({ font })} />
       </div>
     </div>
   )
