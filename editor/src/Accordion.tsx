@@ -57,7 +57,8 @@ export function AccSection(p: { title: string; open: boolean; onToggle: (head: H
 }
 
 // A settings page that takes the whole column under the Edit / Style switch: a back arrow and the title, then the page.
-export function Drill(p: { title: string; onBack: () => void; onReset?: () => void; resetDisabled?: boolean; children: ReactNode }) {
+// `aside` sits at the right of its title; `foot` takes Reset's place under the scrolling part.
+export function Drill(p: { title: string; onBack: () => void; onReset?: () => void; resetDisabled?: boolean; aside?: ReactNode; foot?: ReactNode; children: ReactNode }) {
   const { onBack } = p
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
@@ -75,9 +76,11 @@ export function Drill(p: { title: string; onBack: () => void; onReset?: () => vo
           </svg>
         </button>
         <h3>{p.title}</h3>
+        {p.aside}
       </div>
       <div className="acc-body drill-body">
         <ScrollFade className="acc-scroll">{p.children}</ScrollFade>
+        {p.foot}
         {p.onReset && (
           <div className="acc-foot">
             <button type="button" className="text-reset" disabled={p.resetDisabled} onClick={p.onReset}>

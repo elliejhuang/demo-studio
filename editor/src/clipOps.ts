@@ -225,3 +225,18 @@ export function moveTileEdge(base: EditState, a: number, which: 'l' | 'r', targe
   const cuts = at < b ? [...base.cuts, { id: newId(), start: at, end: b }] : subtractRange(base.cuts, b, at)
   return normalizeTrim({ ...base, cuts })
 }
+
+// A clip's copy with new ids for it and everything in it, so it never gets mixed up with the original.
+export function cloneClip(c: ClipState): ClipState {
+  const e = c.edit
+  return {
+    ...c,
+    id: newId(),
+    edit: {
+      ...e,
+      cuts: e.cuts.map((x) => ({ ...x, id: newId() })),
+      speeds: e.speeds.map((x) => ({ ...x, id: newId() })),
+      zooms: e.zooms.map((z) => ({ ...z, id: newId(), ...(z.pans ? { pans: z.pans.map((q) => ({ ...q, id: newId() })) } : {}) })),
+    },
+  }
+}
