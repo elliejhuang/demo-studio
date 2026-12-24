@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Demo Studio "edit by transcript" test. Written before the
+// Demo Studio "edit by transcript" test (Ellie, 24 Dec 2026: "Edit by transcript, in the editor"). Written before the
 // feature. FROZEN: fix the interface, not the numbers. Run: node test/feel/transcript.mjs   TR_ONLY=<n>[,<n>] runs only those.
 // Contract: a "Transcript" button in Edit's tool list opens it in the column. The words are [role=option] inside one
 // [role=listbox] named "Transcript"; a cut word's name ends ", cut"; the word at the playhead has aria-current="true";
