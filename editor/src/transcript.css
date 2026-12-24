@@ -198,7 +198,16 @@
   outline: 2px solid #5b5bf0;
   outline-offset: 1px;
 }
-/* In a narrow window it is a section under the timeline: the words get a box of their own to scroll in. */
-.edit-settings .acc-scroll:has(.transcript) {
-  max-height: 420px;
+/* In a narrow window it is a section under the timeline: the words get a box of their own to scroll in,
+   and the Cut button stays under it. */
+.tr-section {
+  display: flex;
+  flex-direction: column;
+}
+.tr-section > .acc-scroll {
+  max-height: 372px;
+}
+/* In a tall one it opens above the timeline, which stays in sight so a cut can be seen landing on it. */
+.preview.tall:not(.sides) .tr-section > .acc-scroll {
+  max-height: clamp(160px, calc(100vh - 908px), 372px);
 }

@@ -2,7 +2,7 @@
 // words (drag, Shift-click, Shift and the arrows) and press Delete to cut them. Cut words stay,
 // struck through, and can be put back. The logic is in transcript.ts, the words come from heard.ts.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Drill } from './Accordion'
+import { Drill, ScrollFade } from './Accordion'
 import type { ClipState } from './clipOps'
 import { hear, useHeard, type Heard } from './heard'
 import { typingIn } from './keys'
@@ -380,10 +380,10 @@ export function TranscriptPanel(p: TranscriptProps) {
       </Drill>
     )
   return (
-    <>
+    <div className="tr-section">
       {repeatBar}
-      {words}
+      <ScrollFade className="acc-scroll">{words}</ScrollFade>
       {foot}
-    </>
+    </div>
   )
 }
