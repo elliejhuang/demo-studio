@@ -23,6 +23,7 @@
     "test:nits": "node test/feel/nits.mjs",
     "test:font": "node test/feel/font.mjs",
     "test:colour": "node test/feel/colour.mjs",
+    "test:worst": "node test/feel/worst.mjs",
     "test:keys": "node test/feel/keys.mjs",
     "test:edge": "node test/feel/edge.mjs",
     "test:fast": "node test/feel/fastexport.mjs"

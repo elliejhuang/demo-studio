@@ -4102,7 +4102,7 @@ export function Preview({
       </div>
       {/* Text: over the recording area but not clipped by it, so it can go anywhere in the frame. */}
       <TextLayer
-          place={{ left: layoutFrame.screen.left, top: layoutFrame.screen.top, width: layoutFrame.screen.width, height: layoutFrame.screen.height }}
+          place={{ left: layoutFrame.screen.left, top: layoutFrame.screen.top, width: layoutFrame.screen.width, height: layoutFrame.screen.height, ['--area-w' as string]: layoutFrame.screenW }}
           overlays={doc.edit.overlays}
           selectedId={selected?.kind === 'text' ? selected.id : null}
           picked={pickedOf(selected, 'text')}
