@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Demo Studio "taller window" test (23 Dec, Ellie: "adding height to the browser also isn't really
-// working"; the extra room goes to "both, split evenly: the video and the timeline"). Run:
+// Demo Studio "taller window" test: extra window height is split evenly between the video and the
+// timeline. Run:
 // npm run test:tall. Starts its own Vite on a free port, makes its own zz-tall- projects (deleted at
 // the end) and blocks writes to real projects. Same line format as feel.mjs.
 //
