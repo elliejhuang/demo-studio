@@ -16,6 +16,8 @@ export interface TextOverlay {
   weight: TextWeight
   // Letter spacing in em, 0 to TRACKING_MAX (left out: 0, the usual slightly tight setting).
   tracking?: number
+  // The font's family name, as installed on this Mac or bundled (left out: the system font).
+  font?: string
   preset: TextPreset
   align: TextAlign
   fadeIn: number // seconds of finished video
@@ -42,6 +44,12 @@ export const TEXT_COLORS: { id: string; title: string }[] = [
   { id: '#ff8a3d', title: 'Orange' },
   { id: '#38b6ff', title: 'Blue' },
 ]
+// A family name only: letters, numbers, spaces, dots and dashes, so it can't carry other CSS.
+export const isTextFont = (v: unknown): v is string => typeof v === 'string' && /^[\p{L}\p{N}][\p{L}\p{N} .-]{0,59}$/u.test(v)
+
+// The fonts offered in the text pop-up, all part of macOS. A spec can name any other font (see isTextFont).
+export const TEXT_FONTS = ['Avenir Next', 'Didot', 'Futura', 'Georgia', 'Helvetica', 'Helvetica Neue', 'Optima']
+
 export const isTextColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
 
 export type TextTemplate = 'title' | 'lower-third' | 'note'
@@ -119,6 +127,7 @@ export function normalizeOverlay(o: Partial<TextOverlay> & { id: string; start: 
     fadeIn: Math.max(0, num(o.fadeIn, TEXT_DEFAULTS.fadeIn)),
     fadeOut: Math.max(0, num(o.fadeOut, TEXT_DEFAULTS.fadeOut)),
     ...(num(o.tracking, 0) > 0 ? { tracking: Math.min(TRACKING_MAX, o.tracking!) } : {}),
+    ...(isTextFont(o.font) ? { font: o.font } : {}),
     ...(TEXT_TEMPLATE_IDS.includes(o.template as TextTemplate) ? { template: o.template } : {}),
     ...(isTextColor(o.color) ? { color: o.color.toLowerCase() } : {}),
     ...(o.shadow === false ? { shadow: false as const } : {}),
@@ -170,6 +179,7 @@ export function overlayCss(o: TextOverlay): CSSProperties {
     top: `${o.y * 100}%`,
     transform: `translate(${shift}, -50%)`,
     fontSize: `${o.size}cqw`,
+    ...(o.font ? { fontFamily: `"${o.font}", system-ui, sans-serif` } : {}),
     fontWeight: WEIGHT_CSS[o.weight],
     ...(o.weight === 'light' ? { '--ov-sub-weight': WEIGHT_CSS.light } : {}),
     ...(t ? { letterSpacing: `${t}em` } : {}),

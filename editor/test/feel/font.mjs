@@ -1,0 +1,43 @@
+// The font picker in the text pop-up, in the real editor: npm run test:font. Makes its own throwaway recording and project, and removes them.
+// FONT_SHOT=<file.png> also saves a picture of the pop-up.
+import { spawn, execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import net from 'node:net'
+import path from 'node:path'
+import { chromium } from 'playwright-core'
+const EDITOR = path.resolve(import.meta.dirname, '../..'), ROOT = path.dirname(EDITOR), NAME = `font-test-${process.pid}`
+const REC = path.join(ROOT, 'recordings', NAME), PRJ = path.join(ROOT, 'projects', `${NAME}.json`), sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const saved = () => JSON.parse(fs.readFileSync(PRJ, 'utf8')).edit.overlays[0], until = async (f, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (await f()) return true } catch { /* not yet */ } await sleep(150) } return false }
+fs.mkdirSync(REC, { recursive: true }); fs.mkdirSync(path.dirname(PRJ), { recursive: true })
+execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=0x88aacc:size=1280x720:rate=30:duration=4', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', path.join(REC, 'recording.mp4')])
+fs.writeFileSync(path.join(REC, 'events.json'), JSON.stringify({ version: 1, createdAt: '2026-01-01T00:00:00Z', recorder: 'window', source: { kind: 'window', app: 'Test', title: 'Test' }, video: { file: 'recording.mp4', width: 1280, height: 720, fps: 30, duration: 4, codec: 'h264', cursorInVideo: false }, stats: { clicks: 0, cursorSamples: 0, clickSource: 'test', droppedFrames: 0 }, events: [], keys: [] }))
+const ce = { trim: { start: 0, end: 4 }, splits: [], cuts: [], speeds: [], zooms: [], clickSound: { on: false, sound: 'builtin/click', volume: 0.6 }, videoSound: { on: true, volume: 1 } }
+fs.writeFileSync(PRJ, JSON.stringify({ version: 3, status: 'draft', revision: 1, updatedAt: new Date().toISOString(), clips: [{ id: 'c1', media: NAME, edit: ce, fit: 'blur', useTest: false }], edit: { overlays: [{ id: 't1', start: 0, end: 4, text: 'Opening title', x: 0.5, y: 0.5, size: 5, weight: 'regular', preset: 'plain', align: 'center', fadeIn: 0, fadeOut: 0 }], sounds: [], music: [], boxes: [] }, look: { kind: 'solid', colorA: '#777777', colorB: '#777777', angle: 0, solid: '#777777', image: null, blur: 0, ratio: 'auto', padding: 0, radius: 0, shadow: 0, cursor: { smoothing: 'off', size: 1, hideIdle: false, press: false } }, comments: [], markers: [], layers: [] }))
+let vite, browser, bad = 0
+const ok = (name, pass, got) => { console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}: ${got}`); if (!pass) bad++ }
+try {
+  const free = (p) => new Promise((r) => { const s = net.createServer(); s.once('error', () => r(false)); s.once('listening', () => s.close(() => r(true))); s.listen(p, '127.0.0.1') })
+  let port = 5385; while (!(await free(port))) port++
+  vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(port), '--strictPort', '--bypass-lock'], { cwd: EDITOR, stdio: 'ignore' })
+  const url = `http://localhost:${port}/`; if (!(await until(async () => (await fetch(`${url}api/projects`)).ok, 90000))) throw new Error('Vite did not start')
+  browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true })
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } }); page.setDefaultTimeout(60000)
+  await page.goto(`${url}?project=${encodeURIComponent(NAME)}`); const text = page.locator('.stage-wrap').getByText('Opening title').first(); await text.waitFor()
+  await text.click(); const pick = page.getByLabel('Font', { exact: true }); await pick.waitFor()
+  const face = () => text.evaluate((e) => getComputedStyle(e).fontFamily), before = await face()
+  const wide = (f) => page.evaluate((f) => { const c = document.createElement('canvas').getContext('2d'), w = (x) => { c.font = `80px ${x}`; return c.measureText('Opening title, 1–3 pm').width }; return [w(`"${f}", monospace`), w('monospace'), w(`"${f}", serif`), w('serif')] }, f)
+  const list = await pick.locator('option').evaluateAll((o) => o.map((x) => x.value).filter(Boolean)), missing = []
+  for (const f of list) { const [a, b, c, d] = await wide(f); if (a === b && c === d) missing.push(f) }
+  ok('every font offered is on this Mac', !missing.length, missing.length ? `missing ${missing}` : `${list.length} fonts`)
+  ok('starts on the system font', (await pick.inputValue()) === '' && !/Helvetica"/.test(before), before)
+  await pick.selectOption('Helvetica')
+  ok('the text on the video changes', await until(async () => /^"?Helvetica"?,/.test(await face())), await face())
+  ok('it is saved', await until(() => saved().font === 'Helvetica'), JSON.stringify(saved().font))
+  const [f, s, p] = await page.evaluate(() => { const q = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, h: r.height } }, pop = document.querySelector('.text-pop'); return [q(pop.querySelector('.text-font select')), q([...pop.querySelectorAll('.pop-trio input')].at(-1).parentElement), q(pop)] })
+  ok('it lines up with Spacing, inside the pop-up', Math.abs(f.t - s.t) <= 1 && Math.abs(f.h - s.h) <= 1 && f.l > s.r && Math.abs(p.r - f.r - 16) <= 1, `top ${f.t.toFixed(0)} and ${s.t.toFixed(0)}, height ${f.h.toFixed(0)} and ${s.h.toFixed(0)}, ${(p.r - f.r).toFixed(0)} px from the edge`)
+  if (process.env.FONT_SHOT) await page.screenshot({ path: process.env.FONT_SHOT })
+  await pick.selectOption(''); ok('System font puts it back and leaves nothing in the file', (await until(() => !('font' in saved()))) && (await face()) === before, JSON.stringify(saved().font ?? null))
+} catch (e) { ok('ran to the end', false, String(e.message).split('\n')[0]) } finally {
+  await browser?.close(); vite?.kill(); fs.rmSync(REC, { recursive: true, force: true }); for (const f of fs.readdirSync(path.dirname(PRJ))) if (f.startsWith(NAME)) fs.rmSync(path.join(path.dirname(PRJ), f), { recursive: true, force: true })
+}
+process.exit(bad ? 1 : 0)

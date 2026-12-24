@@ -316,6 +316,7 @@ Like transitions, these are drawn by the editor's page, so the export carries th
   "size": 3,                    // text height, % of the recording area's width
   "weight": "bold",             // light | regular | bold
   "tracking": 0.3,              // letter spacing in em, 0 to 0.5 (optional; left out: 0)
+  "font": "Helvetica Neue",     // a font family on this Mac (optional; left out: the system font)
   "preset": "dark",             // plain (white, soft shadow) | dark (dark label) | light (light label)
   "align": "center",            // left | center | right
   "fadeIn": 0.3, "fadeOut": 0.3, // seconds of finished video

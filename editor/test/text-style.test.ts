@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { anchorShift, normalizeOverlay, overlayCss, realignedX, type TextOverlay } from '../src/overlay.ts'
+import { anchorShift, normalizeOverlay, overlayCss, realignedX, TEXT_FONTS, type TextOverlay } from '../src/overlay.ts'
 
 const make = (more: Partial<TextOverlay>) => normalizeOverlay({ id: 'a', start: 0, end: 2, text: 'hi', size: 4, ...more })
 
@@ -92,4 +92,17 @@ test('review.mjs apply: takes light and tracking 0 to 0.5, refuses anything else
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('font: a family name is kept and used first, anything else is dropped, and text without one is as before', () => {
+  assert.equal(make({ font: 'Helvetica Neue' }).font, 'Helvetica Neue')
+  assert.equal(overlayCss(make({ font: 'Helvetica Neue' })).fontFamily, '"Helvetica Neue", system-ui, sans-serif')
+  assert.equal(overlayCss(make({})).fontFamily, undefined)
+  for (const f of ['', ' Arial', 'Arial"; color: red', 'url(x)', 'a'.repeat(61), 4 as never, null as never]) assert.ok(!('font' in make({ font: f })), String(f))
+})
+
+test('font list: every font offered is a name the spec accepts, and none is listed twice', () => {
+  assert.ok(TEXT_FONTS.includes('Helvetica'))
+  assert.equal(new Set(TEXT_FONTS).size, TEXT_FONTS.length)
+  for (const f of TEXT_FONTS) assert.equal(make({ font: f }).font, f)
 })

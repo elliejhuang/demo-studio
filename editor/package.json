@@ -19,7 +19,8 @@
     "test:fixes3": "node test/feel/fixes3.mjs",
     "test:youtube": "node test/feel/youtube.mjs",
     "test:friction": "node test/feel/friction.mjs",
-    "test:nits": "node test/feel/nits.mjs"
+    "test:nits": "node test/feel/nits.mjs",
+    "test:font": "node test/feel/font.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

@@ -1982,6 +1982,7 @@ details.fold > summary .small {
   padding: 0;
   color: #4e4e4e;
 }
+.text-font select.select,
 .panel.audio select.select {
   appearance: none;
   height: 28px;
@@ -1999,6 +2000,7 @@ details.fold > summary .small {
   text-overflow: ellipsis;
   cursor: pointer;
 }
+.text-font select.select:hover,
 .panel.audio select.select:hover {
   background-color: #e5e5e5;
 }
@@ -7429,4 +7431,14 @@ aside li.active {
   .stage-hint {
     animation: none;
   }
+}
+
+/* Font shares Spacing's row in the text pop-up and fills the space beside it. */
+.text-pop .text-font {
+  grid-column: 2 / -1;
+}
+.text-pop .text-font select.select {
+  width: 100%;
+  max-width: none;
+  margin-top: 0;
 }

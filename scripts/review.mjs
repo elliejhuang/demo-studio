@@ -398,6 +398,7 @@ function problems(spec, current, media) {
       if (o.preset !== undefined && !(o.preset in TEXT.presets)) out.push(`${at}.preset must be one of ${Object.keys(TEXT.presets).join(', ')}`)
       if (o.weight !== undefined && !TEXT.weights.includes(o.weight)) out.push(`${at}.weight must be one of ${TEXT.weights.join(', ')}`)
       if (o.tracking !== undefined && !inRange(o.tracking, 0, 0.5)) out.push(`${at}.tracking must be 0 to 0.5 (letter spacing in em), or left out`)
+      if (o.font !== undefined && !(typeof o.font === 'string' && /^[\p{L}\p{N}][\p{L}\p{N} .-]{0,59}$/u.test(o.font))) out.push(`${at}.font must be a font's family name (letters, numbers, spaces, dots and dashes), or left out`)
       if (o.align !== undefined && !TEXT.aligns.includes(o.align)) out.push(`${at}.align must be one of ${TEXT.aligns.join(', ')}`)
       if (o.size !== undefined && !inRange(o.size, 0.5, 20)) out.push(`${at}.size must be between 0.5 and 20 (percent of the video's width)`)
       for (const k of ['fadeIn', 'fadeOut']) if (o[k] !== undefined && !inRange(o[k], 0, 5)) out.push(`${at}.${k} must be 0 to 5 seconds`)
@@ -615,6 +616,7 @@ if (cmd === 'list') {
           y: o.y,
           weight: o.weight ?? TEXT.defaults.weight,
           ...(o.tracking ? { tracking: o.tracking } : {}),
+          ...(o.font ? { font: o.font } : {}),
           preset: o.preset ?? TEXT.defaults.preset,
           ...(o.template ? { template: o.template } : {}),
           ...(o.color ? { color: o.color } : {}),
