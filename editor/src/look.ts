@@ -122,8 +122,10 @@ export function frameLayout(l: LookSettings, videoW: number, videoH: number): { 
     screen: {
       left: `${left * 100}cqw`,
       top: `${top * 100}cqw`,
-      width: `${w * 100}cqw`,
-      height: `${h * 100}cqw`,
+      // Whole pixels: the video inside is drawn on its own layer, which rounds its size by itself. A box a
+      // fraction wider rounded up instead, and its black showed as a 1 px line beside the picture.
+      width: `round(${w * 100}cqw, 1px)`,
+      height: `round(${h * 100}cqw, 1px)`,
       borderRadius: `${l.radius}cqw`,
       boxShadow:
         l.shadow > 0
