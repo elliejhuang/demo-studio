@@ -1,6 +1,6 @@
 # Timeline feel test
 
-`feel.mjs` checks whether the timeline meets an iMovie / Final Cut Pro standard, plus Ellie's own requests (thin purple handles, a shorter clip row, live ripple, detach audio, volume lines and so on). It drives the real editor in headless Chrome at 1440×900, 2× pixel density, and measures real geometry, cursors, pointer drags, keys, frame timing and the saved project. It doesn't just look for strings.
+`feel.mjs` checks whether the timeline meets an iMovie / Final Cut Pro standard, plus the owner's own requests (thin purple handles, a shorter clip row, live ripple, detach audio, volume lines and so on). It drives the real editor in headless Chrome at 1440×900, 2× pixel density, and measures real geometry, cursors, pointer drags, keys, frame timing and the saved project. It doesn't just look for strings.
 
 ```sh
 cd editor

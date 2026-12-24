@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Demo Studio "nits pass" test (Ellie, 21 Dec 2026): four small things a grader saw.
+// Demo Studio "nits pass" test (the owner, 21 Dec 2026): four small things a grader saw.
 // FROZEN: fix the interface, not the checks. Run: npm run test:nits
 // NI_ONLY=<n>[,<n>] runs only those checks. Own Vite on a free port (never 5173). Fixtures are zz-nits-* projects,
 // a recording and an audio file, deleted at the end. Writes to real projects are blocked. The export is mocked at /api/export.
@@ -198,7 +198,7 @@ const checks = [
         const ov = (r) => Math.max(0, Math.min(r.r, stage.r) - Math.max(r.x, stage.x)) * Math.max(0, Math.min(r.b, stage.b) - Math.max(r.y, stage.y))
         return { stage, n: els.length, over: els.map(([k, e]) => [k, ov(rect(e))]).filter(([, a]) => a > 0) }
       })
-      // 21 Dec (Ellie approved): no floating Finder / Copy at all also keeps the stage clear; check 5 covers the panel.
+      // 21 Dec (the owner approved): no floating Finder / Copy at all also keeps the stage clear; check 5 covers the panel.
       if (!g.n) got.push(`${w}x${h} no floating Finder / Copy`)
       else if (g.over.length) fails.push(`${w}x${h}: ${g.over.map(([k, a]) => `${k.replace(/button\[aria-label="|"\]/g, '')} overlaps the stage by ${a.toFixed(0)} px2`).join(', ')}`)
       else got.push(`${w}x${h} clear of the stage`)
@@ -326,7 +326,7 @@ const checks = [
           const out = []
           for (const e of fc) {
             const r = rect(e)
-            // 21 Dec (Ellie approved): the open Export panel is itself a sheet over the stage, so the stage rule applies with it closed
+            // 21 Dec (the owner approved): the open Export panel is itself a sheet over the stage, so the stage rule applies with it closed
             if (phase === 'closed' && area(r, stage) > 0) out.push(`${name(e)} over the stage by ${area(r, stage).toFixed(0)} px2`)
             for (const b of buttons) {
               if (b === e || e.contains(b) || b.contains(e) || fc.includes(b)) continue

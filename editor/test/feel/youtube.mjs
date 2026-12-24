@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Demo Studio "YouTube pass 1" test (Ellie, 20 Dec 2026). Spec: test/feel/youtube-spec.md (Y1-Y6).
+// Demo Studio "YouTube pass 1" test (the owner, 20 Dec 2026). Spec: test/feel/youtube-spec.md (Y1-Y6).
 // FROZEN: fix the interface, not the checks. Run: npm run test:youtube
 // YT_ONLY=<n>[,<n>] runs only those checks. Own Vite on a free port (never 5173). Fixtures are zz-youtube-*
 // projects and recordings, deleted at the end. Writes to real projects are blocked.

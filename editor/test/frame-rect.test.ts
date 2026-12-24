@@ -1,4 +1,4 @@
-// Browser Y offset (editor/src/frameRect.ts). Ellie, 20 Dec 2026: Y = 0 puts the bar right on top of the
+// Browser Y offset (editor/src/frameRect.ts). The owner, 20 Dec 2026: Y = 0 puts the bar right on top of the
 // recording, -1 overlaps it by 1 px, -2 by 2 px; positive leaves a gap. The preview and the export share this.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

@@ -1,4 +1,4 @@
-# YouTube pass 1 — spec (Ellie, 20 Dec 2026: "features for YouTube design specifically", "100× simpler, 100× easier")
+# YouTube pass 1 — spec (the owner, 20 Dec 2026: "features for YouTube design specifically", "100× simpler, 100× easier")
 
 Source: `~/Desktop/Design/Inspiration/rules/jaezen/ref/reports/youtube-features.md` (proposals 1, 2, 5, 7, 8; removal 3). YouTube facts there are unverified: use them as defaults, not claims shown to her.
 Principle: no new controls where a default or an automatic step does it. Nothing existing is lost; things only move behind "More".

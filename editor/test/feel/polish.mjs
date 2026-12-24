@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Demo Studio "Jaezen polish" test: does the editor's own interface (not the video it makes)
 // meet the bar set by Jaezen's product demos in Design/Inspiration? Thresholds come from what
-// the five research reports in docs/design-refs/ AGREE on, expressed as counts, sets, ratios and
+// five research reports (not in this repo) AGREE on, expressed as counts, sets, ratios and
 // opacities, never absolute px read off a 3900px screen recording. They are FROZEN: when a check
 // fails, fix the interface, not the number. Run: npm run test:polish (from editor/).
 //
@@ -42,7 +42,7 @@ const T = {
   maxBorder: 1, // 1px hairlines only
   borderContrastMax: 1.6, // a border is barely darker than its surface
   maxHueBuckets: 3, hueBucket: 45, hueMinArea: 300, // saturated colour families (j2 j4: <= 3 accents)
-  // 17 Dec: Ellie asked for the Jaezen product-demo scheme, a plain grey page under white panels,
+  // 17 Dec: the owner asked for the Jaezen product-demo scheme, a plain grey page under white panels,
   // in place of the warm off-white. So the page is neutral (R-B within 3), never tinted.
   warmMin: -3, warmMax: 3, // page background R-B (neutral grey)
   bgMinLuma: 0.84,
@@ -233,7 +233,7 @@ const checks = [
     const off = tally(v.filter((n) => n % 4 !== 0)); const top = Object.entries(off).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, c]) => `${k}×${c}`).join(' ')
     return [ok4 / v.length >= t.rhythmShare, `${ok4}/${v.length} = ${((ok4 / v.length) * 100).toFixed(0)}%; most common off-grid: ${top}`]
   }],
-  // 20 Dec (Ellie): the video moved to the right, beside the icon column, so this no longer asks for it centred.
+  // 20 Dec (the owner): the video moved to the right, beside the icon column, so this no longer asks for it centred.
   ['Preview on the right of the timeline', `video right edge meets the icon column, whose right edge is the timeline's (±${T.centreTol}px)`, async (_, t = T) => {
     const r = await ev(() => { const s = document.querySelector('.stage-wrap')?.getBoundingClientRect(); const c = document.querySelector('.side-col.right')?.getBoundingClientRect(); const p = document.querySelector('.ptl')?.getBoundingClientRect(); return s && c && p ? { s: s.right, c: c.left, cr: c.right, p: p.right } : null })
     if (!r) return [false, 'no .stage-wrap, .side-col.right or .ptl']
@@ -305,7 +305,7 @@ async function main() {
       return route.continue()
     })
     page = await ctx.newPage()
-    // TIMELINE_THEME=light runs the checks on the light timeline (Ellie's), dark is the default.
+    // TIMELINE_THEME=light runs the checks on the light timeline (the owner's), dark is the default.
     if (process.env.TIMELINE_THEME) await page.addInitScript((t) => localStorage.setItem('demo-studio:timeline-theme', t), process.env.TIMELINE_THEME)
     await page.goto(BASE)
     await page.waitForSelector('.ptl', { timeout: 20000 }).catch(() => {})

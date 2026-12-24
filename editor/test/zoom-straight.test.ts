@@ -1,5 +1,5 @@
 // Off-centre zooms go in a straight line, and there is only ever one zoom per spot
-// (editor/src/zoom.ts, sequence.js). Ellie, 20 Dec 2026: "zoom evenly … the even line from the
+// (editor/src/zoom.ts, sequence.js). The owner, 20 Dec 2026: "zoom evenly … the even line from the
 // center to the new center", and "I'm not gonna want two zooms on top of each other".
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

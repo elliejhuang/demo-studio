@@ -1,5 +1,0 @@
-FAIL   4 Little space between video and clips — measured: 116px (target: video bottom → clips row ≤84px)
-FAIL  14 Hover colours — measured: 30 hovered, 2 hover fills (228,228,228 | 132,132,258); coloured: ptl-drop-slot rgb(132,132,255) (target: controls share ≤3 hover fills, all neutral greys)
-FAIL  15 Project rows spaced, not touching — measured: 2 rows, smallest gap 0.0px; selected fill n/a (target: ≥4px between rows; selected fill neutral)
-FAIL  18 Find sounds opens in place — measured: starts 512px (button 98px) → 512px in 0ms, 5.3×, monotonic true, anchored true, shift below 0.0px (target: search grows out of the button in 120–400ms, ≥1.8× wider, anchored, nothing below moves)
-15/19 passed (31 s)

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Demo Studio timeline "feel" test: does the timeline meet an iMovie / Final Cut Pro standard,
-// plus Ellie's own requests? It drives the real editor in headless Chrome and measures DOM
+// plus the owner's own requests? It drives the real editor in headless Chrome and measures DOM
 // geometry, cursors, pointer drags, keyboard shortcuts, frame timing and the saved project.
 // See README.md next to this file. Run: npm run test:feel (from editor/).
 
@@ -616,7 +616,7 @@ check(7, 'Sharp filmstrip thumbnails', `each frame >= CSS size x ${DPR} x 0.95 n
 })
 
 // Group B
-// Ellie, 20 Dec: "I need a slightly bigger touch point" for clip edges: the zone inside each edge
+// The owner, 20 Dec: "I need a slightly bigger touch point" for clip edges: the zone inside each edge
 // went from 6-8px to 10-14px (the gap just outside the edge grabs it too).
 check(2, 'Edge hit zones, narrow clips stay deletable', '10-14px zone inside each edge; on a <24px clip each zone <=25% of it; middle click selects, Delete removes', async () => {
   const c1 = await tileByKey('c1#0')
@@ -1101,7 +1101,7 @@ check(21, 'Timeline follows playback smoothly', 'over 3 s: never scrolls back, n
   return [ok, `${s.length} frames; clock ${s[0].clock.split('/')[0].trim()} -> ${s[s.length - 1].clock.split('/')[0].trim()}; biggest backwards move ${fmtPx(back)}; biggest jump ${fmtPx(jump)} (limit ${fmtPx(w / 4)}); frames with playhead off view ${hidden}`]
 }, { reset: true })
 
-// 20 Dec 2026, Ellie: "when I click somewhere, the playhead should stay there. And then another
+// 20 Dec 2026, the owner: "when I click somewhere, the playhead should stay there. And then another
 // playhead, kind of pseudo shadow playhead, can follow my actual cursor." Skimming used to move
 // the playhead itself; now a shadow playhead (.tl-hover) follows the pointer as tightly as the
 // playhead used to, and the playhead stays where it was.
@@ -1198,7 +1198,7 @@ check(25, 'Chapter (marker) name field is styled', 'not the browser default: rad
   return [styled && matches, `field: radius ${a.radius}px, padding ${a.pad}px, border ${a.bw}px ${a.border}, bg ${a.bg}; app .text: radius ${b.radius}px, padding ${b.pad}px, bg ${b.bg}`]
 })
 
-// 21 Dec (Ellie): lanes keep one order (Zoom, Speed, Text, Sound) when you add things; this used to
+// 21 Dec (the owner): lanes keep one order (Zoom, Speed, Text, Sound) when you add things; this used to
 // check that the row you added to jumped under the clips.
 check(23, 'Lanes keep their order when you add things', 'after toolbar Zoom, then Text, then Zoom again: Zoom stays the first lane each time', async () => {
   const order = []
@@ -1348,7 +1348,7 @@ async function main() {
       return route.continue()
     })
     page = await context.newPage()
-    // TIMELINE_THEME=light runs the checks on the light timeline (Ellie's), dark is the default.
+    // TIMELINE_THEME=light runs the checks on the light timeline (the owner's), dark is the default.
     if (process.env.TIMELINE_THEME) await page.addInitScript((t) => localStorage.setItem('demo-studio:timeline-theme', t), process.env.TIMELINE_THEME)
     page.on('dialog', (d) => d.dismiss().catch(() => {}))
     await page.goto(BASE)

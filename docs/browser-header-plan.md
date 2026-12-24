@@ -49,7 +49,7 @@ Two separate numbers, where Height and Y now do both jobs:
 ## Limits
 
 - Only the top edge. A browser window floating on a desktop needs a crop on all four sides: a later step.
-- Detection was tried only on Ellie's Chrome with the bookmarks bar on, not Safari, Arc, full screen or whole-display recordings.
+- Detection was tried only on the owner's Chrome with the bookmarks bar on, not Safari, Arc, full screen or whole-display recordings.
 
 ## Decided
 
