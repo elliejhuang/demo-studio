@@ -1,8 +1,8 @@
 // Edit by transcript: the words of every clip, beside the video. Click a word to go there; pick
 // words (drag, Shift-click, Shift and the arrows) and press Delete to cut them. Cut words stay,
 // struck through, and can be put back. The logic is in transcript.ts, the words come from heard.ts.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Drill, ScrollFade } from './Accordion'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Drill } from './Accordion'
 import type { ClipState } from './clipOps'
 import { hear, useHeard, type Heard } from './heard'
 import { typingIn } from './keys'
@@ -22,10 +22,12 @@ export interface TranscriptProps {
   notify: (msg: string) => void
   elsewhere: string // what is selected or marked on the timeline ('' for nothing)
   onPick: () => void // words were picked: the timeline lets go of its selection and range
-  onBack?: () => void // a page of its own in the column; left out, it sits in an open section
+  onBack: () => void
 }
 
 const secs = (s: number) => (s < 60 ? `${s.toFixed(1)} s` : clock(s))
+// What the clips are cut to: the footer's "Cut 3 words" is only true while this is what it left.
+const shapeOf = (clips: ClipState[]) => JSON.stringify(clips.map((c) => [c.id, c.edit.trim.start, c.edit.trim.end, c.edit.cuts.map((x) => [x.start, x.end])]))
 const wordEl = (i: number) => document.getElementById(`tr-w${i}`)
 
 function trouble(h: Heard | undefined): { text: string; again?: boolean } | null {
@@ -45,14 +47,16 @@ export function TranscriptPanel(p: TranscriptProps) {
   const heard = useHeard(clips.filter((_, i) => !infos[i].image).map((c) => c.media))
   const [open, setOpen] = useState<Set<string>>(() => new Set())
   const [sel, setSel] = useState<{ a: number; f: number } | null>(null) // from the first word picked to the last one reached
-  const [said, setSaid] = useState('')
+  const [keys, setKeys] = useState(false) // moving by keyboard: the word reached gets a box
+  const [done, setDone] = useState<{ text: string; shape: string } | null>(null)
+  const said = useMemo(() => (done && done.shape === shapeOf(clips) ? done.text : ''), [done, clips])
   const list = useRef<HTMLDivElement>(null)
 
   const doc = useMemo(() => {
     const length = new Map(live.current.clips.map((c) => [c.media, live.current.meta(c).duration]))
     const source = (m: string) => {
       const h = heard.of(m)
-      return { words: h?.state === 'ready' ? h.words : null, duration: length.get(m) ?? 0 }
+      return { words: h?.state === 'ready' ? h.words : null, duration: length.get(m) ?? 0, quiet: h?.state === 'ready' ? h.quiet : null }
     }
     return buildTranscript(clips, lay, source, open)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -123,11 +127,6 @@ export function TranscriptPanel(p: TranscriptProps) {
       s.removeEventListener('touchmove', hold)
     }
   }, [])
-  // As a section it opens under the timeline: bring its words onto the screen once they are there.
-  const any = items.length > 0
-  useEffect(() => {
-    if (any && !live.current.onBack) list.current?.closest('.acc-body')?.scrollIntoView({ block: 'nearest' })
-  }, [any])
   const dragging = useRef(false)
   const shown = useRef(false)
   useLayoutEffect(() => {
@@ -140,7 +139,7 @@ export function TranscriptPanel(p: TranscriptProps) {
   // ---- Picking and cutting -----------------------------------------------------------------
   const pick = (a: number, f: number) => {
     setSel({ a, f })
-    setSaid('')
+    setDone(null)
     if (live.current.elsewhere) live.current.onPick()
   }
   const change = (what: 'cut' | 'back') => {
@@ -148,10 +147,14 @@ export function TranscriptPanel(p: TranscriptProps) {
     if (!(what === 'cut' ? picked.kept : picked.cut)) return
     const out = editWords(clips, doc, lo, hi, what)
     if (!out) return p.notify('That’s every word there is. A video needs something left in it.')
+    if (!out.count) return p.notify('Couldn’t cut that word on its own. Pick the ones beside it too.')
     let first = lo
     while (first < hi && items[first].cut === (what === 'cut')) first++
-    p.onClips(out.clips, items[first].T)
-    setSaid(`${what === 'cut' ? 'Cut' : 'Put back'} ${count(out.count, 'word')}, ${secs(Math.abs(layout(out.clips).total - lay.total))}`)
+    // Not at a pause, the cut may clip a neighbour or leave some of the word: wait just before it, to be played back.
+    const rough = out.rough >= 0
+    p.onClips(out.clips, rough ? Math.max(0, items[out.rough].T - 1) : items[first].T)
+    const n = count(out.count, 'word')
+    setDone({ text: rough ? `Cut ${n} mid-sentence. Play it back to check.` : `${what === 'cut' ? 'Cut' : 'Put back'} ${n}, ${secs(Math.abs(layout(out.clips).total - lay.total))}`, shape: shapeOf(out.clips) })
     if (out.removed) p.notify(`Took out ${count(out.removed, 'clip')} with nothing left in ${out.removed === 1 ? 'it' : 'them'}`)
     list.current?.focus({ preventScroll: true })
   }
@@ -188,6 +191,7 @@ export function TranscriptPanel(p: TranscriptProps) {
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || (e.target as Element).closest('button')) return
     e.preventDefault()
+    setKeys(false)
     list.current!.focus({ preventScroll: true })
     const i = (e.target as Element).closest('.tr-para') ? wordAt(e.clientX, e.clientY) : null
     if (i === null) return setSel(null)
@@ -282,21 +286,23 @@ export function TranscriptPanel(p: TranscriptProps) {
     else if (e.key === 'End') to = last
     if (to === null) return
     e.preventDefault()
+    setKeys(true)
     pick(e.shiftKey && sel ? sel.a : to, to)
     show(to, 'near')
   }
 
   // ---- Repeats -----------------------------------------------------------------------------
-  const onRepeat = repeats.findIndex((r) => r.from === lo && r.to === hi)
+  const onRepeat = repeats.find((r) => r.from === lo && r.to === hi)?.group ?? -1
   const step = (dir: 1 | -1) => {
     const r = dir > 0 ? (repeats.find((x) => x.from > lo) ?? repeats[0]) : ((sel && [...repeats].reverse().find((x) => x.from < lo)) || repeats[repeats.length - 1])
     if (!r) return
+    setKeys(false)
     pick(r.from, r.to)
     heldUntil.current = 0
     show(r.from, 'top')
     p.onSeek(items[r.from].T + 0.001)
   }
-  const repeatBar = repeats.length > 0 && <RepeatBar at={onRepeat} of={repeats.length} step={step} />
+  const repeatBar = repeats.length > 0 && <RepeatBar at={onRepeat} of={new Set(repeats.map((r) => r.group)).size} step={step} />
 
   // ---- The words ---------------------------------------------------------------------------
   const body = useMemo(() => {
@@ -304,7 +310,7 @@ export function TranscriptPanel(p: TranscriptProps) {
     let n = 0
     clips.forEach((c, i) => {
       const { name, image } = p.meta(c)
-      const h = image ? ({ state: 'ready', words: [], source: null } as Heard) : heard.of(c.media)
+      const h = image ? ({ state: 'ready', words: [], source: null, quiet: null } as Heard) : heard.of(c.media)
       const said = trouble(h)
       const before = clips[i - 1]
       // Pieces of one recording that carry on from each other read as one.
@@ -349,10 +355,11 @@ export function TranscriptPanel(p: TranscriptProps) {
   const words = (
     <div
       ref={list}
-      className="transcript"
+      className={`transcript${keys ? ' keys' : ''}`}
       {...(items.length ? { role: 'listbox', 'aria-label': 'Transcript', 'aria-multiselectable': true, 'aria-activedescendant': sel ? `tr-w${sel.f}` : undefined, tabIndex: 0 } : {})}
       onPointerDown={items.length ? onPointerDown : undefined}
       onKeyDown={items.length ? onKeyDown : undefined}
+      onKeyUp={(e) => e.key === 'Tab' && setKeys(true)}
     >
       {body}
     </div>
@@ -373,17 +380,11 @@ export function TranscriptPanel(p: TranscriptProps) {
       )}
     </div>
   )
-  if (p.onBack)
-    return (
-      <Drill title="Transcript" onBack={p.onBack} aside={repeatBar} foot={foot}>
-        {words}
-      </Drill>
-    )
+  const { onBack } = p
+  const onEsc = useCallback(() => (has ? setSel(null) : onBack()), [has, onBack])
   return (
-    <div className="tr-section">
-      {repeatBar}
-      <ScrollFade className="acc-scroll">{words}</ScrollFade>
-      {foot}
-    </div>
+    <Drill title="Transcript" onBack={onBack} onEsc={onEsc} aside={repeatBar} foot={foot}>
+      {words}
+    </Drill>
   )
 }

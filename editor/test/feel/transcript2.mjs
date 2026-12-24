@@ -145,6 +145,7 @@ const span = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i)
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const footer = () => ev(() => [...document.querySelectorAll('.tr-foot [role="status"]')].map((e) => e.textContent.replace(/\s+/g, ' ').trim()).join(' '))
 const undo = async () => { await page.keyboard.press('Meta+z'); await sleep(250) }
+const BAR_WAS = { 1024: 110, 900: 146, 1280: 32 } // px: the toolbar's height before the Transcript button joined it
 const ROUGH = /mid-sentence.*play it back/i
 
 const checks = [
@@ -176,7 +177,8 @@ const checks = [
     const w = texts.map((x) => x.toLowerCase().replace(/[^a-z]/g, ''))
     const blue = w.indexOf('blue')
     await one(blue - 2, blue); await one(blue - 1, blue)
-    return [!bad.length, bad.length ? `${bad.length}: ${bad.slice(0, 5).join('; ')}` : `${texts.length} words one by one, ${rough} said to be mid-sentence`]
+    const before = rough; await one(w.indexOf('purple'), w.indexOf('table')); if (rough !== before) bad.push('a whole sentence between pauses is called mid-sentence')
+    return [!bad.length, bad.length ? `${bad.length}: ${bad.slice(0, 5).join('; ')}` : `${texts.length} words one by one and two phrases, ${rough} said to be mid-sentence; a whole sentence not`]
   }],
   ['Cut mid-sentence', `footer says so; the playhead ${T.lead.join(' to ')} s before the join and Space plays across it; a whole sentence: the count, the seconds, the playhead at the join`, async () => {
     const bad = [], got = []
@@ -190,7 +192,7 @@ const checks = [
     await page.keyboard.press('Space'); await sleep(2600); const later = await ev(() => window.__t.clock()); await page.keyboard.press('Space')
     if (later < join + 0.2) bad.push(`Space got to ${later}, the join is at ${f(join)}`)
     got.push(`"${said}", ${f(join - at)} s before, played to ${later}`)
-    await open(one()); await click(19); await click(24, { shift: true }); await page.keyboard.press('Delete'); await sleep(300)
+    await open(one()); await click(21); await click(26, { shift: true }); await page.keyboard.press('Delete'); await sleep(300)
     const s2 = await footer(), c2 = await saved(), a2 = await ev(() => window.__t.clock())
     if (ROUGH.test(s2) || !/^Cut 6 words, [\d.]+ s$/.test(s2)) bad.push(`whole sentence: says "${s2}"`)
     if (Math.abs(a2 - c2.clips[0].edit.cuts[0]?.start) > T.seekTol) bad.push(`whole sentence: playhead ${a2}, join ${c2.clips[0].edit.cuts[0]?.start}`)
@@ -227,7 +229,7 @@ const checks = [
     const bad = [], got = []
     for (const [w, h] of [[1024, 600], [900, 800], [1280, 1100]]) {
       await open(one(), { w, h, words: false })
-      const bar = await ev(() => { const q = window.__t.btn(/^Transcript$/), b = window.__t.rect(q), t = document.querySelector('.transport'), h1 = t.getBoundingClientRect().height; if (!q) return null; q.style.display = 'none'; const h0 = t.getBoundingClientRect().height; q.style.display = ''; return { b, grew: h1 - h0, tool: !!q.closest('.tl-toolbar') } })
+      const bar = await ev((was) => { const q = window.__t.btn(/^Transcript$/); if (!q) return null; return { b: window.__t.rect(q), grew: document.querySelector('.transport').getBoundingClientRect().height - was, tool: !!q.closest('.tl-toolbar') } }, BAR_WAS[w])
       if (!bar?.tool || bar.b.b > h || bar.b.y < 0) { bad.push(`${w}: no Transcript button on the toolbar`); await openPage(); await sleep(400) } else { if (bar.grew > T.bar) bad.push(`${w}: the toolbar grew ${f(bar.grew, 0)}px`); await press('Transcript$') }
       if (!(await until(() => window.__t.words().length > 0))) { bad.push(`${w}: no words`); continue }
       await sleep(300); await click(20); await click(22, { shift: true })
@@ -265,6 +267,9 @@ const checks = [
     await click(20); await press('Cut'); await sleep(200); if (await ring()) bad.push('a ring after the Cut button')
     await page.keyboard.press('ArrowRight'); await sleep(100); if (!(await ring())) bad.push('no ring with the arrow keys')
     await click(2); if (await ring()) bad.push('a ring after going back to the mouse')
+    await page.keyboard.press('Escape'); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab'); await sleep(100)
+    const tabbed = await ev(() => { const l = window.__t.list(), c = getComputedStyle(l); return document.activeElement === l && !window.__t.picked().length ? c.outlineStyle !== 'none' && parseFloat(c.outlineWidth) >= 2 : null })
+    if (!tabbed) bad.push(tabbed === null ? 'Tab did not come back to the words' : 'nothing shows where Tab is with no word picked')
     return [!bad.length, bad.join('; ') || `"${says}"; ring with the keys only`]
   }],
 ]

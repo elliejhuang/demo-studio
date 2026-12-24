@@ -87,6 +87,11 @@ test('put back: one of the words either side of a pause cut leaves the pause and
   assert.ok(!isCutAt(e, mid(gappy[1])) && isCutAt(e, mid(gappy[2])))
 })
 
+test('put back: a pause cut that takes only part of the pause leaves nothing else cut', () => {
+  const short = { id: 'p', start: 2.4, end: 2.9 }
+  for (const [i, j] of [[1, 1], [2, 2]]) assert.deepEqual(putBackWords(cutWords(edit(0, 20, [short]), gappy, i, j, R)!, gappy, i, j, R).cuts, [short])
+})
+
 // ---- cuts that aren't at a pause -------------------------------------------------------------
 const words = run(8)
 const rough = (quiet: Span[] | undefined, a: number, b: number, cuts: Cut[] = [], w = words) => {

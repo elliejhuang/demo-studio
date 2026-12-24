@@ -48,7 +48,8 @@ export function settleWords(words: Word[], wave?: { rate: number; peaks: number[
     const b = out[i + 1]
     if (b.t - a.end > 0.02) continue
     a.end = b.t
-    const dip = wave && dipNear(wave, b.t, a.t + 0.03, b.end - 0.03)
+    // Never past the start of the word after it: that would put the words out of order.
+    const dip = wave && dipNear(wave, b.t, a.t + 0.03, Math.min(b.end, out[i + 2]?.t ?? Infinity) - 0.03)
     if (dip) [a.end, b.t] = [dip.start, dip.end]
   }
   return out.map((w) => ({ ...w, t: r3(w.t), end: r3(w.end) }))
@@ -105,12 +106,13 @@ function fromPieces<E extends Cuttable>(e: E, pieces: Piece[], reach: Span): E |
   for (const p of [...pieces].sort((a, b) => b.end - a.end)) if (p.end >= end - 0.002 && p.start < end) end = p.start
   if (end - start < 0.1) return null
   // Real cuts stay as they are, also those now outside the trim; a trimmed-off stretch is only a cut inside it.
-  const cuts = pieces.filter((p) => p.id || (p.end > start + 0.002 && p.start < end - 0.002)).map((p) => ({ id: p.id ?? newId(), start: r3(p.start), end: r3(p.end) }))
+  const cuts = pieces.filter((p) => p.end - p.start > 0.001 && (p.id || (p.end > start + 0.002 && p.start < end - 0.002))).map((p) => ({ id: p.id ?? newId(), start: r3(p.start), end: r3(p.end) }))
   return { ...e, trim: { start: r3(start), end: r3(end) }, cuts: cuts.sort((a, b) => a.start - b.start) }
 }
 
-// Words i to j of a clip's words cut out. Cuts it touches join it, and so does a wordless sliver
-// left between them. Null when nothing of the clip would be left.
+// Words i to j of a clip's words cut out. Cuts of other words it touches join it, and so does a
+// wordless sliver left between them. A pause cut (no words in it) stays a cut of its own beside
+// it, so putting the words back leaves the pause out. Null when nothing of the clip would be left.
 export function cutWords<E extends Cuttable>(edit: E, words: Word[], i: number, j: number, reach: Span): E | null {
   let start = Math.max(reach.start, edgeBefore(words, i, reach))
   let end = Math.min(reach.end, edgeAfter(words, j, reach))
@@ -122,10 +124,18 @@ export function cutWords<E extends Cuttable>(edit: E, words: Word[], i: number, 
     if (p.end <= start && near(p.end, start)) start = p.end
     if (p.start >= end && near(end, p.start)) end = p.start
   }
+  const isPause = (p: Piece) => !!p.id && !wordIn(p.start, p.end)
+  for (const p of pieces) {
+    if (!isPause(p) || p.end <= start || p.start >= end) continue
+    if (p.end <= midOf(words[i])) start = Math.max(start, Math.min(p.end, words[i].t))
+    if (p.start >= midOf(words[j])) end = Math.min(end, Math.max(p.start, words[j].end))
+  }
+  // Word times that make no sense: nothing to cut.
+  if (end - start < 0.005) return edit
   let id = newId()
   const rest: Piece[] = []
   for (const p of pieces) {
-    if (!p.id || p.end < start - 0.002 || p.start > end + 0.002) {
+    if (!p.id || isPause(p) || p.end < start - 0.002 || p.start > end + 0.002) {
       rest.push(p)
       continue
     }
@@ -133,7 +143,14 @@ export function cutWords<E extends Cuttable>(edit: E, words: Word[], i: number, 
     start = Math.min(start, p.start)
     end = Math.max(end, p.end)
   }
-  const next = fromPieces(edit, [...rest, { id, start, end }], reach)
+  const mine: Piece[] = []
+  let from = start
+  for (const p of pieces.filter((q) => isPause(q) && q.end > start && q.start < end).sort((a, b) => a.start - b.start)) {
+    if (p.start - from > 0.002) mine.push({ id: mine.length ? newId() : id, start: from, end: p.start })
+    from = Math.max(from, p.end)
+  }
+  if (end - from > 0.002) mine.push({ id: mine.length ? newId() : id, start: from, end })
+  const next = fromPieces(edit, [...rest, ...mine], reach)
   return next && keptRuns({ ...next, speeds: [] }).reduce((s, r) => s + r.b - r.a, 0) >= 0.1 ? next : null
 }
 
@@ -153,6 +170,20 @@ export function putBackWords<E extends Cuttable>(edit: E, words: Word[], i: numb
     return [left, right].filter((q) => q.end - q.start > 0.02)
   })
   return fromPieces(edit, pieces, reach) ?? edit
+}
+
+// Whether the join where the word at `t` was cut sits at real pauses: both its edges in quiet
+// stretches of the sound, and not in the same one (then only quiet was taken out). The start and
+// end of the recording need none.
+function atPauses(e: Cuttable, t: number, reach: Span, length: number, quiet: Span[] | null | undefined): boolean {
+  let start = t
+  let end = t
+  const pieces = outPieces(e, reach).sort((a, b) => a.start - b.start)
+  for (const p of pieces) if (p.start <= end + 0.002 && p.end > end) end = p.end
+  for (const p of [...pieces].reverse()) if (p.end >= start - 0.002 && p.start < start) start = p.start
+  const pauseAt = (x: number) => (quiet ?? []).findIndex((q) => x >= q.start - 0.02 && x <= q.end + 0.02)
+  const [a, b] = [pauseAt(start), pauseAt(end)]
+  return (a >= 0 || start <= 0.002) && (b >= 0 || end >= length - 0.002) && !(a >= 0 && a === b)
 }
 
 // ---- What each clip shows -----------------------------------------------------------------
@@ -197,18 +228,20 @@ export interface Transcript {
   paras: Para[]
   words: (Word[] | null)[] // each clip's words (null: not known yet)
   reach: Span[]
+  sound: { length: number; quiet?: Span[] | null }[] // each clip's recording: how long it is, and its pauses once known
   slots: Layout['slots']
 }
 
 const endsSentence = (w: string) => /[.!?…]["')\]]*$/.test(w)
 
-export function buildTranscript(clips: TClip[], lay: Layout, source: (media: string) => { words: Word[] | null; duration: number }, open: Set<string>): Transcript {
-  const doc: Transcript = { items: [], paras: [], words: [], reach: [], slots: lay.slots }
+export function buildTranscript(clips: TClip[], lay: Layout, source: (media: string) => { words: Word[] | null; duration: number; quiet?: Span[] | null }, open: Set<string>): Transcript {
+  const doc: Transcript = { items: [], paras: [], words: [], reach: [], sound: [], slots: lay.slots }
   clips.forEach((c, i) => {
-    const { words, duration } = source(c.media)
+    const { words, duration, quiet } = source(c.media)
     const reach = reachOf(clips, i, duration)
     doc.words.push(words)
     doc.reach.push(reach)
+    doc.sound.push({ length: duration, quiet })
     if (!words) return
     const { trim } = c.edit
     const cuts = [...c.edit.cuts].sort((a, b) => a.start - b.start)
@@ -275,19 +308,18 @@ export function wordAtTime(doc: Transcript, T: number): number {
 }
 
 // Cuts (or puts back) items a..b, whichever clips they are in. A clip with nothing left goes, as
-// when its tile is deleted. Null when nothing changes or the whole video would go.
-export function editWords<C extends TClip>(clips: C[], doc: Transcript, a: number, b: number, what: 'cut' | 'back'): { clips: C[]; count: number; removed: number } | null {
-  const runs: { clip: number; i: number; j: number }[] = []
-  let count = 0
+// when its tile is deleted. `count` is the words that really changed, `rough` the first word of a
+// cut that isn't at a pause (-1: none). Null when nothing changes or the whole video would go.
+export function editWords<C extends TClip>(clips: C[], doc: Transcript, a: number, b: number, what: 'cut' | 'back'): { clips: C[]; count: number; removed: number; rough: number } | null {
+  const runs: { clip: number; i: number; j: number; n: number }[] = []
   for (let n = a; n <= b; n++) {
     const it = doc.items[n]
     if (!it || it.cut === (what === 'cut')) continue
-    count++
     const last = runs[runs.length - 1]
     if (last && last.clip === it.clip && last.j === it.k - 1) last.j = it.k
-    else runs.push({ clip: it.clip, i: it.k, j: it.k })
+    else runs.push({ clip: it.clip, i: it.k, j: it.k, n })
   }
-  if (!count) return null
+  if (!runs.length) return null
   const next: (C | null)[] = [...clips]
   for (const r of runs) {
     const c = next[r.clip]
@@ -297,14 +329,27 @@ export function editWords<C extends TClip>(clips: C[], doc: Transcript, a: numbe
     next[r.clip] = edit && { ...c, edit }
   }
   const left = next.filter((c): c is C => !!c)
-  return left.length ? { clips: left, count, removed: clips.length - left.length } : null
+  if (!left.length) return null
+  let count = 0
+  let rough = -1
+  for (const r of runs) {
+    const e = next[r.clip]?.edit
+    const { length, quiet } = doc.sound[r.clip]
+    for (let k = r.i; k <= r.j; k++) {
+      const t = midOf(doc.words[r.clip]![k])
+      if (e && isCutAt(e, t) !== (what === 'cut')) continue
+      count++
+      if (e && what === 'cut' && rough < 0 && k === r.i && !atPauses(e, t, doc.reach[r.clip], length, quiet)) rough = r.n
+    }
+  }
+  return { clips: left, count, removed: clips.length - left.length, rough }
 }
 
 // ---- Repeats ------------------------------------------------------------------------------
 // The same four or more words said again within 40 seconds of finished video: both times, as far
 // as they agree (a word heard differently in between doesn't end it). Cut words don't count, so
-// cutting one copy clears the mark on the other.
-export function findRepeats(items: Item[]): { from: number; to: number }[] {
+// cutting one copy clears the mark on the other. Every time one sentence is said has its `group`.
+export function findRepeats(items: Item[]): { from: number; to: number; group: number }[] {
   const at: number[] = []
   const say: string[] = []
   items.forEach((it, i) => {
@@ -314,6 +359,8 @@ export function findRepeats(items: Item[]): { from: number; to: number }[] {
   const n = say.length
   const seen = new Map<string, number>()
   const mark = new Uint8Array(n + 1) // 1: in a repeat, 2: starts one
+  const group = new Int32Array(n + 1)
+  let groups = 0
   let done = 0 // words before this are in a repeat already
   for (let i = 0; i + REPEAT_WORDS <= n; i++) {
     const key = say.slice(i, i + REPEAT_WORDS).join(' ')
@@ -332,16 +379,17 @@ export function findRepeats(items: Item[]): { from: number; to: number }[] {
         ;[a, b] = [a + skip[0], b + skip[1]]
       }
     }
+    const g = mark[j] ? group[j] : groups++
     for (const [s, e] of [[j, a], [i, b]]) {
-      if (!mark[s]) mark[s] = 2
-      for (let k = s + 1; k < e; k++) mark[k] ||= 1
+      if (!mark[s]) [mark[s], group[s]] = [2, g]
+      for (let k = s + 1; k < e; k++) if (!mark[k]) [mark[k], group[k]] = [1, g]
     }
     done = b
   }
-  const out: { from: number; to: number }[] = []
+  const out: { from: number; to: number; group: number }[] = []
   for (let k = 0; k < n; k++) {
     if (!mark[k]) continue
-    if (mark[k] === 2 || !mark[k - 1]) out.push({ from: at[k], to: at[k] })
+    if (mark[k] === 2 || !mark[k - 1]) out.push({ from: at[k], to: at[k], group: group[k] })
     else out[out.length - 1].to = at[k]
   }
   return out

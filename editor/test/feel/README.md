@@ -28,3 +28,5 @@ Each check prints one line, `PASS|FAIL|SKIP  <id> <name> — measured: … (targ
 ## Transcript test
 
 `transcript.mjs` (`npm run test:transcript`, about 2 minutes) checks editing by transcript: reading, jumping, following, cutting, putting back, repeats, every state, 7,000 words, keys, layout, and one real sentence (macOS `say`) cut, exported and listened to again with whisper. Its words are made up and answered by the test itself, except for that last check, which needs `whisper-cli` and `models/ggml-base.en.bin`. Locked: `shasum -a 256 -c test/feel/LOCK-transcript.sha256` (in `editor/`). `TR_ONLY=3,8` runs some checks; `TR_URL` uses a Vite that's already running.
+
+`transcript2.mjs` (`npm run test:transcript2`, about 2 minutes) has the second round, not locked: every word of a spoken clip can be cut, cuts away from a pause say so, Put back beside a pause cut, the footer after Undo, small windows, Esc after a repeat arrow, the repeat count and the focus ring.

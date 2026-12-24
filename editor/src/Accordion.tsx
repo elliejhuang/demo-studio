@@ -57,16 +57,16 @@ export function AccSection(p: { title: string; open: boolean; onToggle: (head: H
 }
 
 // A settings page that takes the whole column under the Edit / Style switch: a back arrow and the title, then the page.
-// `aside` sits at the right of its title; `foot` takes Reset's place under the scrolling part.
-export function Drill(p: { title: string; onBack: () => void; onReset?: () => void; resetDisabled?: boolean; aside?: ReactNode; foot?: ReactNode; children: ReactNode }) {
-  const { onBack } = p
+// `aside` sits at the right of its title; `foot` takes Reset's place under the scrolling part; `onEsc` is Esc, when it isn't just back.
+export function Drill(p: { title: string; onBack: () => void; onEsc?: () => void; onReset?: () => void; resetDisabled?: boolean; aside?: ReactNode; foot?: ReactNode; children: ReactNode }) {
+  const onEsc = p.onEsc ?? p.onBack
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented && !(e.target as Element | null)?.closest?.('.audio-search')) onBack()
+      if (e.key === 'Escape' && !e.defaultPrevented && !(e.target as Element | null)?.closest?.('.audio-search')) onEsc()
     }
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
-  }, [onBack])
+  }, [onEsc])
   return (
     <div className="col-body drill">
       <div className="drill-head">
