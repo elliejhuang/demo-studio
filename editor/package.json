@@ -21,7 +21,8 @@
     "test:friction": "node test/feel/friction.mjs",
     "test:nits": "node test/feel/nits.mjs",
     "test:font": "node test/feel/font.mjs",
-    "test:colour": "node test/feel/colour.mjs"
+    "test:colour": "node test/feel/colour.mjs",
+    "test:fast": "node test/feel/fastexport.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

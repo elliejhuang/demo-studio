@@ -67,6 +67,8 @@ import {
   type Quiet,
 } from './pauses'
 import { paintGrain, GRAIN_STYLE } from './grain'
+import { plainRuns } from './plainFrames'
+import type { PlainRun } from './plainRun'
 import { Backdrop } from './Backdrop'
 import { EndScreenGuides } from './EndScreen'
 import { SafeGuides, liftedY } from './SafeArea'
@@ -162,6 +164,8 @@ import './stylepanel.css'
 import './tall.css'
 
 const RIPPLE_SECONDS = 0.6
+// The export seeks this much past a frame's time: exactly on it, rounding often left the frame before on screen.
+const SEEK_SLACK = 5e-4
 // Seeks a paused video without piling seeks up (skimming fast, or far zoomed out): while one is
 // still landing only the newest time is kept, and it goes once that one lands. A time set
 // directly in between (play, a click) wins and the kept one is dropped.
@@ -243,6 +247,7 @@ declare global {
       // Shows the frame at project time T (Save frame as PNG).
       renderAt: (T: number) => Promise<void>
       audioPlan: () => AudioPlan
+      plain: () => PlainRun[] // the frames that are the recording as it is (after frameTimes)
     }
   }
 }
@@ -1390,6 +1395,16 @@ export function Preview({
         return frames.map((_, k) => k / rate)
       },
       audioPlan: () => planFor(live.current.doc, live.current.lay),
+      plain: () => {
+        const { doc, look, lay } = live.current
+        const marks = (i: number) => {
+          const c = doc.clips[i]
+          const info = infoOf(c.media)
+          return { clicks: clicksOf(c).map((q) => q.t), pointer: info.pointer, keys: keySettingsOf(look.keys).show && keysOf(info.data).length > 0, still: info.data.source.kind === 'image' }
+        }
+        return plainRuns({ frames, fps, doc, look, lay, screenW: frameLayout(look, first.width, first.height).screenW, marks,
+          rate: (i, t) => rateAt(doc.clips[i].edit, t), scale: (i, t) => clipCamera(i, t).scale, full: (i) => rectOf(doc.clips[i]).full })
+      },
       // How far, in output pixels, frame k moves over a shutter of `shutter` frames: the camera,
       // or the cursor when it moves fast (8 px or more). 0: nothing worth blurring.
       moving: (k, shutter) => {
@@ -1441,10 +1456,11 @@ export function Preview({
       }
       // activate() has already set the time on a new clip, and currentTime reads the target at once,
       // so a seek still landing is waited for too: otherwise the last picture could be captured.
-      if (el.seeking || Math.abs(el.currentTime - f.t) > 1e-4) {
+      const own = f.t + SEEK_SLACK
+      if (el.seeking || Math.abs(el.currentTime - own) > 1e-4) {
         await new Promise<void>((resolve) => {
           el.addEventListener('seeked', () => resolve(), { once: true })
-          if (Math.abs(el.currentTime - f.t) > 1e-4) el.currentTime = f.t
+          if (Math.abs(el.currentTime - own) > 1e-4) el.currentTime = own
         })
       }
       pos.current = { i: f.c, r: f.t }
@@ -1456,7 +1472,7 @@ export function Preview({
         if (!lv || !mediaRef.current[l.media] || !layerShows(l, T, lay.total) || ft === null) continue
         const data = infoOf(l.media).data
         const dur = data.video.duration
-        const want = data.source.kind === 'image' ? Math.min(l.offset, Math.max(0, dur - 0.05)) : ft !== undefined ? clamp(ft, 0, Math.max(0, dur - 0.02)) : layerSourceTime(l, T, dur)
+        const want = data.source.kind === 'image' ? Math.min(l.offset, Math.max(0, dur - 0.05)) : ft !== undefined ? clamp(ft, 0, Math.max(0, dur - 0.02)) : layerSourceTime(l, T, dur) + SEEK_SLACK
         await loaded(lv)
         if (Math.abs(lv.currentTime - want) > 1e-4) {
           await new Promise<void>((resolve) => {

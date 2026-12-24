@@ -1,5 +1,5 @@
 // An exported video has the same colours as the recording in it: npm run test:colour. Exports a colour chart that fills the frame and compares
-// each patch with the original. Limit: 3 of 255 per patch (Chrome's JPEG and the encoder cost about 1). Its own throwaway files, removed after.
+// each patch with the original, with every frame drawn (footage taken straight from the recording is test:fast's job). Limit: 3 of 255 per patch (Chrome's JPEG and the encoder cost about 1). Its own throwaway files, removed after.
 import { spawn, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -28,7 +28,7 @@ let vite, fail = 0
 try {
   const free = (p) => new Promise((r) => { const s = net.createServer(); s.once('error', () => r(false)); s.once('listening', () => s.close(() => r(true))); s.listen(p, '127.0.0.1') })
   let port = 5435; while (!(await free(port))) port++
-  vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(port), '--strictPort', '--bypass-lock'], { cwd: EDITOR, stdio: 'ignore', env: { ...process.env, EXPORT_WORKERS: '1' } })
+  vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(port), '--strictPort', '--bypass-lock'], { cwd: EDITOR, stdio: 'ignore', env: { ...process.env, EXPORT_WORKERS: '1', EXPORT_DRAW_ALL: '1' } })
   const api = `http://localhost:${port}/api/export`; if (!(await until(async () => (await fetch(api)).ok, 90000))) throw new Error('Vite did not start')
   for (const kind of ['mp4', 'gif']) {
     // A GIF is smaller, has 256 colours and is read as screen colours (RGB); its limit is the one the MP4 has plus what the palette costs.

@@ -15,6 +15,8 @@ import { cameraRecording, takeFile, voiceOf } from './server/takes.ts'
 import { captionsPlugin, writeCaptionsSrt } from './server/captions.ts'
 import { grabFrame, writeDescription, writeThumbnail } from './server/youtube.ts'
 import { renderInOrder, workerCount } from './server/exportPool.ts'
+import { footageArgs, MIN_SHARE, pieces, usable, videoFile } from './server/plainFootage.ts'
+import type { PlainRun } from './src/plainRun.ts'
 
 const HERE = import.meta.dirname
 const RECORDINGS = path.resolve(HERE, '../recordings')
@@ -1221,6 +1223,7 @@ interface ExportJob {
   phase?: 'audio' | 'gif'
   credits?: string[]
   blurred?: number // frames rendered with motion blur
+  straight?: number // frames taken straight from the recording, not drawn
   srt?: boolean // also write the captions as <name>.srt (server/captions.ts)
   srtFile?: string
   thumbAt?: number // also write thumbnail.png and description.txt (server/youtube.ts); the playhead's project time
@@ -1471,9 +1474,12 @@ const SETTLE = `(async () => {
   await Promise.all([...urls].map((u) => new Promise((r) => { const i = new Image(); i.onload = i.onerror = r; i.src = u })))
 })()`
 
+const heightOf = (width: number, aspect: number) => Math.round(width / aspect / 2) * 2
+
 async function runExport(j: ExportJob, origin: string, width: number, fps: number, blur = false, gif = false) {
   const browsers: Awaited<ReturnType<typeof chromium.launch>>[] = []
   let ffmpeg: ReturnType<typeof spawn> | null = null
+  const helpers = new Set<ReturnType<typeof spawn>>()
   const out = uniqueOutput(j.name, gif ? 'gif' : 'mp4')
   const tmp = `${out}.part.mp4`
   try {
@@ -1485,9 +1491,9 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
       await page.goto(`${origin}/?export=${encodeURIComponent(j.name)}`)
       await page.waitForFunction('window.__studio', null, { timeout: 30000 })
       const info = (await page.evaluate(
-        `(async () => { const s = window.__studio; await s.ready; return { times: s.frameTimes(${fps}), aspect: s.aspect, audio: s.audioPlan() } })()`,
-      )) as { times: number[]; aspect: number; audio: AudioPlan }
-      await page.setViewportSize({ width, height: Math.round(width / info.aspect / 2) * 2 })
+        `(async () => { const s = window.__studio; await s.ready; return { times: s.frameTimes(${fps}), aspect: s.aspect, audio: s.audioPlan(), plain: s.plain() } })()`,
+      )) as { times: number[]; aspect: number; audio: AudioPlan; plain: PlainRun[] }
+      await page.setViewportSize({ width, height: heightOf(width, info.aspect) })
       await page.evaluate(SETTLE)
       const cdp = await page.context().newCDPSession(page)
       // The same JPEG as page.screenshot, byte for byte, in about half the time.
@@ -1498,7 +1504,22 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     const { info, page } = first
     j.total = info.times.length
     if (!j.total) throw new Error('Nothing to export: the trim and cuts leave no video.')
-    const workers = Number(process.env.EXPORT_WORKERS) || workerCount(j.total, os.cpus().length, os.loadavg()[0])
+    // Untouched full-frame footage comes straight from its recording (server/plainFootage.ts); only the other frames are drawn.
+    // Not for a GIF or with motion blur, and not when it would save little.
+    const height = heightOf(width, info.aspect)
+    const files = new Map<string, string>()
+    if (!gif && !blur && !process.env.EXPORT_DRAW_ALL)
+      for (const media of new Set(info.plain.map((r) => r.media))) {
+        const f = videoFile(RECORDINGS, media)
+        if (f && (await usable(f, width, height))) files.set(media, f)
+      }
+    let parts = pieces(info.plain.filter((r) => files.has(r.media)), j.total)
+    const taken = parts.reduce((n, p) => n + (p.run ? p.to - p.from : 0), 0)
+    if (taken < j.total * MIN_SHARE) parts = [{ from: 0, to: j.total }]
+    const mixed = parts.some((p) => p.run)
+    const drawn = parts.flatMap((p) => (p.run ? [] : Array.from({ length: p.to - p.from }, (_, i) => p.from + i)))
+    j.straight = mixed ? taken : 0
+    const workers = Number(process.env.EXPORT_WORKERS) || workerCount(drawn.length, os.cpus().length, os.loadavg()[0])
     const opened = await Promise.allSettled(Array.from({ length: workers - 1 }, openPage))
     const pages = [first]
     for (const o of opened) {
@@ -1508,8 +1529,11 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
 
     ffmpeg = spawn(
       'ffmpeg',
-      ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(blur ? fps * BLUR_SUBS : fps), '-c:v', 'mjpeg', '-i', '-',
-       '-vf', [...(blur ? [`tmix=frames=${BLUR_SUBS},select=eq(mod(n\\,${BLUR_SUBS})\\,${BLUR_SUBS - 1}),setpts=N/(${fps}*TB)`] : []), hdColour(!gif)].join(','),
+      ['-y', '-loglevel', 'error',
+       ...(mixed
+         ? ['-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', `${width}x${height}`, '-framerate', String(fps), '-i', '-', '-vf', 'setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709']
+         : ['-f', 'image2pipe', '-framerate', String(blur ? fps * BLUR_SUBS : fps), '-c:v', 'mjpeg', '-i', '-',
+            '-vf', [...(blur ? [`tmix=frames=${BLUR_SUBS},select=eq(mod(n\\,${BLUR_SUBS})\\,${BLUR_SUBS - 1}),setpts=N/(${fps}*TB)`] : []), hdColour(!gif)].join(',')]),
        ...(blur ? ['-r', String(fps)] : []),
        '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p',
        '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', tmp],
@@ -1521,10 +1545,9 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     ffmpeg.stdin?.on('error', () => {})
     const failure = () => new Error(`ffmpeg failed: ${ffErr.trim().split('\n').pop()}`)
 
-    const send = async (jpg: Buffer) => {
-      const enc = ffmpeg!
+    const send = async (data: Buffer, enc = ffmpeg!) => {
       if (enc.exitCode !== null) throw failure()
-      if (enc.stdin!.write(jpg)) return
+      if (enc.stdin!.write(data)) return
       // Room in the pipe again, or ffmpeg gone (which would never drain).
       await new Promise<void>((resolve) => {
         const done = () => {
@@ -1535,6 +1558,40 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
         enc.stdin!.on('drain', done)
         enc.on('close', done)
       })
+    }
+    // Runs ffmpeg on one stretch and hands its raw pictures to the encoder; they must be exactly the stretch's length.
+    const stretch = (args: string[], frames: number) => {
+      const p = spawn('ffmpeg', args, { stdio: ['pipe', 'pipe', 'pipe'] })
+      helpers.add(p)
+      let err = ''
+      p.stderr.on('data', (d) => (err = (err + d).slice(-4000)))
+      p.stdin.on('error', () => {})
+      const ended = new Promise<void>((resolve) => p.on('close', () => resolve()))
+      const poured = (async () => {
+        let bytes = 0
+        for await (const d of p.stdout) {
+          if (j.cancelled) throw new Error('cancelled')
+          bytes += (d as Buffer).length
+          await send(d as Buffer)
+        }
+        await ended
+        helpers.delete(p)
+        const got = bytes / ((width * height * 3) / 2)
+        if (got !== frames) throw new Error(`A stretch of the video came out ${got} frames long instead of ${frames}. ${err.trim().split('\n').pop()}`)
+      })()
+      poured.catch(() => {}) // reported where it is awaited
+      return { p, poured }
+    }
+    let part = 0
+    let drawing: ReturnType<typeof stretch> | null = null
+    let passed = 0 // frames of this drawn stretch sent on
+    // Every stretch of footage that comes next, up to the next frame to draw.
+    const pourFootage = async () => {
+      for (; parts[part]?.run; part++) {
+        const { run, from, to } = parts[part]
+        await stretch(footageArgs(files.get(run!.media)!, run!, fps), to - from).poured
+        j.done = rendered += to - from
+      }
     }
     let rendered = 0
     // One finished frame: its picture or, with motion blur, its moments, each sent `times` times.
@@ -1556,14 +1613,27 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
       j.done = ++rendered
       return shots
     }
+    if (mixed) await pourFootage()
     await renderInOrder({
-      total: j.total,
+      total: drawn.length,
       workers: pages.length,
       block: EXPORT_BLOCK,
       ahead: pages.length * EXPORT_BLOCK * 2,
       cancelled: () => j.cancelled,
-      render,
+      render: (w, i) => render(w, drawn[i]),
       write: async (_, shots) => {
+        if (mixed) {
+          const { from, to } = parts[part]
+          drawing ??= stretch(['-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'mjpeg', '-i', '-', '-vf', hdColour(true), '-f', 'rawvideo', '-'], to - from)
+          await Promise.race([send(shots[0].jpg, drawing.p), drawing.poured])
+          if (++passed < to - from) return
+          drawing.p.stdin.end()
+          await drawing.poured
+          drawing = null
+          passed = 0
+          part++
+          return pourFootage()
+        }
         for (const s of shots) for (let k = 0; k < s.times; k++) await send(s.jpg)
       },
     })
@@ -1623,6 +1693,7 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     j.state = 'done'
   } catch (e) {
     ffmpeg?.kill('SIGKILL')
+    for (const p of helpers) p.kill('SIGKILL')
     fs.rmSync(tmp, { force: true })
     fs.rmSync(`${out}.thumb.png`, { force: true })
     if (j.cancelled) j.state = 'cancelled'
