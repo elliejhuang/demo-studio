@@ -46,6 +46,22 @@ try {
     const spec = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'projects', `${name}.json`), 'utf8'))
     ok('split, add a title and save without a mouse', await until(() => spec().clips.length === 2 && spec().edit.overlays[0]?.text === 'Hello'), `${spec().clips.length} clips, "${spec().edit.overlays[0]?.text}"`)
     await page.close()
+    // A slow video (every jump takes 0.4 s): the playhead still goes, and stays, where you sent it.
+    const slow = await browser.newPage({ viewport: { width: 1440, height: 900 } }); slow.setDefaultTimeout(60000)
+    await slow.addInitScript(() => {
+      const M = HTMLMediaElement.prototype, d = Object.getOwnPropertyDescriptor(M, 'currentTime'), busy = new WeakMap()
+      Object.defineProperty(M, 'currentTime', { ...d, set(v) { d.set.call(this, v); busy.set(this, performance.now() + 400); setTimeout(() => this.dispatchEvent(new Event('seeked')), 410) } })
+      Object.defineProperty(M, 'seeking', { configurable: true, get() { return performance.now() < (busy.get(this) ?? 0) } })
+      window.addEventListener('seeked', (e) => { if (e.isTrusted) e.stopImmediatePropagation() }, true)
+    })
+    const one = spec(); fs.writeFileSync(path.join(ROOT, 'projects', `${name}-slow.json`), JSON.stringify({ ...one, revision: 1, clips: [{ id: 'c1', media: name, edit: ce, fit: 'blur', useTest: false }], edit: { ...one.edit, overlays: [] } }))
+    await slow.goto(`${url}?project=${encodeURIComponent(`${name}-slow`)}`); await slow.locator('.stage-wrap').waitFor()
+    await until(() => slow.evaluate(() => [...document.querySelectorAll('.stage video')].some((v) => v.readyState >= 2 && getComputedStyle(v).visibility === 'visible'))); await sleep(1200)
+    await slow.evaluate(() => document.activeElement?.blur()); await slow.keyboard.press('ArrowRight'); await slow.keyboard.press('Shift+ArrowRight'); await sleep(120); await slow.keyboard.press('Meta+b'); await sleep(1200); await slow.keyboard.press('Meta+s')
+    const cutAt = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'projects', `${name}-slow.json`), 'utf8')).clips.map((c) => c.edit.trim.end)
+    await until(() => cutAt().length === 2, 8000)
+    ok('on a slow video, a split lands where the playhead was sent', cutAt().length === 2 && Math.abs(cutAt()[0] - 31 / 30) < 0.02, `clip ends ${cutAt().map((t) => t.toFixed(3)).join(', ')}`)
+    await slow.close()
   }
 } catch (e) { ok('ran to the end', false, String(e.message).split('\n')[0]) } finally {
   await browser?.close(); vite?.kill()

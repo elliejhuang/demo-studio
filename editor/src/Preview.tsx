@@ -1330,9 +1330,10 @@ export function Preview({
         el = activeEl.current!
         const j = pos.current.i
         const t = el.currentTime
-        pos.current = { i: j, r: t }
-        setClipTime(t)
-        setTime(projectTimeOf(j, t))
+        const at = playingRef.current ? t : (nextSeek.get(el)?.next ?? t) // a jump still waiting its turn: stay where you asked
+        pos.current = { i: j, r: at }
+        setClipTime(at)
+        setTime(projectTimeOf(j, at))
         paintRef.current(j, t)
       }
       raf = requestAnimationFrame(draw)
