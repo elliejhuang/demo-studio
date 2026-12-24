@@ -52,6 +52,12 @@ try {
   const [cf, cpop] = await page.evaluate(() => ['.caption-pop .text-font', '.caption-pop'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return { l: r.left, r: r.right, b: r.bottom, w: r.width } }))
   ok('it sits inside the caption pop-up', cf.l >= cpop.l && cf.r <= cpop.r && cf.b < cpop.b, `${cf.w.toFixed(0)} wide in ${cpop.w.toFixed(0)}`)
   if (process.env.FONT_SHOT) await page.screenshot({ path: process.env.FONT_SHOT.replace('.png', '-captions.png') })
+  // In a short window the text being edited and its whole pop-up are on screen together, and nothing scrolls away.
+  for (const [w, h] of [[1024, 700], [1024, 600]]) {
+    await page.setViewportSize({ width: w, height: h }); await page.reload(); await text.waitFor(); await sleep(500); await text.click(); await pick.waitFor(); await pick.focus(); await sleep(400)
+    const [t, q, k] = await page.evaluate(() => { const b = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)] }, e = document.querySelector('.text-pop'); return [b(document.querySelector('.stage-wrap')), b(e), b(e.querySelector('.text-font select'))] })
+    ok(`in a ${w}×${h} window the video and the pop-up are both in view`, t[0] >= 0 && q[0] >= t[1] && q[1] <= h && k[0] >= q[0] && k[1] <= q[1], `video ${t.join('–')}, pop-up ${q.join('–')}, Font ${k.join('–')}`)
+  }
 } catch (e) { ok('ran to the end', false, String(e.message).split('\n')[0]) } finally {
   await browser?.close(); vite?.kill(); fs.rmSync(REC, { recursive: true, force: true }); for (const f of fs.readdirSync(path.dirname(PRJ))) if (f.startsWith(NAME)) fs.rmSync(path.join(path.dirname(PRJ), f), { recursive: true, force: true })
 }

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { fmt } from './edit'
 import { Slider, Toggle } from './ui'
 import { MIN_GLIDE, resolveZoom, ZOOM_MAX, ZOOM_MIN, type PanPoint, type Zoom, type ZoomSettings } from './zoom'
@@ -75,6 +75,20 @@ export const MIN_TOTAL = 0.2 // a zoom can drop any of its three parts, but neve
 // inside the window, so every field can be reached.
 export function useReveal(style?: React.CSSProperties) {
   const ref = useRef<HTMLDivElement>(null)
+  const [, again] = useState(0)
+  useEffect(() => {
+    // Placed again once the video and timeline have settled into the window's new size.
+    let raf = 0
+    const resized = () => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => (raf = requestAnimationFrame(() => again((n) => n + 1))))
+    }
+    window.addEventListener('resize', resized)
+    return () => {
+      window.removeEventListener('resize', resized)
+      cancelAnimationFrame(raf)
+    }
+  }, [])
   useLayoutEffect(() => {
     const el = ref.current
     const down = Number(style?.top)
@@ -83,16 +97,28 @@ export function useReveal(style?: React.CSSProperties) {
     // A pop-up stays inside the timeline (.ptl): never over the Edit column or the video above it.
     const hr = host.getBoundingClientRect()
     const box = (host.closest('.ptl') ?? host).getBoundingClientRect()
-    const lo = Math.max(box.top, 10) // 10, not 8: a fractional height still lands inside the window
+    let lo = Math.max(box.top, 10) // 10, not 8: a fractional height still lands inside the window
     const hi = Math.min(box.bottom, window.innerHeight - 10)
-    const h = el.offsetHeight
+    el.style.maxHeight = el.style.overflowY = ''
+    let h = el.offsetHeight
+    // In a short window the timeline can be shorter than the pop-up. Then it may rise over the buttons above the
+    // timeline, up to just under the video, so nobody scrolls the video away to reach a field. Still too tall: it scrolls.
+    const video = document.querySelector('.stage-wrap')?.getBoundingClientRect()
+    if (h > hi - lo && video && video.bottom + 8 < lo) {
+      lo = Math.max(video.bottom + 8, Math.min(lo, hi - h))
+      if (h > hi - lo && hi - lo >= 160) {
+        h = hi - lo
+        el.style.maxHeight = `${h}px`
+        el.style.overflowY = 'auto'
+      }
+    }
     const w = el.offsetWidth
     const top = hr.top + down
     let shift = 0
     if (top + h > hi) {
       // Over the lane it hangs from if that fits, so it never covers its own block; else as low as fits.
       const lane = [...host.querySelectorAll('.tl-lane, .ptl-clips')].map((e) => e.getBoundingClientRect()).find((r) => Math.abs(r.bottom + 8 - top) < 3)
-      shift = lane && lane.top - 8 - h >= lo ? lane.top - 8 - h - top : Math.max(hi - h, lo) - top
+      shift = lane && lane.top - 8 - h >= lo && lane.top - 8 <= hi ? lane.top - 8 - h - top : Math.max(hi - h, lo) - top
     } else if (top < lo) shift = lo - top
     el.style.top = `${down + shift}px`
     // Sideways: inside the timeline's edges, and clear of the selected block when it would cover it.
