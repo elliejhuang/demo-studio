@@ -37,6 +37,8 @@ const TEXT = {
   weights: ['light', 'regular', 'bold'],
   // tracking: letter spacing in em (left out: 0).
   tracking: '0 to 0.5 em of letter spacing, or leave it out',
+  // font: a family name on this Mac, such as Helvetica Neue. Some have no light weight (Didot, Futura, Georgia, Optima).
+  font: 'a font family on this Mac, or leave it out for the system font',
   aligns: ['left', 'center', 'right'],
   defaults: { size: 3, weight: 'bold', preset: 'dark', align: 'center', fadeIn: 0.3, fadeOut: 0.3 },
   // The ready-made titles (the Text button's menu). A template only marks how it was made;

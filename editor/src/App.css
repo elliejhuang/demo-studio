@@ -284,6 +284,10 @@ main {
   gap: 8px;
   margin-top: 8px;
 }
+.chips button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 .chips button.on {
   background: #e5e5e5;
   border-color: #b5b5ee;

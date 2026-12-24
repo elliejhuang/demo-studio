@@ -49,6 +49,8 @@ export const isTextFont = (v: unknown): v is string => typeof v === 'string' && 
 
 // The fonts offered in the text pop-up, all part of macOS. A spec can name any other font (see isTextFont).
 export const TEXT_FONTS = ['Avenir Next', 'Didot', 'Futura', 'Georgia', 'Helvetica', 'Helvetica Neue', 'Optima']
+// The ones of those with no light weight: Light would look exactly like regular (npm run test:font measures this).
+export const NO_LIGHT = ['Didot', 'Futura', 'Georgia', 'Optima']
 
 export const isTextColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
 

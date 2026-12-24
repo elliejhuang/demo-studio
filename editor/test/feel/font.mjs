@@ -29,7 +29,11 @@ try {
   const list = await pick.locator('option').evaluateAll((o) => o.map((x) => x.value).filter(Boolean)), missing = []
   for (const f of list) { const [a, b, c, d] = await wide(f); if (a === b && c === d) missing.push(f) }
   ok('every font offered is on this Mac', !missing.length, missing.length ? `missing ${missing}` : `${list.length} fonts`)
-  ok('starts on the system font', (await pick.inputValue()) === '' && !/Helvetica"/.test(before), before)
+  ok('starts on the system font', (await pick.inputValue()) === '' && /^(system-ui|-apple-system|BlinkMacSystemFont)/.test(before), before)
+  // Light has to look different from regular, or its button is off. Drawn and compared pixel by pixel for every font offered.
+  const same = await page.evaluate((list) => list.filter((f) => { const draw = (w) => { const c = document.createElement('canvas'); c.width = 900; c.height = 120; const x = c.getContext('2d'); x.font = `${w} 80px "${f}"`; x.fillText('Opening title, 1–3 pm', 4, 90); return c.toDataURL() }; return draw(300) === draw(400) }), list), light = page.locator('.text-pop').getByRole('button', { name: 'Light', exact: true }), off = []
+  for (const f of list) { await pick.selectOption(f); await until(async () => (await pick.inputValue()) === f); if (await light.isDisabled()) off.push(f) }
+  ok('Light is off for exactly the fonts without one', same.join() === off.join(), `no light: ${same.join(', ')}; button off: ${off.join(', ')}`)
   await pick.selectOption('Helvetica')
   ok('the text on the video changes', await until(async () => /^"?Helvetica"?,/.test(await face())), await face())
   ok('it is saved', await until(() => saved().font === 'Helvetica'), JSON.stringify(saved().font))

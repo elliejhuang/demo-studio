@@ -4,7 +4,7 @@ import { PlayButton } from './AudioPanel'
 import { CaptionPopover, type CaptionPopProps } from './CaptionsPanel'
 import { fmt } from './edit'
 import { addKey, BLUR_AMOUNT, BLUR_AMOUNT_RANGE, keyNear, removeKey, type MaskBox, type MaskShape } from './masks'
-import { realignedX, TEXT_COLORS, TEXT_FONTS, TEXT_PRESETS, TRACKING_MAX, type TextAlign, type TextOverlay } from './overlay'
+import { NO_LIGHT, realignedX, TEXT_COLORS, TEXT_FONTS, TEXT_PRESETS, TRACKING_MAX, type TextAlign, type TextOverlay } from './overlay'
 import { LAYOUT_LIST, LAYOUT_TITLES, LayoutIcon } from './Layers'
 import { useReveal } from './Timeline'
 import type { Layer, LayerLayout } from './types'
@@ -134,11 +134,14 @@ export function TextPopover(props: { overlay: TextOverlay; style: React.CSSPrope
             {x.title}
           </button>
         ))}
-        {(['light', 'bold'] as const).map((w, i) => (
-          <button key={w} className={`${i ? '' : 'chip-gap'} ${o.weight === w ? 'on' : ''}`} aria-pressed={o.weight === w} onClick={() => onChange({ weight: o.weight === w ? 'regular' : w })}>
-            {w === 'light' ? 'Light' : 'Bold'}
-          </button>
-        ))}
+        {(['light', 'bold'] as const).map((w, i) => {
+          const none = w === 'light' && !!o.font && NO_LIGHT.includes(o.font), on = o.weight === w && !none
+          return (
+            <button key={w} className={`${i ? '' : 'chip-gap'} ${on ? 'on' : ''}`} aria-pressed={on} disabled={none} title={none ? `${o.font} has no light weight` : undefined} onClick={() => onChange({ weight: on ? 'regular' : w })}>
+              {w === 'light' ? 'Light' : 'Bold'}
+            </button>
+          )
+        })}
       </div>
       <div className="text-look">
         <div className="text-colors" role="radiogroup" aria-label="Text colour">
