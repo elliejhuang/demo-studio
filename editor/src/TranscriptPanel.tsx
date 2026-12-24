@@ -1,9 +1,10 @@
 // Edit by transcript: the words of every clip, beside the video. Click a word to go there; pick
 // words (drag, Shift-click, Shift and the arrows) and press Delete to cut them. Cut words stay,
 // struck through, and can be put back. The logic is in transcript.ts, the words come from heard.ts.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Drill } from './Accordion'
 import type { ClipState } from './clipOps'
+import { useFind } from './FindBar'
 import { hear, useHeard, type Heard } from './heard'
 import { typingIn } from './keys'
 import { layout, type Layout } from './sequence.js'
@@ -156,7 +157,8 @@ export function TranscriptPanel(p: TranscriptProps) {
     const n = count(out.count, 'word')
     setDone({ text: rough ? `Cut ${n} mid-sentence. Play it back to check.` : `${what === 'cut' ? 'Cut' : 'Put back'} ${n}, ${secs(Math.abs(layout(out.clips).total - lay.total))}`, shape: shapeOf(out.clips) })
     if (out.removed) p.notify(`Took out ${count(out.removed, 'clip')} with nothing left in ${out.removed === 1 ? 'it' : 'them'}`)
-    list.current?.focus({ preventScroll: true })
+    if (find.open) find.focus()
+    else list.current?.focus({ preventScroll: true })
   }
   const changeRef = useRef(change)
   changeRef.current = change
@@ -291,16 +293,22 @@ export function TranscriptPanel(p: TranscriptProps) {
     show(to, 'near')
   }
 
+  // Pick these words, show them, and take the video there.
+  const goTo = (from: number, to: number) => {
+    setKeys(false)
+    pick(from, to)
+    heldUntil.current = 0
+    show(from, 'top')
+    p.onSeek(items[from].T + 0.001)
+  }
+  const find = useFind({ items, lo, hi, now, go: goTo, clear: () => setSel(null), words: () => list.current })
+
   // ---- Repeats -----------------------------------------------------------------------------
   const onRepeat = repeats.find((r) => r.from === lo && r.to === hi)?.group ?? -1
   const step = (dir: 1 | -1) => {
     const r = dir > 0 ? (repeats.find((x) => x.from > lo) ?? repeats[0]) : ((sel && [...repeats].reverse().find((x) => x.from < lo)) || repeats[repeats.length - 1])
     if (!r) return
-    setKeys(false)
-    pick(r.from, r.to)
-    heldUntil.current = 0
-    show(r.from, 'top')
-    p.onSeek(items[r.from].T + 0.001)
+    goTo(r.from, r.to)
   }
   const repeatBar = repeats.length > 0 && <RepeatBar at={onRepeat} of={new Set(repeats.map((r) => r.group)).size} step={step} />
 
@@ -381,9 +389,9 @@ export function TranscriptPanel(p: TranscriptProps) {
     </div>
   )
   const { onBack } = p
-  const onEsc = useCallback(() => (has ? setSel(null) : onBack()), [has, onBack])
+  const onEsc = () => (find.open ? find.close() : has ? setSel(null) : onBack())
   return (
-    <Drill title="Transcript" onBack={onBack} onEsc={onEsc} aside={repeatBar} foot={foot}>
+    <Drill title="Transcript" onBack={onBack} onEsc={onEsc} aside={<>{find.button}{repeatBar}</>} head={find.bar} onHeadBack={find.close} foot={foot}>
       {words}
     </Drill>
   )

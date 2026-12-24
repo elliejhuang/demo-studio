@@ -201,6 +201,12 @@
   font: inherit;
   font-size: 11px;
 }
+.tr-find-open {
+  margin-left: auto;
+}
+.tr-find-open + .tr-repeats {
+  margin-left: 0;
+}
 .tr-repeats {
   display: flex;
   align-items: center;
@@ -213,6 +219,8 @@
 .tr-repeats > span {
   margin-right: 4px;
 }
+.tr-find-open,
+.tr-find button,
 .tr-repeats button {
   display: grid;
   place-items: center;
@@ -224,9 +232,13 @@
   background: transparent;
   cursor: pointer;
 }
+.tr-find-open:hover,
+.tr-find button:hover:not(:disabled),
 .tr-repeats button:hover {
   background: #e5e5e5;
 }
+.tr-find-open svg,
+.tr-find svg,
 .tr-repeats svg {
   width: 10px;
   height: 6px;
@@ -236,7 +248,52 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-:is(.tr-state, .tr-foot, .tr-repeats) button:focus-visible,
+.tr-find-open svg {
+  width: 12px;
+  height: 12px;
+}
+/* The find box, in the title's place. */
+.tr-find {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  color: #555;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.tr-find input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  outline: 1px solid #dcdcdc;
+  outline-offset: -1px;
+  background: #fff;
+  color: #1a1a1a;
+  font: inherit;
+  font-size: 13px;
+}
+.tr-find input:focus {
+  outline: 2px solid #5b5bf0;
+  outline-offset: -2px;
+}
+.tr-find-count {
+  flex: none;
+  margin: 0 4px;
+}
+.tr-find-count:empty {
+  display: none;
+}
+.tr-find button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.tr-find-open:focus-visible,
+:is(.tr-state, .tr-foot, .tr-repeats, .tr-find) button:focus-visible,
 .tr-fold:focus-visible {
   outline: 2px solid #5b5bf0;
   outline-offset: 1px;
