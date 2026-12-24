@@ -120,6 +120,7 @@ import { BlurMenuItem, MaskLayer, paintMasks, useMaskEls } from './MaskLayer'
 import { quietParts, savedBy, QUIET, type Motion } from './quiet'
 import { defaultFrom, newClipFrame, newProjectLook, saveDefaultLook, savedDefault } from './defaultLook'
 import { GIF_SIZES } from './gif'
+import { SaveSound } from './SaveSound'
 import { ExportPanel, EXPORT_SIZES, canvasPicture } from './ExportPanel'
 import { ExportRun } from './ExportRun'
 import { StageHint } from './StageHint'
@@ -4519,6 +4520,7 @@ export function Preview({
                     more={exportMore}
                     savingFrame={savingFrame}
                     captionsField={captions.exportField}
+                    soundField={<SaveSound {...{ name, showToast }} save={saveNow} onStart={() => setExportOpen(false)} />}
                     onFormat={pickFormat}
                     onWidth={setExportWidth}
                     onFps={setExportFps}

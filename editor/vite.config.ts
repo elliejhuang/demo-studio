@@ -1654,25 +1654,7 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
       j.state = 'done'
       return
     }
-    // Each clip's own sound comes from its recording's video file.
-    const sources: Parameters<typeof mixAudio>[4] = []
-    for (const s of info.audio.sources ?? []) {
-      // A take's mic.wav or system.wav, from its start.
-      if (s.file) {
-        const f = takeFile(RECORDINGS, s.media, s.file)
-        if (f) sources.push({ file: f, at: s.at, volume: s.volume, runs: s.runs, fadeIn: s.fadeIn, fadeOut: s.fadeOut, clean: s.clean, ducks: s.ducks, start: s.start ?? 0 })
-        continue
-      }
-      try {
-        const dir = path.join(RECORDINGS, s.media)
-        const ev = JSON.parse(fs.readFileSync(path.join(dir, 'events.json'), 'utf8')) as { video: { file: string } }
-        const f = path.join(dir, ev.video.file)
-        if (dir.startsWith(RECORDINGS + path.sep) && f.startsWith(dir + path.sep) && fs.existsSync(f))
-          sources.push({ file: f, at: s.at, volume: s.volume, runs: s.runs, fadeIn: s.fadeIn, fadeOut: s.fadeOut, clean: s.clean, ducks: s.ducks })
-      } catch {
-        /* a clip whose recording can't be read plays silent */
-      }
-    }
+    const sources = clipSources(info.audio)
     if (info.audio.tracks.length || sources.length) {
       j.phase = 'audio'
       await mixAudio(tmp, out, info.audio, info.times.length / fps, sources)
@@ -1704,6 +1686,64 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
   } finally {
     await Promise.all(browsers.map((b) => b.close().catch(() => {})))
   }
+}
+
+// Each clip's own sound comes from its recording's video file.
+function clipSources(plan: AudioPlan) {
+  const sources: Parameters<typeof mixAudio>[4] = []
+  for (const s of plan.sources ?? []) {
+    // A take's mic.wav or system.wav, from its start.
+    if (s.file) {
+      const f = takeFile(RECORDINGS, s.media, s.file)
+      if (f) sources.push({ file: f, at: s.at, volume: s.volume, runs: s.runs, fadeIn: s.fadeIn, fadeOut: s.fadeOut, clean: s.clean, ducks: s.ducks, start: s.start ?? 0 })
+      continue
+    }
+    try {
+      const dir = path.join(RECORDINGS, s.media)
+      const ev = JSON.parse(fs.readFileSync(path.join(dir, 'events.json'), 'utf8')) as { video: { file: string } }
+      const f = path.join(dir, ev.video.file)
+      if (dir.startsWith(RECORDINGS + path.sep) && f.startsWith(dir + path.sep) && fs.existsSync(f))
+        sources.push({ file: f, at: s.at, volume: s.volume, runs: s.runs, fadeIn: s.fadeIn, fadeOut: s.fadeOut, clean: s.clean, ducks: s.ducks })
+    } catch {
+      /* a clip whose recording can't be read plays silent */
+    }
+  }
+  return sources
+}
+
+// Just the sound, as an M4A in outputs/: the video's own mix (same levels, fades and loudness), made
+// over a tiny blank picture that is then left out, so the two can't come out different.
+async function exportSound(name: string, origin: string) {
+  if (!fs.existsSync(CHROME)) throw new Error('Google Chrome was not found in /Applications.')
+  const browser = await chromium.launch({ executablePath: CHROME, headless: true })
+  let info: { frames: number; audio: AudioPlan }
+  try {
+    const page = await browser.newPage({ viewport: { width: 640, height: 400 }, deviceScaleFactor: 1 })
+    await page.goto(`${origin}/?export=${encodeURIComponent(name)}`)
+    await page.waitForFunction('window.__studio', null, { timeout: 30000 })
+    info = (await page.evaluate('(async () => { const s = window.__studio; await s.ready; return { frames: s.frameTimes(30).length, audio: s.audioPlan() } })()')) as typeof info
+  } finally {
+    await browser.close().catch(() => {})
+  }
+  const sources = clipSources(info.audio)
+  if (!info.audio.tracks.length && !sources.length) throw new Error('This project has no sound.')
+  fs.mkdirSync(OUTPUTS, { recursive: true })
+  let out = path.join(OUTPUTS, `${name}.m4a`)
+  for (let i = 2; fs.existsSync(out); i++) out = path.join(OUTPUTS, `${name}-${i}.m4a`)
+  const total = info.frames / 30
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'demo-studio-sound-'))
+  try {
+    const blank = path.join(dir, 'blank.mp4')
+    const mixed = path.join(dir, 'mixed.mp4')
+    await ffmpegRun(['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=black:size=16x16:rate=1:duration=${Math.ceil(total) + 1}`, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', blank], 'Making the sound file failed')
+    await mixAudio(blank, mixed, info.audio, total, sources)
+    await ffmpegRun(['-y', '-loglevel', 'error', '-i', mixed, '-map', '0:a', '-c', 'copy', '-movflags', '+faststart', out], 'Making the sound file failed')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+  const credits = creditsFor(info.audio)
+  if (credits.length) fs.writeFileSync(out.replace(/\.m4a$/, '-credits.txt'), `Music and sounds in ${path.basename(out)}\n\n${credits.join('\n')}\n`)
+  return { file: path.basename(out), credits }
 }
 
 // One frame of the finished video as a PNG in outputs/ (a thumbnail), drawn by the export's own
@@ -1787,6 +1827,13 @@ function exportPlugin(): Plugin {
             },
             (e: Error) => json(500, { error: e.message }),
           )
+          return
+        }
+        // Save sound as M4A: the finished video's sound on its own.
+        if (url.pathname === '/api/export/sound' && req.method === 'POST') {
+          const name = url.searchParams.get('name') ?? ''
+          if (!name || badName(name) || (!fs.existsSync(path.join(PROJECTS, `${name}.json`)) && !hasRecording(name))) return json(404, { error: 'Project not found.' })
+          exportSound(name, `http://${req.headers.host}`).then((r) => json(200, r), (e: Error) => json(500, { error: e.message }))
           return
         }
         if (url.pathname === '/api/export/reveal' && req.method === 'POST') {

@@ -22,6 +22,7 @@ Everything the editor does, by area. New here? Start with the [README](../README
 - **New rows come up:** adding a zoom, speed section, text, sound or detached audio moves its row to just under the clips (the order is remembered, like dragging a row).
 - **Freeze frame** (⌥F, or right-click): 2 seconds of the frame at the playhead, put in right after it (the clip is split there). It's a still clip of its own, with the clip's fit, colour and browser header: trim it, or drag its end out to hold it for up to 10 seconds. One undo step.
 - **Save frame as PNG** (Export panel, under **More**): the frame at the playhead exactly as the export draws it (background, frame, text and all), at the Export panel's size, saved in `outputs/`, with **Show in Finder**. Good for YouTube thumbnails.
+- **Save sound as M4A** (Export panel, under **More**): the finished video's sound on its own, in `outputs/`, for a podcast app or another editor. It's the same mix the video gets, so **Even out loudness** and **Soften audio cuts** apply to it too.
 - **Undo:** the curved-arrow button just left of the sun / moon button (or ⌘Z). It's faded when there's nothing to undo.
 - **Light or dark timeline:** the sun / moon button at the right of the timeline's top row. It's remembered.
 - **After an export**, **Show in Finder** opens its folder.
