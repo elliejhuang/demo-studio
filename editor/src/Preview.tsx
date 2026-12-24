@@ -8,7 +8,7 @@ import { CutLine } from './CutLine'
 
 import { AudioEngine, audioPlan, clipGainAt, normalizeMusic, OverhangPlayer, type AudioPlan, type ClickSound, type LibraryItem, type SoundCue, type SoundId } from './audio'
 import { AudioPanel, type ClicksSetting } from './AudioPanel'
-import { fmt, frameTimes, inSection, keptRuns, normalizeTrim, outputTime, rateAt, type EditState, type Section, type SpeedSection } from './edit'
+import { fmt, frameTimes, inSection, keptRuns, normalizeTrim, outputTime, rateAt, uncut, type EditState, type Section, type SpeedSection } from './edit'
 import { importFile, MEDIA_HINT, pickMedia } from './importing'
 import { clipAudioPlays, clipAudioSources, detachAudio, normalizeClipAudio, type ClipAudio, type SoundInfo } from './detach'
 import { BoxGrid, BoxHandles, BoxMover, dragBox, useDismiss, type BoxDrag, type Corner, type Guides } from './Layers'
@@ -22,7 +22,7 @@ import {
 import { ProjectTimeline, type ClipMeta, type LayerMedia } from './ProjectTimeline'
 import { EXPORT_RATES, clipRangeAt, matchFps, rippleDelete, shiftPoint, shiftSpan, shiftSpeed, trimToPlayhead } from './editing'
 import { tallBy, videoSize } from './tallLayout'
-import { clipRate, moveTileEdge, rearrange, segsOf, selectionAfterSplit, splitClip, tileEdgeAt, tilesOf, uniformRate, wholeClipSpeed, type ClipState, type Seg, type Tile } from './clipOps'
+import { cloneClip, clipRate, moveTileEdge, rearrange, segsOf, selectionAfterSplit, splitClip, tileEdgeAt, tilesOf, uniformRate, wholeClipSpeed, type ClipState, type Seg, type Tile } from './clipOps'
 import {
   assignTracks,
   clicksIn,
@@ -79,6 +79,7 @@ import { applyPreset, appliedPreset, withFill, PRESETS, type PresetId, type Pres
 import { END_SCREEN_SECONDS, endScreenImage } from './EndScreen'
 import { SCENE_LEVELS, SCENE_NORMAL, sceneCuts, type SceneScore } from './scenes'
 import { useCaptions } from './CaptionsPanel'
+import { TranscriptPanel } from './TranscriptPanel'
 import {
   autoColor,
   blackAt,
@@ -193,13 +194,6 @@ function seekLatest(el: HTMLVideoElement, t: number) {
   el.currentTime = t
 }
 
-// The parts of a to b that aren't cut already.
-function uncut(cuts: Section[], a: number, b: number) {
-  let parts = b > a ? [{ a, b }] : []
-  for (const c of cuts)
-    parts = parts.flatMap((p) => (c.end <= p.a || c.start >= p.b ? [p] : [...(c.start > p.a ? [{ a: p.a, b: c.start }] : []), ...(c.end < p.b ? [{ a: c.end, b: p.b }] : [])]))
-  return parts
-}
 // Video elements kept loaded at once: the clip playing, the next one, and one more.
 const POOL = 3
 
@@ -355,21 +349,6 @@ type Copied =
   | { kind: 'zoom'; items: Zoom[] }
   | { kind: 'speed'; items: SpeedSection[] }
   | { kind: 'clip'; items: Seg[] }
-
-// A clip's copy with new ids for it and everything in it, so it never gets mixed up with the original.
-function cloneClip(c: ClipState): ClipState {
-  const e = c.edit
-  return {
-    ...c,
-    id: newId(),
-    edit: {
-      ...e,
-      cuts: e.cuts.map((x) => ({ ...x, id: newId() })),
-      speeds: e.speeds.map((x) => ({ ...x, id: newId() })),
-      zooms: e.zooms.map((z) => ({ ...z, id: newId(), ...(z.pans ? { pans: z.pans.map((q) => ({ ...q, id: newId() })) } : {}) })),
-    },
-  }
-}
 
 // The first kept moment of a clip.
 function startOf(e: EditState) {
@@ -4157,7 +4136,7 @@ export function Preview({
   const previewRef = useRef<HTMLDivElement>(null)
   const [viewH, setViewH] = useState(readView)
   const [styleSection, setStyleSection] = useState<StyleSection | null>('look')
-  const [editView, setEditView] = useState<'zoom' | 'audio' | null>(null)
+  const [editView, setEditView] = useState<'zoom' | 'audio' | 'words' | null>(null)
   const [findN, setFindN] = useState(0) // the Music row: open the audio page with its search focused
   // Edit and Style each start at the top of the area under the video.
   const workRef = useRef<HTMLDivElement>(null)
@@ -4359,6 +4338,16 @@ export function Preview({
       findN={findN}
     />
   )
+  // Edit by transcript (TranscriptPanel.tsx): cuts made from words are ordinary clip cuts, one undo step each.
+  const editByWords = (next: ClipState[], T: number) => {
+    pause()
+    lastChangeAt.current = 0
+    setClips(() => next, { commit: true })
+    afterRender.current = () => seekProject(T)
+  }
+  const transcript = (onBack?: () => void) => (
+    <TranscriptPanel {...{ clips, lay, time, playing, onBack }} meta={clipMeta} onSeek={seekProject} onClips={editByWords} notify={showToast} elsewhere={selected || range ? JSON.stringify([selected, range]) : ''} onPick={() => (setSelected(null), clearMarks())} />
+  )
   const resetZoom = () => setZoom({ ...DEFAULT_ZOOM })
   const editSettings = (
     <div className="edit-settings">
@@ -4367,6 +4356,9 @@ export function Preview({
       </AccSection>
       <AccSection title="Audio" open={editView === 'audio'} onToggle={() => setEditView((o) => (o === 'audio' ? null : 'audio'))}>
         {audioBody}
+      </AccSection>
+      <AccSection title="Transcript" open={editView === 'words'} onToggle={() => setEditView((o) => (o === 'words' ? null : 'words'))}>
+        {editView === 'words' && transcript()}
       </AccSection>
     </div>
   )
@@ -4620,7 +4612,8 @@ export function Preview({
                       setEditView('audio')
                     }} />
                 </div>
-                {editView && (
+                {editView === 'words' && transcript(() => setEditView(null))}
+                {editView && editView !== 'words' && (
                   <Drill title={editView === 'zoom' ? 'Auto zoom' : 'Audio'} onBack={() => setEditView(null)} onReset={editView === 'zoom' ? resetZoom : undefined} resetDisabled={zoomIsDefault}>
                     {editView === 'zoom' ? zoomBody : audioBody}
                   </Drill>
@@ -4806,6 +4799,12 @@ export function Preview({
                     title={commenting ? 'Click a spot in the video to pin your comment. C or Esc stops.' : 'Pause and click a spot in the video to leave a comment (C)'}
                   >
                     Comment <kbd>C</kbd>
+                  </button>
+                  <button className="words-btn" onClick={() => setEditView('words')} title="Read what is said, and cut the video by its words">
+                    Transcript
+                    <svg viewBox="0 0 6 10" aria-hidden>
+                      <path d="M1 1l4 4-4 4" />
+                    </svg>
                   </button>
                   <button
                     ref={toolsBtn}

@@ -170,8 +170,9 @@ export function captionsPlugin(opts: { recordings: string }): Plugin {
           (words) => {
             progress.delete(name)
             const off = src.offset
+            const late = (t: number) => Math.round((t + off) * 1000) / 1000
             reply(200, {
-              words: off ? words.map((w) => ({ ...w, t: Math.round((w.t + off) * 1000) / 1000, end: Math.round((w.end + off) * 1000) / 1000 })) : words,
+              words: off ? words.map((w) => ({ ...w, t: late(w.t), end: late(w.end), ...(w.at === undefined ? {} : { at: late(w.at) }) })) : words,
               source: src.kind,
               seconds: Math.round((Date.now() - started) / 100) / 10,
             })
