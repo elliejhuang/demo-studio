@@ -49,7 +49,7 @@ After that, record with:
 ./bin/demo-recorder
 ```
 
-Pick a screen or window, use your app, and press Enter in Terminal to stop. The recording appears at the top of the editor's sidebar. Press **Export MP4** when you're done; the video lands in `outputs/`.
+Pick a screen or window, use your app, and press Enter in Terminal to stop. The recording appears at the top of the editor's sidebar. When you're done, press the export button at the top right, then **YouTube 1080p**. The video lands in `outputs/`.
 
 ### Captions
 
