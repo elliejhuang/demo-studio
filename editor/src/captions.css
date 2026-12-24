@@ -9,6 +9,17 @@
 .caption-pop .caption-look .chips {
   margin: 0;
 }
+.caption-pop .text-font {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+.caption-pop .text-font select.select {
+  flex: 1;
+  max-width: none;
+  margin-top: 0;
+}
 .caption-pop .caption-find {
   display: flex;
   align-items: center;

@@ -12,7 +12,7 @@ fs.mkdirSync(REC, { recursive: true }); fs.mkdirSync(path.dirname(PRJ), { recurs
 execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=0x88aacc:size=1280x720:rate=30:duration=4', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', path.join(REC, 'recording.mp4')])
 fs.writeFileSync(path.join(REC, 'events.json'), JSON.stringify({ version: 1, createdAt: '2026-01-01T00:00:00Z', recorder: 'window', source: { kind: 'window', app: 'Test', title: 'Test' }, video: { file: 'recording.mp4', width: 1280, height: 720, fps: 30, duration: 4, codec: 'h264', cursorInVideo: false }, stats: { clicks: 0, cursorSamples: 0, clickSource: 'test', droppedFrames: 0 }, events: [], keys: [] }))
 const ce = { trim: { start: 0, end: 4 }, splits: [], cuts: [], speeds: [], zooms: [], clickSound: { on: false, sound: 'builtin/click', volume: 0.6 }, videoSound: { on: true, volume: 1 } }
-fs.writeFileSync(PRJ, JSON.stringify({ version: 3, status: 'draft', revision: 1, updatedAt: new Date().toISOString(), clips: [{ id: 'c1', media: NAME, edit: ce, fit: 'blur', useTest: false }], edit: { overlays: [{ id: 't1', start: 0, end: 4, text: 'Opening title', x: 0.5, y: 0.5, size: 5, weight: 'regular', preset: 'plain', align: 'center', fadeIn: 0, fadeOut: 0 }], sounds: [], music: [], boxes: [] }, look: { kind: 'solid', colorA: '#777777', colorB: '#777777', angle: 0, solid: '#777777', image: null, blur: 0, ratio: 'auto', padding: 0, radius: 0, shadow: 0, cursor: { smoothing: 'off', size: 1, hideIdle: false, press: false } }, comments: [], markers: [], layers: [] }))
+fs.writeFileSync(PRJ, JSON.stringify({ version: 3, status: 'draft', revision: 1, updatedAt: new Date().toISOString(), clips: [{ id: 'c1', media: NAME, edit: ce, fit: 'blur', useTest: false }], edit: { overlays: [{ id: 't1', start: 0, end: 4, text: 'Opening title', x: 0.5, y: 0.5, size: 5, weight: 'regular', preset: 'plain', align: 'center', fadeIn: 0, fadeOut: 0 }, ...['First line', 'Second line'].map((text, i) => ({ id: `cap${i}`, start: i * 2, end: i * 2 + 1.9, text, x: 0.5, y: 0.87, size: 3.4, weight: 'bold', preset: 'plain', align: 'center', fadeIn: 0, fadeOut: 0, caption: true }))], sounds: [], music: [], boxes: [] }, look: { kind: 'solid', colorA: '#777777', colorB: '#777777', angle: 0, solid: '#777777', image: null, blur: 0, ratio: 'auto', padding: 0, radius: 0, shadow: 0, cursor: { smoothing: 'off', size: 1, hideIdle: false, press: false } }, comments: [], markers: [], layers: [] }))
 let vite, browser, bad = 0
 const ok = (name, pass, got) => { console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}: ${got}`); if (!pass) bad++ }
 try {
@@ -41,6 +41,17 @@ try {
   ok('it lines up with Spacing, inside the pop-up', Math.abs(f.t - s.t) <= 1 && Math.abs(f.h - s.h) <= 1 && f.l > s.r && Math.abs(p.r - f.r - 16) <= 1, `top ${f.t.toFixed(0)} and ${s.t.toFixed(0)}, height ${f.h.toFixed(0)} and ${s.h.toFixed(0)}, ${(p.r - f.r).toFixed(0)} px from the edge`)
   if (process.env.FONT_SHOT) await page.screenshot({ path: process.env.FONT_SHOT })
   await pick.selectOption(''); ok('System font puts it back and leaves nothing in the file', (await until(() => !('font' in saved()))) && (await face()) === before, JSON.stringify(saved().font ?? null))
+  // Typing a letter in the Font menu picks a font. It must not also run the editor's shortcut (T adds a text, M a marker).
+  const file = () => JSON.parse(fs.readFileSync(PRJ, 'utf8')), tally = () => [file().edit.overlays.length, (file().markers ?? []).length], n0 = tally()
+  await pick.focus(); for (const k of ['t', 'm']) await pick.press(k); await sleep(5500) // past the autosave
+  ok('letters typed in the Font menu stay there', tally().join() === n0.join(), `texts and markers ${n0} then ${tally()}`)
+  // Captions: one menu sets the font of them all, and leaves other text alone.
+  await page.keyboard.press('Escape'); await page.locator('.stage-wrap').getByText('First line').first().click(); const cp = page.locator('.caption-pop').getByLabel('Font', { exact: true }); await cp.waitFor()
+  const title = saved().font; await cp.selectOption('Avenir Next')
+  ok('a caption sets the font of every caption, and only captions', await until(() => { const o = file().edit.overlays; return o.filter((x) => x.caption).every((x) => x.font === 'Avenir Next') && o[0].font === title }), JSON.stringify(file().edit.overlays.map((x) => x.font ?? null)))
+  const [cf, cpop] = await page.evaluate(() => ['.caption-pop .text-font', '.caption-pop'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return { l: r.left, r: r.right, b: r.bottom, w: r.width } }))
+  ok('it sits inside the caption pop-up', cf.l >= cpop.l && cf.r <= cpop.r && cf.b < cpop.b, `${cf.w.toFixed(0)} wide in ${cpop.w.toFixed(0)}`)
+  if (process.env.FONT_SHOT) await page.screenshot({ path: process.env.FONT_SHOT.replace('.png', '-captions.png') })
 } catch (e) { ok('ran to the end', false, String(e.message).split('\n')[0]) } finally {
   await browser?.close(); vite?.kill(); fs.rmSync(REC, { recursive: true, force: true }); for (const f of fs.readdirSync(path.dirname(PRJ))) if (f.startsWith(NAME)) fs.rmSync(path.join(path.dirname(PRJ), f), { recursive: true, force: true })
 }
