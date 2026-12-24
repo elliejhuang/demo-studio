@@ -104,8 +104,9 @@ export function HelpPopover({ from, onClose }: { from: DOMRect; onClose: () => v
     const w = ref.current?.offsetWidth ?? 340
     setPlace({ left: Math.max(m, Math.min(from.left, window.innerWidth - w - m)), bottom: window.innerHeight - from.top + m, maxHeight: Math.max(160, from.top - 2 * m) })
   }, [from])
+  // The button that opened it, noted before the card takes the focus (an effect here can run twice, and would then note the card).
+  const [back] = useState(() => document.activeElement as HTMLElement | null)
   useEffect(() => {
-    const back = document.activeElement as HTMLElement | null
     ref.current?.focus({ preventScroll: true })
     // Esc closes the card and nothing else (it doesn't also clear the timeline's selection).
     const key = (e: KeyboardEvent) => {
@@ -129,7 +130,7 @@ export function HelpPopover({ from, onClose }: { from: DOMRect; onClose: () => v
       window.removeEventListener('resize', gone)
       if (document.activeElement === document.body || ref.current?.contains(document.activeElement)) back?.focus?.()
     }
-  }, [])
+  }, [back])
   return (
     <section ref={ref} className={`help-pop ${leaving ? 'leaving' : ''}`} style={place} role="dialog" aria-label="How it works" tabIndex={-1}>
       <header>

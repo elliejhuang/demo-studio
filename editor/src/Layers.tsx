@@ -403,17 +403,33 @@ export function BoxGrid({ frame, guides, thin }: { frame: FrameArea; guides: Gui
 export function useDismiss(open: boolean, inside: string, close: () => void) {
   useEffect(() => {
     if (!open) return
+    // Opened with the keyboard: go into the menu, move through it with the up and down arrows, and Esc goes back to its button.
+    const opener = document.activeElement as HTMLElement | null
+    const menu = () => document.querySelector(inside.split(',')[0])
+    const items = () => [...(menu()?.querySelectorAll<HTMLElement>('button:not(:disabled), input') ?? [])]
+    const raf = opener?.matches('button:focus-visible') ? requestAnimationFrame(() => items()[0]?.focus()) : 0
     const onDown = (e: PointerEvent) => {
       if (!(e.target as Element).closest?.(inside)) close()
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close()
+      const within = menu()?.contains(document.activeElement)
+      if (e.key === 'Escape') {
+        close()
+        if (within) opener?.focus()
+      } else if (within && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && document.activeElement?.tagName !== 'INPUT') {
+        const all = items()
+        const i = all.indexOf(document.activeElement as HTMLElement)
+        all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus()
+        e.preventDefault()
+        e.stopPropagation()
+      }
     }
     document.addEventListener('pointerdown', onDown)
-    window.addEventListener('keydown', onKey)
+    document.addEventListener('keydown', onKey, true)
     return () => {
+      cancelAnimationFrame(raf)
       document.removeEventListener('pointerdown', onDown)
-      window.removeEventListener('keydown', onKey)
+      document.removeEventListener('keydown', onKey, true)
     }
   }, [open, inside, close])
 }

@@ -6225,6 +6225,10 @@ details.more > .fields {
 .tools-menu .chips.mini button:hover:not(.on) {
   background: #e5e5e5;
 }
+.tools-menu .chips.mini button:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 1px;
+}
 .tools-menu .chips.mini button.on {
   background: #e5e5e5;
   color: #3a3ab8;
