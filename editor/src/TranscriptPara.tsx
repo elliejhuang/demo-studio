@@ -57,7 +57,7 @@ export const ParaView = memo(
   (p, n) => p.sig === n.sig && p.a === n.a && p.b === n.b && p.caret === n.caret && p.now === n.now,
 )
 
-// "2 repeats", or "1 of 2" while one is picked, with up and down through them.
+// "2 repeats" (sentences said more than once), or "1 of 2" while one is picked, with up and down through every time they are said.
 export function RepeatBar(p: { at: number; of: number; step: (dir: 1 | -1) => void }) {
   return (
     <div className="tr-repeats" role="group" aria-label="Said twice" title="Something said again within 40 seconds. Nothing is cut until you press Delete.">
