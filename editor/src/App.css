@@ -2209,7 +2209,12 @@ details.fold > summary .small {
 .ov {
   position: absolute;
   visibility: hidden; /* the paint loop shows each one at its moment */
-  white-space: pre;
+  /* Lines break where you break them, and only text wider than the whole frame wraps by itself
+     (--area-w: the recording area's share of the frame's width). */
+  white-space: pre-wrap;
+  width: max-content;
+  max-width: calc(96cqw / var(--area-w, 1));
+  overflow-wrap: anywhere;
   line-height: 1.2;
   letter-spacing: -0.01em;
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -4573,7 +4578,8 @@ aside[hidden] {
 .mode-bar .title-btn,
 .mode-bar .title-input {
   min-width: 0;
-  flex-shrink: 1;
+  /* The name gives way long before the buttons do: a long one pushed Export off a small window. */
+  flex-shrink: 1000;
 }
 .mode-bar .mode-tabs {
   flex-shrink: 0;

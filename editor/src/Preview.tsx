@@ -121,6 +121,7 @@ import { BlurMenuItem, MaskLayer, paintMasks, useMaskEls } from './MaskLayer'
 import { quietParts, savedBy, QUIET, type Motion } from './quiet'
 import { defaultFrom, newClipFrame, newProjectLook, saveDefaultLook, savedDefault } from './defaultLook'
 import { GIF_SIZES } from './gif'
+import { SaveSound } from './SaveSound'
 import { ExportPanel, EXPORT_SIZES, canvasPicture } from './ExportPanel'
 import { ExportRun } from './ExportRun'
 import { StageHint } from './StageHint'
@@ -296,6 +297,7 @@ const LEFT_W = 320 // the column beside the video: title, Edit / Style, tools or
 const RIGHT_W = 48 // the icon column at the right
 const SIDE_VIDEO_MIN = 360 // narrower than this and the bar goes on top instead
 const SIDE_GAP = 16
+const WORDS_W = 264 // the transcript beside the video, at least, in a window too small for the columns
 // How tall the video may be, as a share of the window. The rest goes to the timeline, as in
 // iMovie; drag the line between them to trade space (remembered on this Mac, double-click resets).
 const VIEW_KEY = 'demo-studio:viewer-height'
@@ -4104,7 +4106,7 @@ export function Preview({
       </div>
       {/* Text: over the recording area but not clipped by it, so it can go anywhere in the frame. */}
       <TextLayer
-          place={{ left: layoutFrame.screen.left, top: layoutFrame.screen.top, width: layoutFrame.screen.width, height: layoutFrame.screen.height }}
+          place={{ left: layoutFrame.screen.left, top: layoutFrame.screen.top, width: layoutFrame.screen.width, height: layoutFrame.screen.height, ['--area-w' as string]: layoutFrame.screenW }}
           overlays={doc.edit.overlays}
           selectedId={selected?.kind === 'text' ? selected.id : null}
           picked={pickedOf(selected, 'text')}
@@ -4169,6 +4171,9 @@ export function Preview({
   // Beside the video: a fixed left column, free space, the video, then the icon column (tallLayout.ts).
   const rowRoom = room.w - LEFT_W - RIGHT_W - 2 * SIDE_GAP
   const { sides, stageW, share } = videoSize({ room: room.w, beside: rowRoom, sideMin: SIDE_VIDEO_MIN, vh: room.vh, aspect: layoutFrame.aspect, set: viewH, auto: VIEW_DEFAULT, max: VIEW_MAX })
+  // With the columns above the video, the transcript opens in the room beside it: the video gives up some width for that.
+  const wordsCol = !sides && mode === 'edit' && editView === 'words'
+  const wordsBeside = room.w >= WORDS_W + SIDE_GAP + 240
   // The line under the video: drag it to make the video taller or shorter.
   const dragDivider = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
@@ -4347,8 +4352,8 @@ export function Preview({
     setClips(() => next, { commit: true })
     afterRender.current = () => seekProject(T)
   }
-  const transcript = (onBack?: () => void) => (
-    <TranscriptPanel {...{ clips, lay, time, playing, onBack }} meta={clipMeta} onSeek={seekProject} onClips={editByWords} notify={showToast} elsewhere={selected || range ? JSON.stringify([selected, range]) : ''} onPick={() => (setSelected(null), clearMarks())} />
+  const transcript = () => (
+    <TranscriptPanel {...{ clips, lay, time, playing }} onBack={() => setEditView(null)} meta={clipMeta} onSeek={seekProject} onClips={editByWords} notify={showToast} elsewhere={selected || range ? JSON.stringify([selected, range]) : ''} onPick={() => (setSelected(null), clearMarks())} />
   )
   const resetZoom = () => setZoom({ ...DEFAULT_ZOOM })
   const editSettings = (
@@ -4358,9 +4363,6 @@ export function Preview({
       </AccSection>
       <AccSection title="Audio" open={editView === 'audio'} onToggle={() => setEditView((o) => (o === 'audio' ? null : 'audio'))}>
         {audioBody}
-      </AccSection>
-      <AccSection title="Transcript" open={editView === 'words'} onToggle={() => setEditView((o) => (o === 'words' ? null : 'words'))}>
-        {editView === 'words' && transcript()}
       </AccSection>
     </div>
   )
@@ -4521,6 +4523,7 @@ export function Preview({
                     more={exportMore}
                     savingFrame={savingFrame}
                     captionsField={captions.exportField}
+                    soundField={<SaveSound {...{ name, showToast }} save={saveNow} onStart={() => setExportOpen(false)} />}
                     onFormat={pickFormat}
                     onWidth={setExportWidth}
                     onFps={setExportFps}
@@ -4601,7 +4604,8 @@ export function Preview({
           </button>
         </div>
       )}
-      <div className="stage-row">
+      <div className={`stage-row${wordsCol ? ` with-words${wordsBeside ? '' : ' under'}` : ''}`}>
+        {wordsCol && <div className="side-col words-col">{transcript()}</div>}
         {sides && (
           <div className="side-col left">
             {headLeft}
@@ -4614,7 +4618,7 @@ export function Preview({
                       setEditView('audio')
                     }} />
                 </div>
-                {editView === 'words' && transcript(() => setEditView(null))}
+                {editView === 'words' && transcript()}
                 {editView && editView !== 'words' && (
                   <Drill title={editView === 'zoom' ? 'Auto zoom' : 'Audio'} onBack={() => setEditView(null)} onReset={editView === 'zoom' ? resetZoom : undefined} resetDisabled={zoomIsDefault}>
                     {editView === 'zoom' ? zoomBody : audioBody}
@@ -4626,7 +4630,7 @@ export function Preview({
             )}
           </div>
         )}
-        <div className="stage-block" style={{ width: stageW }}>
+        <div className="stage-block" style={{ width: wordsCol && wordsBeside ? Math.min(stageW, room.w - WORDS_W - SIDE_GAP) : stageW }}>
           {stageWrapEl}
         </div>
         {sides && (

@@ -3,15 +3,17 @@
 // settled against the waveform. Kept while the page is open, so the transcript reopens at once.
 import { useEffect, useSyncExternalStore } from 'react'
 import type { Word } from './captions'
+import { PAUSE_DB, QUIET_MIN, type Quiet } from './pauses'
 import { settleWords } from './transcript'
 
 export type Heard =
   | { state: 'waiting' }
   | { state: 'listening'; progress: number | null }
-  | { state: 'ready'; words: Word[]; source: string | null } // source null: no sound
+  | { state: 'ready'; words: Word[]; source: string | null; quiet: Quiet[] | null } // source null: no sound; quiet: its pauses, null until known
   | { state: 'error'; error: string }
 
 const heard = new Map<string, Heard>()
+const pauses = new Map<string, Quiet[] | null>()
 const queue: string[] = []
 const listeners = new Set<() => void>()
 let version = 0
@@ -31,6 +33,16 @@ async function listen(media: string): Promise<Heard> {
       .catch(() => null)) as { state?: string; progress?: number } | null
     if (r?.state === 'running' && typeof r.progress === 'number' && heard.get(media)?.state === 'listening') set(media, { state: 'listening', progress: r.progress })
   }
+  // Its pauses, as Remove pauses hears them: a cut says so when it isn't at one. Asked for now, since a long
+  // recording takes a few seconds, but the words don't wait for them.
+  void fetch(`${base}/silences?noise=${PAUSE_DB}&min=${QUIET_MIN}&band=voice`)
+    .then((r) => (r.ok ? (r.json() as Promise<Quiet[]>) : null))
+    .catch(() => null)
+    .then((q) => {
+      pauses.set(media, q)
+      const h = heard.get(media)
+      if (h?.state === 'ready') set(media, { ...h, quiet: q })
+    })
   const timers = [window.setTimeout(poll, 150), window.setInterval(poll, 700)]
   try {
     const res = await fetch(`${base}/transcribe`, { method: 'POST' })
@@ -41,7 +53,7 @@ async function listen(media: string): Promise<Heard> {
           .then((r) => (r.ok ? (r.json() as Promise<{ rate: number; peaks: number[] }>) : undefined))
           .catch(() => undefined)
       : undefined
-    return { state: 'ready', words: settleWords(body.words, wave?.peaks?.length ? wave : undefined), source: body.source ?? null }
+    return { state: 'ready', words: settleWords(body.words, wave?.peaks?.length ? wave : undefined), source: body.source ?? null, quiet: pauses.get(media) ?? null }
   } catch {
     return { state: 'error', error: '' }
   } finally {
