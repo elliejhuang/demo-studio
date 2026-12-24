@@ -142,7 +142,7 @@ export function HelpPopover({ from, onClose }: { from: DOMRect; onClose: () => v
         </button>
       </header>
 
-      <p className="help-loop">Record or import → edit → comment → Send to agent → Export.</p>
+      <p className="help-loop">Record or import → edit → Export.</p>
 
       <h3>Get going</h3>
       <p className="help-muted">In Terminal, in the Demo Studio folder:</p>
