@@ -58,10 +58,11 @@ export const ParaView = memo(
 )
 
 // "2 repeats" (sentences said more than once), or "1 of 2" while one is picked, with up and down through every time they are said.
-export function RepeatBar(p: { at: number; of: number; step: (dir: 1 | -1) => void }) {
+// Which repeat you're on, and which time it was said: "take 2 of 2", or "1 of 3, take 2" when there are several.
+export function RepeatBar(p: { at: number; of: number; take: number; takes: number; step: (dir: 1 | -1) => void }) {
   return (
     <div className="tr-repeats" role="group" aria-label="Said twice" title="Something said again within 40 seconds. Nothing is cut until you press Delete.">
-      <span>{p.at >= 0 ? `${p.at + 1} of ${p.of}` : count(p.of, 'repeat')}</span>
+      <span>{p.at < 0 ? count(p.of, 'repeat') : p.of > 1 ? `${p.at + 1} of ${p.of}, take ${p.take}` : `take ${p.take} of ${p.takes}`}</span>
       {([-1, 1] as const).map((d) => (
         <button key={d} type="button" aria-label={d < 0 ? 'Previous repeat' : 'Next repeat'} title={d < 0 ? 'Previous repeat' : 'Next repeat'} onClick={() => p.step(d)}>
           <svg viewBox="0 0 10 6" aria-hidden>

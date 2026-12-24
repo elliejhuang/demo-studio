@@ -45,6 +45,15 @@ try {
     await page.evaluate(() => document.activeElement?.blur()); await key('ArrowRight'); await key('Shift+ArrowRight'); await key('Meta+b'); await sleep(300); await key('t'); await sleep(400); await page.keyboard.type('Hello'); await key('Enter'); await key('Meta+s')
     const spec = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'projects', `${name}.json`), 'utf8'))
     ok('split, add a title and save without a mouse', await until(() => spec().clips.length === 2 && spec().edit.overlays[0]?.text === 'Hello'), `${spec().clips.length} clips, "${spec().edit.overlays[0]?.text}"`)
+    // Small window, transcript open: each menu is all on screen, and Esc closes the menu and nothing else.
+    await page.keyboard.press('Escape'); await page.setViewportSize({ width: 1024, height: 600 }); await page.locator('.tl-toolbar button', { hasText: 'Transcript' }).click(); await sleep(500)
+    for (const [n, q] of [['Text', '.text-btn'], ['Tools', '.tools-btn']]) {
+      await page.locator(q).click(); await sleep(400)
+      const b = await page.evaluate(() => { const r = document.querySelector('[role=menu]').getBoundingClientRect(); return [r.left, r.top, innerWidth - r.right, innerHeight - r.bottom].map(Math.round) })
+      ok(`${n} at 1024x600: the whole menu is on screen`, Math.min(...b) >= 0, `room left ${b[0]}, top ${b[1]}, right ${b[2]}, bottom ${b[3]}`)
+      await key('Escape'); await sleep(300); const left = await page.evaluate(() => [document.querySelectorAll('[role=menu]').length, document.querySelectorAll('.tr-words, .transcript').length])
+      ok(`${n}: Esc closes the menu and leaves the transcript open`, !left[0] && left[1] > 0, `${left[0]} menus, transcript ${left[1] ? 'open' : 'closed'}`)
+    }
     await page.close()
     // A slow video (every jump takes 0.4 s): the playhead still goes, and stays, where you sent it.
     const slow = await browser.newPage({ viewport: { width: 1440, height: 900 } }); slow.setDefaultTimeout(60000)

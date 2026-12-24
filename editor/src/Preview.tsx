@@ -5065,7 +5065,8 @@ function FloatingCard({ anchor, deps, children }: { anchor: () => HTMLElement | 
       const gap = 8
       const left = Math.min(Math.max(8, a.left), window.innerWidth - w - 8)
       const below = a.bottom + gap
-      const top = below + h > window.innerHeight - 8 && a.top - gap - h > 8 ? a.top - gap - h : below
+      const best = below + h > window.innerHeight - 8 && a.top - gap - h > 8 ? a.top - gap - h : below
+      const top = a.bottom < window.innerHeight ? Math.max(8, Math.min(best, window.innerHeight - h - 8)) : best // no room either side: over the button, but all on screen
       setPos((p) => (p && p.left === left && p.top === top ? p : { left, top }))
     }
     place()
