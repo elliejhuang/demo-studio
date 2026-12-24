@@ -1443,7 +1443,19 @@ const blurSamples = (px: number) => (px < 2 ? 1 : px < 4 ? 2 : px < 8 ? 4 : 8)
 
 // The page's screenshots are JPEGs: full-range, SD (BT.601) colour. Left alone, the video was saved and labelled that
 // way, and players and YouTube expect HD video to be BT.709 with limited range, so colours and contrast shifted.
-const HD_COLOUR = 'scale=in_range=pc:in_color_matrix=bt601:out_range=tv:out_color_matrix=bt709:flags=lanczos+accurate_rnd+full_chroma_int,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709'
+//
+// Chrome also shows HD video a little lighter than it's stored, the way every Mac player does (it reads BT.709 as gamma 1.961
+// and draws it as sRGB). The export did that once in the render and the viewer's player did it again, so middle tones came
+// out up to 10 of 255 too light. HD_CURVE undoes the first one: footage keeps the recording's own values, and everything else plays back
+// as it looks in the editor. Worked out in 10 bits so gradients stay smooth. A GIF has no
+// such lightening on playback, so it goes without. Checked by npm run test:colour.
+const HD_CURVE = Array.from({ length: 33 }, (_, i) => {
+  const v = i / 32
+  const light = v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+  return `${v.toFixed(5)}/${(light ** (1 / 1.961)).toFixed(5)}`
+}).join(' ')
+const hdColour = (curve: boolean) =>
+  `scale=in_range=pc:in_color_matrix=bt601:out_range=pc:flags=lanczos+accurate_rnd+full_chroma_int,format=gbrp10le${curve ? `,curves=all='${HD_CURVE}':interp=pchip` : ''},scale=in_range=pc:out_range=tv:out_color_matrix=bt709:flags=lanczos+accurate_rnd+full_chroma_int,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709`
 
 // Frames are rendered on several pages at once, each in its own headless Chrome (pages of one
 // Chrome share its GPU process, which made captures queue), and written in order to one ffmpeg.
@@ -1497,7 +1509,7 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     ffmpeg = spawn(
       'ffmpeg',
       ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(blur ? fps * BLUR_SUBS : fps), '-c:v', 'mjpeg', '-i', '-',
-       '-vf', [...(blur ? [`tmix=frames=${BLUR_SUBS},select=eq(mod(n\\,${BLUR_SUBS})\\,${BLUR_SUBS - 1}),setpts=N/(${fps}*TB)`] : []), HD_COLOUR].join(','),
+       '-vf', [...(blur ? [`tmix=frames=${BLUR_SUBS},select=eq(mod(n\\,${BLUR_SUBS})\\,${BLUR_SUBS - 1}),setpts=N/(${fps}*TB)`] : []), hdColour(!gif)].join(','),
        ...(blur ? ['-r', String(fps)] : []),
        '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p',
        '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', tmp],
