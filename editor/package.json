@@ -24,7 +24,9 @@
     "test:nits": "node test/feel/nits.mjs",
     "test:font": "node test/feel/font.mjs",
     "test:colour": "node test/feel/colour.mjs",
+    "test:mistakes": "node test/feel/mistakes.mjs",
     "test:worst": "node test/feel/worst.mjs",
+    "test:sound": "node test/feel/sound.mjs",
     "test:keys": "node test/feel/keys.mjs",
     "test:edge": "node test/feel/edge.mjs",
     "test:fast": "node test/feel/fastexport.mjs"

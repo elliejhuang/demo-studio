@@ -71,6 +71,7 @@ export interface ExportPanelProps {
   onMore: (open: boolean) => void
   onSaveFrame: () => void
   result?: ReactNode // after an export: Show in Finder, Copy
+  soundField?: ReactNode // Save sound as M4A
   frame: () => string | null // the stage's current picture, to show at once
   onGo: () => void
 }
@@ -187,6 +188,7 @@ export function ExportPanel(p: ExportPanelProps) {
             <button className="reset-btn" disabled={p.savingFrame} title="The frame at the playhead as a PNG at this size, in outputs/ (for a thumbnail)" onClick={p.onSaveFrame}>
               Save frame as PNG
             </button>
+            {p.soundField}
           </div>
         )}
       </div>
