@@ -13,7 +13,9 @@
 .side-col .tl-toolbar > .words-btn:hover svg {
   stroke: #1a1a1a;
 }
-.transport .words-btn svg {
+/* With the columns above the video the timeline has its own Transcript section, and one more
+   button here would push the icons onto a second row. */
+.transport .tl-toolbar > .words-btn {
   display: none;
 }
 .transcript {
