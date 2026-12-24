@@ -414,6 +414,9 @@ export function useDismiss(open: boolean, inside: string, close: () => void) {
     const onKey = (e: KeyboardEvent) => {
       const within = menu()?.contains(document.activeElement)
       if (e.key === 'Escape') {
+        // Only the pop-up: a panel or a selection behind it stays as it was.
+        e.preventDefault()
+        e.stopPropagation()
         close()
         if (within) opener?.focus()
       } else if (within && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && document.activeElement?.tagName !== 'INPUT') {

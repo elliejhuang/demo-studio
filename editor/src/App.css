@@ -1750,6 +1750,15 @@ details.fold > summary .small {
   z-index: 100;
   width: 260px;
 }
+/* The toolbar's menus are as wide as they need to be, and scroll in a very short window. */
+.floating-card:has(> .text-menu) {
+  width: max-content;
+  max-width: calc(100vw - 16px);
+}
+.floating-card > .text-menu {
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+}
 .floating-card .pin-note,
 .floating-card .pin-form {
   position: static;

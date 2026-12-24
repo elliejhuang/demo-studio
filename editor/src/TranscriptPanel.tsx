@@ -310,7 +310,8 @@ export function TranscriptPanel(p: TranscriptProps) {
     if (!r) return
     goTo(r.from, r.to)
   }
-  const repeatBar = repeats.length > 0 && <RepeatBar at={onRepeat} of={new Set(repeats.map((r) => r.group)).size} step={step} />
+  const takes = repeats.filter((r) => r.group === onRepeat)
+  const repeatBar = repeats.length > 0 && <RepeatBar at={onRepeat} of={new Set(repeats.map((r) => r.group)).size} take={takes.findIndex((r) => r.from === lo) + 1} takes={takes.length} step={step} />
 
   // ---- The words ---------------------------------------------------------------------------
   const body = useMemo(() => {

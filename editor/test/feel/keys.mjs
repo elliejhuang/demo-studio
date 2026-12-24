@@ -51,7 +51,32 @@ try {
     ok('E picks the clip here, then the title', one.startsWith('Clip (1 of 2') && two.startsWith('Text, “Hello” (2 of 2'), `${one} > ${two}`)
     await key('Delete'); await key('Meta+s'); ok('and Delete takes it out', await until(() => !spec().edit.overlays.length), `${spec().edit.overlays.length} titles`)
     await key('t'); await sleep(400); await page.keyboard.type('Seen'); await key('Enter'); await key('Meta+s'); ok('E still types an e', await until(() => spec().edit.overlays[0]?.text === 'Seen'), spec().edit.overlays[0]?.text)
+    // Small window, transcript open: each menu is all on screen, and Esc closes the menu and nothing else.
+    await page.keyboard.press('Escape'); await page.setViewportSize({ width: 1024, height: 600 }); await page.locator('.tl-toolbar button', { hasText: 'Transcript' }).click(); await sleep(500)
+    for (const [n, q] of [['Text', '.text-btn'], ['Tools', '.tools-btn']]) {
+      await page.locator(q).click(); await sleep(400)
+      const b = await page.evaluate(() => { const r = document.querySelector('[role=menu]').getBoundingClientRect(); return [r.left, r.top, innerWidth - r.right, innerHeight - r.bottom].map(Math.round) })
+      ok(`${n} at 1024x600: the whole menu is on screen`, Math.min(...b) >= 0, `room left ${b[0]}, top ${b[1]}, right ${b[2]}, bottom ${b[3]}`)
+      await key('Escape'); await sleep(300); const left = await page.evaluate(() => [document.querySelectorAll('[role=menu]').length, document.querySelectorAll('.tr-words, .transcript').length])
+      ok(`${n}: Esc closes the menu and leaves the transcript open`, !left[0] && left[1] > 0, `${left[0]} menus, transcript ${left[1] ? 'open' : 'closed'}`)
+    }
     await page.close()
+    // A slow video (every jump takes 0.4 s): the playhead still goes, and stays, where you sent it.
+    const slow = await browser.newPage({ viewport: { width: 1440, height: 900 } }); slow.setDefaultTimeout(60000)
+    await slow.addInitScript(() => {
+      const M = HTMLMediaElement.prototype, d = Object.getOwnPropertyDescriptor(M, 'currentTime'), busy = new WeakMap()
+      Object.defineProperty(M, 'currentTime', { ...d, set(v) { d.set.call(this, v); busy.set(this, performance.now() + 400); setTimeout(() => this.dispatchEvent(new Event('seeked')), 410) } })
+      Object.defineProperty(M, 'seeking', { configurable: true, get() { return performance.now() < (busy.get(this) ?? 0) } })
+      window.addEventListener('seeked', (e) => { if (e.isTrusted) e.stopImmediatePropagation() }, true)
+    })
+    const was = spec(); fs.writeFileSync(path.join(ROOT, 'projects', `${name}-slow.json`), JSON.stringify({ ...was, revision: 1, clips: [{ id: 'c1', media: name, edit: ce, fit: 'blur', useTest: false }], edit: { ...was.edit, overlays: [] } }))
+    await slow.goto(`${url}?project=${encodeURIComponent(`${name}-slow`)}`); await slow.locator('.stage-wrap').waitFor()
+    await until(() => slow.evaluate(() => [...document.querySelectorAll('.stage video')].some((v) => v.readyState >= 2 && getComputedStyle(v).visibility === 'visible'))); await sleep(1200)
+    await slow.evaluate(() => document.activeElement?.blur()); await slow.keyboard.press('ArrowRight'); await slow.keyboard.press('Shift+ArrowRight'); await sleep(120); await slow.keyboard.press('Meta+b'); await sleep(1200); await slow.keyboard.press('Meta+s')
+    const cutAt = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'projects', `${name}-slow.json`), 'utf8')).clips.map((c) => c.edit.trim.end)
+    await until(() => cutAt().length === 2, 8000)
+    ok('on a slow video, a split lands where the playhead was sent', cutAt().length === 2 && Math.abs(cutAt()[0] - 31 / 30) < 0.02, `clip ends ${cutAt().map((t) => t.toFixed(3)).join(', ')}`)
+    await slow.close()
   }
 } catch (e) { ok('ran to the end', false, String(e.message).split('\n')[0]) } finally {
   await browser?.close(); vite?.kill()
