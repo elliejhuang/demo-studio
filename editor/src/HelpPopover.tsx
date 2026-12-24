@@ -22,6 +22,7 @@ const SHORTCUTS: [string, string][] = [
   ['← →', 'Frame (⇧ 1 s)'],
   [', .', 'Nudge a frame (⇧ 10)'],
   ['I O', 'Range in, out'],
+  ['E', 'Pick what’s here (again: next)'],
   ['X', 'Range: the clip'],
   ['⌥X', 'Clear range'],
   ['⌥[ ⌥]', 'Trim to playhead'],

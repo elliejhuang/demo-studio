@@ -45,6 +45,12 @@ try {
     await page.evaluate(() => document.activeElement?.blur()); await key('ArrowRight'); await key('Shift+ArrowRight'); await key('Meta+b'); await sleep(300); await key('t'); await sleep(400); await page.keyboard.type('Hello'); await key('Enter'); await key('Meta+s')
     const spec = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'projects', `${name}.json`), 'utf8'))
     ok('split, add a title and save without a mouse', await until(() => spec().clips.length === 2 && spec().edit.overlays[0]?.text === 'Hello'), `${spec().clips.length} clips, "${spec().edit.overlays[0]?.text}"`)
+    // E picks what is at the playhead: the clip, then the title. Then it can be deleted. In a text box, E is just a letter.
+    const told = () => page.locator('.toast').innerText().catch(() => '')
+    await page.evaluate(() => document.activeElement?.blur()); await key('Escape'); await key('e'); await sleep(250); const one = await told(); await key('e'); await sleep(250); const two = await told()
+    ok('E picks the clip here, then the title', one.startsWith('Clip (1 of 2') && two.startsWith('Text, “Hello” (2 of 2'), `${one} > ${two}`)
+    await key('Delete'); await key('Meta+s'); ok('and Delete takes it out', await until(() => !spec().edit.overlays.length), `${spec().edit.overlays.length} titles`)
+    await key('t'); await sleep(400); await page.keyboard.type('Seen'); await key('Enter'); await key('Meta+s'); ok('E still types an e', await until(() => spec().edit.overlays[0]?.text === 'Seen'), spec().edit.overlays[0]?.text)
     await page.close()
   }
 } catch (e) { ok('ran to the end', false, String(e.message).split('\n')[0]) } finally {

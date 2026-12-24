@@ -47,6 +47,7 @@ import {
 import { pickedOf, selIds, toggleSel, togglePick, zoomOfSel, type Sel } from './Timeline'
 import { anchorShift, normalizeOverlay, overlayOpacity, TEXT_TEMPLATES, type TextOverlay } from './overlay'
 import { TextLayer } from './TextLayer'
+import { usePickKey } from './pickAt'
 import {
   CUSTOM_MAX,
   CUSTOM_MIN,
@@ -2741,6 +2742,7 @@ export function Preview({
     window.clearTimeout(toastTimer.current)
     if (!stay) toastTimer.current = window.setTimeout(() => setToast(null), actions?.length ? 8000 : 4500)
   }
+  usePickKey({ live, pos, nowT, pause, pick: setSelected, say: showToast, off: exportMode })
   // Auto captions (CaptionsPanel.tsx): the Tools and right-click item, a caption's pop-up, the .srt.
   const captions = useCaptions({
     overlays: doc.edit.overlays,
