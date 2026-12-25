@@ -14,6 +14,7 @@ import { joinFadeFilters } from './src/joinFade.ts'
 import { cameraRecording, takeFile, voiceOf } from './server/takes.ts'
 import { captionsPlugin, writeCaptionsSrt } from './server/captions.ts'
 import { grabFrame, writeDescription, writeThumbnail } from './server/youtube.ts'
+import { exportPages, keepData, mustHave, steady, type Kept } from './server/exportPages.ts'
 import { renderInOrder, workerCount } from './server/exportPool.ts'
 import { footageArgs, MIN_SHARE, pieces, usable, videoFile } from './server/plainFootage.ts'
 import type { PlainRun } from './src/plainRun.ts'
@@ -1478,6 +1479,7 @@ const hdColour = (curve: boolean) =>
 
 // Frames are rendered on several pages at once, each in its own headless Chrome (pages of one
 // Chrome share its GPU process, which made captures queue), and written in order to one ffmpeg.
+// server/exportPages.ts replaces a Chrome that has drawn a lot, or died. For tests: EXPORT_PICTURES and EXPORT_STALL (seconds).
 const EXPORT_BLOCK = 15 // frames a page takes at a time: half a second at 30 fps
 
 // Waits until the page has its fonts and background pictures: a page captured over the DevTools
@@ -1490,34 +1492,49 @@ const SETTLE = `(async () => {
   await Promise.all([...urls].map((u) => new Promise((r) => { const i = new Image(); i.onload = i.onerror = r; i.src = u })))
 })()`
 
+// Without this, a blur box also changes how sharp the rest of its zoom is, by where the page started. With the box on a layer of its
+// own (and shown unzoomed first, see renderOne in src/Preview.tsx) every page draws the same. Checked by npm run test:long.
+const SAME_ON_ANY_PAGE = '.mask { will-change: transform }'
+
 const heightOf = (width: number, aspect: number) => Math.round(width / aspect / 2) * 2
 
 async function runExport(j: ExportJob, origin: string, width: number, fps: number, blur = false, gif = false) {
-  const browsers: Awaited<ReturnType<typeof chromium.launch>>[] = []
   let ffmpeg: ReturnType<typeof spawn> | null = null
   const helpers = new Set<ReturnType<typeof spawn>>()
   const out = uniqueOutput(j.name, gif ? 'gif' : 'mp4')
   const tmp = `${out}.part.mp4`
-  try {
-    if (!fs.existsSync(CHROME)) throw new Error('Google Chrome was not found in /Applications.')
-    const openPage = async () => {
-      const browser = await chromium.launch({ executablePath: CHROME, headless: true })
-      browsers.push(browser)
+  // What the first page loaded and worked out. The later ones get the same project, even if it's edited meanwhile.
+  let kept: Kept | null = null
+  let plan = ''
+  const pages = exportPages({
+    launch: () => chromium.launch({ executablePath: CHROME, headless: true }),
+    load: async (browser) => {
       const page = await browser.newPage({ viewport: { width, height: 400 }, deviceScaleFactor: 1 })
+      await page.addInitScript(keepData(kept))
       await page.goto(`${origin}/?export=${encodeURIComponent(j.name)}`)
       await page.waitForFunction('window.__studio', null, { timeout: 30000 })
       const info = (await page.evaluate(
         `(async () => { const s = window.__studio; await s.ready; return { times: s.frameTimes(${fps}), aspect: s.aspect, audio: s.audioPlan(), plain: s.plain() } })()`,
       )) as { times: number[]; aspect: number; audio: AudioPlan; plain: PlainRun[] }
+      kept ??= (await page.evaluate('window.__kept')) as Kept
+      plan ||= JSON.stringify(info)
+      if (JSON.stringify(info) !== plan) throw new Error('The project came up different from when the export started.')
       await page.setViewportSize({ width, height: heightOf(width, info.aspect) })
+      await page.addStyleTag({ content: SAME_ON_ANY_PAGE })
       await page.evaluate(SETTLE)
       const cdp = await page.context().newCDPSession(page)
       // The same JPEG as page.screenshot, byte for byte, in about half the time.
       const shoot = async () => Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 95, optimizeForSpeed: true })).data, 'base64')
       return { page, info, shoot }
-    }
-    const first = await openPage()
-    const { info, page } = first
+    },
+    cancelled: () => j.cancelled,
+    pictures: Number(process.env.EXPORT_PICTURES) || undefined,
+    stall: Number(process.env.EXPORT_STALL) || undefined,
+    warn: (m) => console.warn(`[export] ${j.name}: ${m}`),
+  })
+  try {
+    if (!fs.existsSync(CHROME)) throw new Error('Google Chrome was not found in /Applications.')
+    const info = await pages.use(0, async (p) => p.info)
     j.total = info.times.length
     if (!j.total) throw new Error('Nothing to export: the trim and cuts leave no video.')
     // Untouched full-frame footage comes straight from its recording (server/plainFootage.ts); only the other frames are drawn.
@@ -1536,13 +1553,6 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     const drawn = parts.flatMap((p) => (p.run ? [] : Array.from({ length: p.to - p.from }, (_, i) => p.from + i)))
     j.straight = mixed ? taken : 0
     const workers = Number(process.env.EXPORT_WORKERS) || workerCount(drawn.length, os.cpus().length, os.loadavg()[0])
-    const opened = await Promise.allSettled(Array.from({ length: workers - 1 }, openPage))
-    const pages = [first]
-    for (const o of opened) {
-      if (o.status === 'rejected') throw o.reason
-      pages.push(o.value)
-    }
-
     ffmpeg = spawn(
       'ffmpeg',
       ['-y', '-loglevel', 'error',
@@ -1612,29 +1622,26 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     let rendered = 0
     // One finished frame: its picture or, with motion blur, its moments, each sent `times` times.
     const render = async (w: number, i: number) => {
-      const { page, shoot } = pages[w]
-      const n = blur ? blurSamples((await page.evaluate(`window.__studio.moving(${i}, ${SHUTTER})`)) as number) : 1
-      const shots: { jpg: Buffer; times: number }[] = []
-      if (n > 1) {
+      const shots = await pages.use(w, async ({ page, shoot }, drew) => {
+        const n = blur ? blurSamples((await page.evaluate(`window.__studio.moving(${i}, ${SHUTTER})`)) as number) : 1
+        const shots: { jpg: Buffer; times: number }[] = []
         for (let k = 0; k < n; k++) {
-          const sub = (k / (n - 1) - 0.5) * SHUTTER
-          await page.evaluate(`window.__studio.renderFrame(${i}, ${sub}, ${k > 0})`)
-          shots.push({ jpg: await shoot(), times: BLUR_SUBS / n })
+          const settle = await page.evaluate(n > 1 ? `window.__studio.renderFrame(${i}, ${(k / (n - 1) - 0.5) * SHUTTER}, ${k > 0})` : `window.__studio.renderFrame(${i})`)
+          shots.push({ jpg: settle ? await steady(shoot) : await shoot(), times: blur ? BLUR_SUBS / n : 1 })
+          drew()
         }
-        j.blurred = (j.blurred ?? 0) + 1
-      } else {
-        await page.evaluate(`window.__studio.renderFrame(${i})`)
-        shots.push({ jpg: await shoot(), times: blur ? BLUR_SUBS : 1 })
-      }
+        return shots
+      })
+      if (shots.length > 1) j.blurred = (j.blurred ?? 0) + 1
       j.done = ++rendered
       return shots
     }
     if (mixed) await pourFootage()
     await renderInOrder({
       total: drawn.length,
-      workers: pages.length,
+      workers,
       block: EXPORT_BLOCK,
-      ahead: pages.length * EXPORT_BLOCK * 2,
+      ahead: workers * EXPORT_BLOCK * 2,
       cancelled: () => j.cancelled,
       render: (w, i) => render(w, drawn[i]),
       write: async (_, shots) => {
@@ -1653,14 +1660,15 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
         for (const s of shots) for (let k = 0; k < s.times; k++) await send(s.jpg)
       },
     })
-    // The other pages are done with; the first one stays for the thumbnail.
-    await Promise.all(browsers.filter((b) => b !== page.context().browser()).map((b) => b.close().catch(() => {})))
-    // The thumbnail: the frame at the playhead, drawn by this same page.
+    // The thumbnail: the frame at the playhead, drawn by the first worker's page.
     const thumbTmp = `${out}.thumb.png`
-    if (!gif && j.thumbAt != null) await grabFrame(page, j.thumbAt, thumbTmp)
+    const { thumbAt } = j
+    if (!gif && thumbAt != null) await pages.use(0, ({ page }) => grabFrame(page, thumbAt, thumbTmp))
+    await pages.close()
     ffmpeg.stdin!.end()
     const code = await closed
     if (code !== 0) throw failure()
+    await mustHave(tmp, j.total)
     // A GIF: the rendered frames, without sound, in two palette passes (see src/gif.ts).
     if (gif) {
       j.phase = 'gif'
@@ -1700,7 +1708,7 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
       j.error = e instanceof Error ? e.message : String(e)
     }
   } finally {
-    await Promise.all(browsers.map((b) => b.close().catch(() => {})))
+    await pages.close()
   }
 }
 

@@ -213,10 +213,11 @@ declare global {
       // Shows frame k of the list frameTimes made; `sub` moves the camera, cursor and text
       // that many frames on (motion blur's sub-frames; the recording stays on frame k).
       // `quick`: frame k is already showing, only move them.
-      renderFrame: (k: number, sub?: number, quick?: boolean) => Promise<void>
+      // True when a video was used for the first time: the first pictures taken then can still show what it had before.
+      renderFrame: (k: number, sub?: number, quick?: boolean) => Promise<boolean | void>
       moving: (k: number, shutter: number) => number
       // Shows the frame at project time T (Save frame as PNG).
-      renderAt: (T: number) => Promise<void>
+      renderAt: (T: number) => Promise<unknown>
       audioPlan: () => AudioPlan
       plain: () => PlainRun[] // the frames that are the recording as it is (after frameTimes)
     }
@@ -1333,6 +1334,9 @@ export function Preview({
         el.addEventListener('canplay', done)
       })
     const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    const shownBoxes = new WeakSet<HTMLElement>()
+    const used = new WeakMap<HTMLVideoElement, string>()
+    const firstUse = (el: HTMLVideoElement) => used.get(el) !== el.src && !!used.set(el, el.src)
     let frames: { c: number; t: number }[] = []
     let fps = 30
     // Motion blur: frame f's moment moved by `sub` frames, in its clip's recording time. A
@@ -1417,6 +1421,7 @@ export function Preview({
       }
       // activate() has already set the time on a new clip, and currentTime reads the target at once,
       // so a seek still landing is waited for too: otherwise the last picture could be captured.
+      let isNew = firstUse(el)
       const own = f.t + SEEK_SLACK
       if (el.seeking || Math.abs(el.currentTime - own) > 1e-4) {
         await new Promise<void>((resolve) => {
@@ -1435,6 +1440,7 @@ export function Preview({
         const dur = data.video.duration
         const want = data.source.kind === 'image' ? Math.min(l.offset, Math.max(0, dur - 0.05)) : ft !== undefined ? clamp(ft, 0, Math.max(0, dur - 0.02)) : layerSourceTime(l, T, dur) + SEEK_SLACK
         await loaded(lv)
+        isNew = firstUse(lv) || isNew
         if (Math.abs(lv.currentTime - want) > 1e-4) {
           await new Promise<void>((resolve) => {
             lv.addEventListener('seeked', () => resolve(), { once: true })
@@ -1453,6 +1459,7 @@ export function Preview({
           gv.src = src
         }
         await loaded(gv)
+        isNew = firstUse(gv) || isNew
         const want = stillTime(gc.edit, g.end)
         if (Math.abs(gv.currentTime - want) > 1e-4) {
           await new Promise<void>((resolve) => {
@@ -1467,7 +1474,17 @@ export function Preview({
         }
       }
       paintRef.current(f.c, subTime(f, sub), T + sub / fps)
+      // Chrome keeps a blur box at the sharpness of the zoom it is first shown at, so a page that starts mid-zoom drew it differently.
+      // Every page shows a new box without the zoom first.
+      const boxes = [...maskEls.current.values(), ...ghostMaskEls.current.values()].filter((b) => b.style.visibility === 'visible' && !shownBoxes.has(b))
+      if (boxes.length) {
+        for (const b of boxes) shownBoxes.add(b)
+        for (const z of [zoomRef.current, ghostZoomRef.current]) if (z) z.style.transform = 'none'
+        await nextFrame()
+        paintRef.current(f.c, subTime(f, sub), T + sub / fps)
+      }
       await nextFrame()
+      return isNew
     }
     return () => {
       delete window.__studio
