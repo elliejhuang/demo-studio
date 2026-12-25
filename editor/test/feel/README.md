@@ -32,3 +32,7 @@ Each check prints one line, `PASS|FAIL|SKIP  <id> <name> — measured: … (targ
 `transcript2.mjs` (`npm run test:transcript2`, about 2 minutes) has the second round, not locked: every word of a spoken clip can be cut, cuts away from a pause say so, Put back beside a pause cut, the footer after Undo, small windows, Esc after a repeat arrow, the repeat count and the focus ring.
 
 `find.mjs` (`npm run test:find`, under a minute) checks finding a word in the transcript (Command-F): typing, Enter and Shift-Enter, cutting a match and carrying on, Esc, small windows.
+
+## Long export test
+
+`longexport.mjs` (`npm run test:long`, 1 to 4 minutes depending on how busy the Mac is) checks that replacing the export's Chromes (`server/exportPages.ts`) leaves the video as it was: every frame of a normal export against one with a fresh Chrome every 25 pictures, one with a Chrome killed and one with a Chrome frozen, plus motion blur, a GIF, footage taken straight from the recording, the thumbnail and Cancel. `LONG_ONLY=kill,cancel` runs some checks; `LONG_JOBS=1` runs them one at a time.
