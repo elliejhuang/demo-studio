@@ -4,6 +4,7 @@ import { barPxOf, frameRect } from './frameRect'
 import { boxPaints } from './frameBox'
 import { autoBarPct, coverOf, defaultCover, findHeader, guessCut, readEvents, sameCover, withCut } from './cover'
 import { CutLine } from './CutLine'
+import { loading, Rest } from './rest'
 
 import { AudioEngine, audioPlan, clipGainAt, normalizeMusic, OverhangPlayer, type AudioPlan, type ClickSound, type LibraryItem, type SoundCue, type SoundId } from './audio'
 import { AudioPanel, type ClicksSetting } from './AudioPanel'
@@ -1295,6 +1296,7 @@ export function Preview({
     if (exportMode) return
     let raf = 0
     let checkAt = 0
+    const rest = new Rest()
     const draw = () => {
       const { doc } = live.current
       let el = activeEl.current
@@ -1335,7 +1337,9 @@ export function Preview({
         pos.current = { i: j, r: at }
         setClipTime(at)
         setTime(projectTimeOf(j, at))
-        paintRef.current(j, t)
+        // Paused with nothing new to show, the picture is left alone. Any change makes a new paint.
+        const busy = playingRef.current || loading([el, ghostVidRef.current, ...layerEls.current.values()])
+        if (rest.due(performance.now(), busy, j, t, paintRef.current)) paintRef.current(j, t)
       }
       raf = requestAnimationFrame(draw)
     }
@@ -1870,10 +1874,12 @@ export function Preview({
   useEffect(() => {
     if (exportMode) return
     let stop = false
+    let seen = '' // the file as last read with nothing new in it: the server answers 304 until it changes
     const check = async () => {
       if (document.hidden) return
-      const raw = await fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null)
-      const f = migrate(raw)
+      const res = await fetch(url, { headers: { 'If-None-Match': seen } }).catch(() => null)
+      const f = migrate(res?.ok ? await res.json().catch(() => null) : null)
+      if (f && !((f.revision ?? 0) > knownRev.current)) seen = res?.headers.get('ETag') ?? ''
       if (stop || inFlight.current > 0 || !f || typeof f.revision !== 'number' || f.revision <= knownRev.current) return
       if (pending.current === null) {
         await applyExternalRef.current(f)

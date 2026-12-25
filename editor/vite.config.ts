@@ -854,6 +854,15 @@ function recordingsPlugin(): Plugin {
               res.end('null')
               return
             }
+            // An open editor asks every few seconds; an unchanged file isn't sent again.
+            const st = fs.statSync(file)
+            const tag = `"${st.mtimeMs}-${st.size}"`
+            if (req.headers['if-none-match'] === tag) {
+              res.statusCode = 304
+              res.end()
+              return
+            }
+            res.setHeader('ETag', tag)
             res.end(fs.readFileSync(file))
             return
           }
@@ -946,11 +955,18 @@ function recordingsPlugin(): Plugin {
           res.end('Not found')
           return
         }
-        const size = fs.statSync(file).size
+        const { size, mtimeMs } = fs.statSync(file)
         const type = file.endsWith('.mp4') ? 'video/mp4' : file.endsWith('.wav') ? 'audio/wav' : 'application/json'
         const range = req.headers.range?.match(/bytes=(\d*)-(\d*)/)
         res.setHeader('Content-Type', type)
         res.setHeader('Accept-Ranges', 'bytes')
+        // Asking which version of the file this is (frameCache.ts) must not read gigabytes.
+        if (req.method === 'HEAD') {
+          res.setHeader('Content-Length', size)
+          res.setHeader('X-File-Date', String(mtimeMs))
+          res.end()
+          return
+        }
         if (range && (range[1] || range[2])) {
           // "bytes=500-" (from 500), "bytes=-500" (the last 500) or "bytes=0-99".
           const start = range[1] ? parseInt(range[1], 10) : Math.max(0, size - parseInt(range[2], 10))
