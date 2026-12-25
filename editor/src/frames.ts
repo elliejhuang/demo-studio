@@ -132,8 +132,16 @@ async function frameFor({ src, t, px }: Job): Promise<string | null> {
   const kept = await savedFrame(src, t, px)
   const blob = kept ?? (await grab(src, t, px))
   if (blob && !kept) void saveFrame(src, t, px, blob)
-  return blob ? URL.createObjectURL(blob) : null
+  if (!blob) return null
+  const url = URL.createObjectURL(blob)
+  // Loaded and held on to before it's shown: swapped in cold, a tile went blank for a moment.
+  const img = new Image()
+  img.src = url
+  await img.decode().catch(() => {})
+  held.push(img)
+  return url
 }
+const held: HTMLImageElement[] = []
 
 // Finished frames go to the timeline a few at a time: each delivery redraws it, and one redraw
 // for every single frame was most of the work of opening a long project.
