@@ -2,12 +2,17 @@
 // address, dark bar, profile picture in a pop-over, bar height and Y in recording pixels). Labels are aria-labels only.
 import { useEffect, useRef, useState } from 'react'
 import type { Avatar, AvatarKind, Cover } from './Chrome'
-import type { DeviceFrame, DeviceKind } from './device'
+import type { DeviceFrame } from './device'
+import type { FrameKind } from './frameAll'
 import { barPctOf, barPxOf } from './frameRect'
 import { ColorSwatch } from './ui'
 import { IconToggle, NumField, Popover, Seg } from './StyleBits'
 
-export type Frame = 'none' | 'browser' | DeviceKind
+export type Frame = FrameKind
+const REACH = [
+  { id: 'every', label: 'Every clip' },
+  { id: 'one', label: 'This clip' },
+] as const
 const FRAMES: { id: Frame; label: string }[] = [
   { id: 'none', label: 'None' },
   { id: 'browser', label: 'Browser' },
@@ -32,6 +37,8 @@ const AVATARS: { id: AvatarKind; label: string }[] = [
 export interface FrameProps {
   frameKind: Frame
   setFrame: (k: Frame, color?: DeviceFrame['color']) => void
+  every: boolean // the frame goes on every clip
+  setEvery?: (on: boolean) => void // left out with one clip: nothing to choose
   device?: DeviceFrame
   cover: Cover
   setC: <K extends keyof Cover>(key: K, value: Cover[K]) => void
@@ -60,6 +67,7 @@ export function FrameControls(p: FrameProps) {
   return (
     <>
       <Seg label="Frame around this clip" value={p.frameKind} options={FRAMES} onPick={(k) => p.setFrame(k)} />
+      {p.setEvery && <Seg label="Which clips get the frame" value={p.every ? 'every' : 'one'} options={REACH} onPick={(r) => p.setEvery!(r === 'every')} />}
       {p.device && <Seg label="Device colour" value={p.device.color} options={SHADES} onPick={(c) => p.setFrame(p.device!.kind, c)} />}
       {cover.enabled && !p.device && (
         <>

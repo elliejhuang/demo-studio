@@ -1,11 +1,14 @@
-// The Export panel. It opens with one button: YouTube 1080p (H.264 + AAC, 1920 on the long side,
-// the clips' own frame rate), which also saves a thumbnail of the frame at the playhead, a
-// description with the chapters, and the captions as an .srt next to the MP4 (server/youtube.ts).
+// The Export panel. At the top, where the video is going: YouTube (also saves a thumbnail of the frame at the playhead, a
+// description with the chapters, and the captions as an .srt next to the MP4, server/youtube.ts) or X (the video alone).
+// Under it, a plain list of the files that will be made. Then one button: YouTube 1080p (H.264 + AAC, 1920 on the long
+// side, the clips' own frame rate).
 // There is only that one export: what More sets (GIF, size, frame rate, loudness, motion blur, captions)
 // is what the button does, and its label follows the size ("YouTube 4K"; "GIF" for a GIF).
 import { useEffect, useState, type ReactNode } from 'react'
 import { EXPORT_RATES } from './editing'
 import { GIF_SIZES, gifEstimate, sizeLabel } from './gif'
+import { exportFiles, goLabel, X_FREE, type ExportFor } from './exportFor'
+import { Seg } from './StyleBits'
 import { Toggle } from './ui'
 
 // Export sizes: the longest side of the MP4.
@@ -42,9 +45,10 @@ export function canvasPicture(c: HTMLCanvasElement | null): string | null {
     return null
   }
 }
-// The primary button's label for the chosen format and size.
-export const goLabel = (gif: boolean, width: number) =>
-  gif ? 'GIF' : `YouTube ${width >= 3840 ? '4K' : width >= 2560 ? '1440p' : width >= 1920 ? '1080p' : '720p'}`
+const FOR = [
+  { id: 'youtube', label: 'YouTube' },
+  { id: 'x', label: 'X' },
+] as const
 
 export interface ExportPanelProps {
   name: string
@@ -52,6 +56,10 @@ export interface ExportPanelProps {
   save: () => Promise<boolean> // the server draws what's on disk
   aspect: number
   total: number
+  to: ExportFor
+  onTo: (to: ExportFor) => void
+  srt: boolean // captions are written beside a YouTube export
+  chapters: boolean
   gif: boolean
   width: number
   fps: 'match' | (typeof EXPORT_RATES)[number]
@@ -100,20 +108,32 @@ function ThumbPreview({ name, at, save, frame }: Pick<ExportPanelProps, 'name' |
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   return (
-    <div className="export-thumb-block">
-      <div className="export-thumb" data-export-thumb role="img" aria-label="Thumbnail" style={src ? { backgroundImage: `url(${src})` } : undefined} />
-      <span className="export-label">Thumbnail</span>
-    </div>
+    <div className="export-thumb" data-export-thumb role="img" aria-label="Thumbnail" style={src ? { backgroundImage: `url(${src})` } : undefined} />
   )
 }
 
 export function ExportPanel(p: ExportPanelProps) {
+  const files = exportFiles(p)
   return (
     <div className="export-panel" role="dialog" aria-label="Export settings">
-      <ThumbPreview name={p.name} at={p.at} save={p.save} frame={p.frame} />
       {p.result}
-      <button className="btn primary export-go" data-export-youtube onClick={p.onGo} title={p.gif ? 'A looping GIF, no sound' : 'MP4 for YouTube, with a thumbnail, a description and the captions beside it'}>
-        {goLabel(p.gif, p.width)}
+      <Seg label="Where it's going" value={p.to} options={FOR} onPick={p.onTo} />
+      <div className="export-field">
+        <span className="export-label" id="export-files">
+          You'll get
+        </span>
+        <ul className="export-files" aria-labelledby="export-files">
+          {files.map((f) => (
+            <li key={f}>
+              {f}
+              {f.startsWith('Thumbnail') && <ThumbPreview name={p.name} at={p.at} save={p.save} frame={p.frame} />}
+            </li>
+          ))}
+        </ul>
+        {p.to === 'x' && !p.gif && p.total > X_FREE && <span className="chip-sub">Over 2:20, so X needs Premium to post it</span>}
+      </div>
+      <button className="btn primary export-go" data-export-youtube onClick={p.onGo} title={`Makes: ${files.join('; ')}`}>
+        {goLabel(p.gif, p.width, p.to)}
       </button>
       <p className="export-where">Saves to the outputs folder on this Mac. Nothing is uploaded.</p>
       <div className={`export-more ${p.more ? 'open' : ''}`}>
@@ -182,7 +202,7 @@ export function ExportPanel(p: ExportPanelProps) {
                 <div className="export-field" title="Softens fast zooms and cursor moves. Only frames that move fast are blurred, so the export stays quick.">
                   <Toggle on={p.motionBlur} onChange={p.onBlur} label="Motion blur" />
                 </div>
-                {p.captionsField}
+                {p.to === 'youtube' && p.captionsField}
               </>
             )}
             <button className="reset-btn" disabled={p.savingFrame} title="The frame at the playhead as a PNG at this size, in outputs/ (for a thumbnail)" onClick={p.onSaveFrame}>

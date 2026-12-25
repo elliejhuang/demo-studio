@@ -46,6 +46,7 @@ export function AudioPanel(props: {
   engine: AudioEngine
   // The playhead and the video's length: the Music row is about the track playing there.
   time: number
+  now: () => number // the playhead this very moment (while playing, `time` lags a little)
   total: number
   onSelectMusic: (id: string) => void
   // Puts a sound from the list at the playhead.
@@ -117,7 +118,8 @@ export function AudioPanel(props: {
   live.current = props
   const curMusic = musicAt(edit.music, props.time, props.total)
   const pickMusic = (sound: SoundId | null) => {
-    const { edit: e, time, total } = live.current
+    const { edit: e, total } = live.current
+    const time = live.current.now()
     const cur = musicAt(e.music, time, total)
     if (!sound) {
       if (cur) setEdit((x) => ({ ...x, music: x.music.filter((m) => m.id !== cur.id) }))
@@ -134,7 +136,8 @@ export function AudioPanel(props: {
   }
   // Starts a new track at the playhead (the same one to begin with: pick another in the list).
   const musicHere = () => {
-    const { edit: e, time, total } = live.current
+    const { edit: e, total } = live.current
+    const time = live.current.now()
     const cur = musicAt(e.music, time, total)
     if (!cur) return
     const r = addMusicAt(e.music, time, cur.sound, total)

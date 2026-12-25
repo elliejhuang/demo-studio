@@ -10,13 +10,14 @@ import { extrasPlugin, makeGif } from './extras.server.ts'
 import { headerPlugin } from './header.server.ts'
 import { folderFollows, projectListPlugin, thumbInfo, type ThumbInfo } from './projectList.server.ts'
 import { GIF_FPS, gifWidth } from './src/gif.ts'
-import { joinFadeFilters } from './src/joinFade.ts'
 import { cameraRecording, takeFile, voiceOf } from './server/takes.ts'
 import { captionsPlugin, writeCaptionsSrt } from './server/captions.ts'
 import { grabFrame, writeDescription, writeThumbnail } from './server/youtube.ts'
 import { exportPages, keepData, mustHave, steady, type Kept } from './server/exportPages.ts'
-import { renderInOrder, workerCount } from './server/exportPool.ts'
-import { footageArgs, MIN_SHARE, pieces, usable, videoFile } from './server/plainFootage.ts'
+import { codeStamp, drawers, encoder, ff, joinParts, keep, keyOf, partFile, pictureEncoder, planPieces, pool, stamp, takeKept, tidyStore, type Piece } from './server/exportPieces.ts'
+import { footageArgs, usable, videoFile } from './server/plainFootage.ts'
+import { ffmpegRun, mixSound, type AudioPlan, type MixSource } from './server/mixSound.ts'
+import { stripsPlugin } from './server/strips.ts'
 import type { PlainRun } from './src/plainRun.ts'
 
 const HERE = import.meta.dirname
@@ -1241,6 +1242,8 @@ interface ExportJob {
   credits?: string[]
   blurred?: number // frames rendered with motion blur
   straight?: number // frames taken straight from the recording, not drawn
+  reused?: number // frames an earlier export already made
+  workers?: number // browsers drawing at once
   srt?: boolean // also write the captions as <name>.srt (server/captions.ts)
   srtFile?: string
   thumbAt?: number // also write thumbnail.png and description.txt (server/youtube.ts); the playhead's project time
@@ -1254,192 +1257,8 @@ function uniqueOutput(name: string, ext = 'mp4') {
   return file
 }
 
-// What the editor says plays in the finished video (see editor/src/audio.ts).
-interface AudioPlan {
-  total: number
-  tracks: { sound: string; at: number; volume: number; offset?: number; loop?: boolean; fadeIn?: number; fadeOut?: number; until?: number }[]
-  // Each clip's own sound: the kept stretches of its recording, starting `at` seconds in,
-  // with fades at transitions and, for "Clean up voice", noise reduction.
-  sources?: (MixSource & { media: string })[]
-  fades?: { in?: number; out?: number } // fades of the whole mix (from and to black)
-  loudness?: boolean // normalise to -14 LUFS
-  joinFade?: number // fade (s) at both ends of every kept piece of a source's sound
-}
-type MixSource = { at: number; volume: number; runs: { a: number; b: number; rate: number }[]; fadeIn?: number; fadeOut?: number; clean?: boolean; ducks?: Duck[]; file?: string; start?: number }
-// A stretch (project time) where a clip's sound is turned down: J- and L-cuts, time-lapses.
-type Duck = { from: number; to: number; level: number; fade: number }
-
-// The ducks as one ffmpeg volume expression in the source's own time (0 = `at`), the same
-// shape as duckGain in editor/src/audio.ts: down to `level` inside, ramping just outside.
-function duckExpr(ducks: Duck[], at: number) {
-  const n = (v: number) => v.toFixed(4)
-  const one = (d: Duck) => {
-    const F = d.from - at
-    const T = d.to - at
-    const f = Math.max(0.001, d.fade)
-    const L = d.level
-    return `if(lt(t,${n(F - f)}),1,if(lt(t,${n(F)}),1-${n(1 - L)}*(t-${n(F - f)})/${n(f)},if(lte(t,${n(T)}),${n(L)},if(lt(t,${n(T + f)}),${n(L)}+${n(1 - L)}*(t-${n(T)})/${n(f)},1))))`
-  }
-  return ducks.map(one).reduce((a, b) => `min(${a},${b})`)
-}
-
-// ffmpeg's atempo takes 0.5 to 100 per step, so slower speeds are chained.
-function tempo(rate: number) {
-  const f: string[] = []
-  let r = rate
-  while (r < 0.5) {
-    f.push('atempo=0.5')
-    r /= 0.5
-  }
-  if (Math.abs(r - 1) > 1e-6) f.push(`atempo=${r.toFixed(6)}`)
-  return f
-}
-
-// Mixes the plan's music and sounds under the rendered video, without re-encoding the video.
-// `sources` are the clips' own sounds, with the file each one comes from.
-function mixAudio(video: string, out: string, plan: AudioPlan, total: number, sources: (MixSource & { file: string })[]) {
-  const inputs: string[] = ['-i', video]
-  const chains: string[] = []
-  const labels: string[] = []
-  // A clip's own sound: its kept stretches, each at its speed, joined end to end, then
-  // delayed to where the clip starts.
-  for (const src of sources) {
-    const runs = src.runs.filter((r) => r.b > r.a)
-    if (!runs.length) continue
-    const n = inputs.filter((x) => x === '-i').length
-    inputs.push('-i', src.file)
-    // With soft joins on, each piece fades in and out over a few ms so cuts that land on a sound don't click.
-    const parts = runs.map((r, i) => `[s${n}_${i}]${['atrim=start=' + r.a.toFixed(3) + ':end=' + r.b.toFixed(3), 'asetpts=PTS-STARTPTS', ...tempo(r.rate), ...joinFadeFilters((r.b - r.a) / r.rate, plan.joinFade)].join(',')}[r${n}_${i}]`)
-    // A take's mic.wav or system.wav starts `start` seconds into the recording: delayed by that
-    // and padded with silence, its time is the recording's, so the runs cut it like the picture.
-    const pre = src.start !== undefined ? `adelay=${Math.round(src.start * 1000)}:all=1,apad=whole_dur=${Math.max(...runs.map((r) => r.b)).toFixed(3)},` : ''
-    const split = runs.length > 1 ? `[${n}:a]${pre}asplit=${runs.length}${runs.map((_, i) => `[s${n}_${i}]`).join('')}` : `[${n}:a]${pre}anull[s${n}_0]`
-    const tail: string[] = []
-    // Clean up voice: rumble below 80 Hz off, then FFT noise reduction (tracking the noise floor).
-    if (src.clean) tail.push('highpass=f=80', 'afftdn=nr=18:nf=-50')
-    tail.push(`volume=${src.volume.toFixed(3)}`)
-    if (src.ducks?.length) tail.push(`volume='${duckExpr(src.ducks, src.at)}':eval=frame`)
-    const len = runs.reduce((n, r) => n + (r.b - r.a) / r.rate, 0)
-    if (src.fadeIn) tail.push(`afade=t=in:st=0:d=${src.fadeIn.toFixed(3)}`)
-    if (src.fadeOut) tail.push(`afade=t=out:st=${Math.max(0, len - src.fadeOut).toFixed(3)}:d=${src.fadeOut.toFixed(3)}`)
-    if (src.at > 0) tail.push(`adelay=${Math.round(src.at * 1000)}:all=1`)
-    chains.push(split, ...parts, `${runs.map((_, i) => `[r${n}_${i}]`).join('')}concat=n=${runs.length}:v=0:a=1,aresample=48000,aformat=channel_layouts=stereo,${tail.join(',')}[a${n}]`)
-    labels.push(`[a${n}]`)
-  }
-  plan.tracks.forEach((t) => {
-    const file = soundFile(t.sound)
-    if (!file || t.at >= total) return
-    const n = inputs.filter((x) => x === '-i').length
-    if (t.loop) inputs.push('-stream_loop', '-1')
-    inputs.push('-i', file)
-    const f = [`aresample=48000`, `aformat=channel_layouts=stereo`]
-    if (t.offset) f.push(`atrim=start=${t.offset.toFixed(3)}`, 'asetpts=PTS-STARTPTS')
-    // A music track plays to its own end (left out: the end of the video).
-    const end = t.loop ? Math.min(total, t.until ?? total) : total
-    if (t.loop) f.push(`atrim=end=${(end - t.at).toFixed(3)}`)
-    f.push(`volume=${t.volume.toFixed(3)}`)
-    if (t.fadeIn) f.push(`afade=t=in:st=0:d=${t.fadeIn.toFixed(3)}`)
-    if (t.fadeOut) f.push(`afade=t=out:st=${Math.max(0, end - t.at - t.fadeOut).toFixed(3)}:d=${t.fadeOut.toFixed(3)}`)
-    if (t.at > 0) f.push(`adelay=${Math.round(t.at * 1000)}:all=1`)
-    chains.push(`[${n}:a]${f.join(',')}[a${n}]`)
-    labels.push(`[a${n}]`)
-  })
-  if (!labels.length) {
-    fs.copyFileSync(video, out)
-    return Promise.resolve()
-  }
-  // Fades from and to black take the whole mix with them.
-  const master: string[] = []
-  const fin = plan.fades?.in ?? 0
-  const fout = plan.fades?.out ?? 0
-  if (fin > 0) master.push(`afade=t=in:st=0:d=${fin.toFixed(3)}`)
-  if (fout > 0) master.push(`afade=t=out:st=${Math.max(0, total - fout).toFixed(3)}:d=${fout.toFixed(3)}`)
-  // A silent track as long as the video goes first. Without it amix sometimes (about 2 runs in 5) ends the
-  // whole mix where its first input ends, so a video whose first music section stops at 0:18 was
-  // silent from there on (22 Dec). With it, 0 of 42 runs.
-  chains.push(`anullsrc=r=48000:cl=stereo:d=${total.toFixed(3)}[base]`)
-  const mixf = `[base]${labels.join('')}amix=inputs=${labels.length + 1}:normalize=0:dropout_transition=0,alimiter=limit=0.95,apad=whole_dur=${total.toFixed(3)},atrim=end=${total.toFixed(3)}${master.length ? ',' + master.join(',') : ''}[mix]`
-  const graph = [...chains, mixf].join(';')
-  if (!plan.loudness) {
-    const args = ['-y', '-loglevel', 'error', ...inputs, '-filter_complex', graph,
-      '-map', '0:v', '-map', '[mix]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', total.toFixed(3), '-movflags', '+faststart', out]
-    return ffmpegRun(args, 'Adding the audio failed')
-  }
-  // Loudness to YouTube's level (-14 LUFS). The mix goes to a WAV and is measured, turned up
-  // or down by the difference with a limiter keeping true peaks under -1 dBTP, then measured again and
-  // nudged by what the limiter took off, as it goes into the MP4. (loudnorm alone falls back to
-  // its dynamic mode, about 1.5 dB short, whenever the gain would push peaks past -1 dB.)
-  return (async () => {
-    const wav = `${out}.mix.wav`
-    const wav2 = `${out}.level.wav`
-    // Limited at 4x the sample rate, so peaks between samples are caught too (true peak), with
-    // room for the AAC encoder's own overshoot: -1.9 dBFS here measures about -1.7 dBTP in the MP4.
-    // A second, faster stage catches what the first lets through on sharp hits when the gain is big
-    // (a quiet vlog turned up 15 dB measured +1.3 dBTP with one stage), and a last one at 48 kHz, after
-    // the resampling, catches the resampler's own ringing (-0.1 dBTP with two stages; on the same
-    // passages from the source, -1.0 with two and -1.9 with three; 22 Dec).
-    const LIMIT = 'aresample=192000,alimiter=limit=0.8:level=false:attack=5:release=50,aresample=48000,aresample=192000,alimiter=limit=0.75:level=false:attack=1:release=50,aresample=48000,alimiter=limit=0.7:level=false:attack=1:release=50'
-    try {
-      await ffmpegRun(['-y', '-loglevel', 'error', ...inputs, '-filter_complex', graph, '-map', '[mix]', '-c:a', 'pcm_s16le', '-t', total.toFixed(3), wav], 'Adding the audio failed')
-      const i1 = await loudnessOf(wav)
-      let af = 'anull'
-      // A (nearly) silent mix is left as it is: there's nothing to turn up.
-      if (i1 !== null && i1 > -70) {
-        const g1 = Math.min(30, -14 - i1)
-        await ffmpegRun(['-y', '-loglevel', 'error', '-i', wav, '-af', `volume=${g1.toFixed(2)}dB,${LIMIT}`, '-c:a', 'pcm_f32le', wav2], 'Evening out the loudness failed')
-        const i2 = await loudnessOf(wav2)
-        const g2 = i2 === null ? 0 : Math.max(-3, Math.min(3, -14 - i2))
-        af = `volume=${(g1 + g2).toFixed(2)}dB,${LIMIT},aresample=48000`
-      }
-      await ffmpegRun(['-y', '-loglevel', 'error', '-i', video, '-i', wav, '-map', '0:v', '-map', '1:a', '-af', af,
-        '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', total.toFixed(3), '-movflags', '+faststart', out], 'Evening out the loudness failed')
-    } finally {
-      fs.rmSync(wav, { force: true })
-      fs.rmSync(wav2, { force: true })
-    }
-  })()
-}
-
-// Integrated loudness of a sound file in LUFS (EBU R128, ffmpeg's ebur128 meter, the one the
-// export is checked with), or null if it can't be measured. loudnorm's own first-pass figure
-// reads about a dB low on short clips, so it isn't used for this.
-function loudnessOf(file: string) {
-  return new Promise<number | null>((resolve) => {
-    const p = spawn('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-af', 'ebur128=framelog=quiet', '-f', 'null', '-'], { stdio: ['ignore', 'ignore', 'pipe'] })
-    let err = ''
-    // Only the end of what it says is kept. A command stuck repeating an error (ffmpeg looping a
-    // picture it can't decode) is stopped instead of filling memory until the server falls over.
-    let said = 0
-    p.stderr.on('data', (d) => {
-      said += d.length
-      err = (err + d).slice(-8192)
-      if (said > 4_000_000) p.kill('SIGKILL')
-    })
-    p.on('close', () => {
-      const m = err.slice(err.lastIndexOf('Summary:')).match(/I:\s*(-?[\d.]+|-inf)\s*LUFS/)
-      const v = m ? Number(m[1]) : NaN
-      resolve(Number.isFinite(v) ? v : null)
-    })
-    p.on('error', () => resolve(null))
-  })
-}
-
-function ffmpegRun(args: string[], what: string) {
-  return new Promise<void>((resolve, reject) => {
-    const p = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] })
-    let err = ''
-    // Only the end of what it says is kept. A command stuck repeating an error (ffmpeg looping a
-    // picture it can't decode) is stopped instead of filling memory until the server falls over.
-    let said = 0
-    p.stderr.on('data', (d) => {
-      said += d.length
-      err = (err + d).slice(-8192)
-      if (said > 4_000_000) p.kill('SIGKILL')
-    })
-    p.on('error', reject)
-    p.on('close', (c) => (c === 0 ? resolve() : reject(new Error(`${what}: ${err.trim().split('\n').pop()}`))))
-  })
-}
+// Other scripts use this by name.
+const mixAudio = (video: string, out: string, plan: AudioPlan, total: number, sources: (MixSource & { file: string })[]) => mixSound(video, out, plan, total, sources, soundFile)
 
 // Credit lines for library sounds whose license asks for one.
 function creditsFor(plan: AudioPlan) {
@@ -1474,13 +1293,12 @@ const HD_CURVE = Array.from({ length: 33 }, (_, i) => {
   const light = v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
   return `${v.toFixed(5)}/${(light ** (1 / 1.961)).toFixed(5)}`
 }).join(' ')
+// Other scripts read this line and the one below by name: keep it a plain string.
+const HD_COLOUR = 'scale=in_range=pc:in_color_matrix=bt601:out_range=tv:out_color_matrix=bt709:flags=lanczos+accurate_rnd+full_chroma_int,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709'
 const hdColour = (curve: boolean) =>
-  `scale=in_range=pc:in_color_matrix=bt601:out_range=pc:flags=lanczos+accurate_rnd+full_chroma_int,format=gbrp10le${curve ? `,curves=all='${HD_CURVE}':interp=pchip` : ''},scale=in_range=pc:out_range=tv:out_color_matrix=bt709:flags=lanczos+accurate_rnd+full_chroma_int,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709`
-
-// Frames are rendered on several pages at once, each in its own headless Chrome (pages of one
-// Chrome share its GPU process, which made captures queue), and written in order to one ffmpeg.
-// server/exportPages.ts replaces a Chrome that has drawn a lot, or died. For tests: EXPORT_PICTURES and EXPORT_STALL (seconds).
-const EXPORT_BLOCK = 15 // frames a page takes at a time: half a second at 30 fps
+  curve
+    ? `scale=in_range=pc:in_color_matrix=bt601:out_range=pc:flags=lanczos+accurate_rnd+full_chroma_int,format=gbrp10le,curves=all='${HD_CURVE}':interp=pchip,${HD_COLOUR.replace('in_color_matrix=bt601:', '')}`
+    : HD_COLOUR
 
 // Waits until the page has its fonts and background pictures: a page captured over the DevTools
 // protocol doesn't wait for them itself, and every worker's page is a fresh one.
@@ -1498,24 +1316,32 @@ const SAME_ON_ANY_PAGE = '.mask { will-change: transform }'
 
 const heightOf = (width: number, aspect: number) => Math.round(width / aspect / 2) * 2
 
+// Finished pieces of earlier exports (server/exportPieces.ts). Not in outputs/, where they'd look like exports.
+const KEPT_PIECES = process.env.DEMO_STUDIO_PIECES || path.join(os.homedir(), 'Library/Caches/demo-studio/pieces')
+const PLAIN_AT_ONCE = 3 // stretches of footage encoded at the same time
+
+// The video is made in pieces, several at once (server/exportPieces.ts): untouched footage by ffmpeg, the rest drawn on several
+// pages, each in its own headless Chrome (pages of one Chrome share its GPU process, which made captures queue).
+// server/exportPages.ts replaces a Chrome that has drawn a lot, or died. For tests: EXPORT_PICTURES and EXPORT_STALL (seconds).
 async function runExport(j: ExportJob, origin: string, width: number, fps: number, blur = false, gif = false) {
-  let ffmpeg: ReturnType<typeof spawn> | null = null
-  const helpers = new Set<ReturnType<typeof spawn>>()
+  const running = new Set<ReturnType<typeof spawn>>() // every ffmpeg at work
   const out = uniqueOutput(j.name, gif ? 'gif' : 'mp4')
   const tmp = `${out}.part.mp4`
+  const partsDir = `${out}.parts`
   // What the first page loaded and worked out. The later ones get the same project, even if it's edited meanwhile.
   let kept: Kept | null = null
   let plan = ''
   const pages = exportPages({
-    launch: () => chromium.launch({ executablePath: CHROME, headless: true }),
+    // Frames are only drawn when asked for, so there's no reason to wait for a screen's refresh.
+    launch: () => chromium.launch({ executablePath: CHROME, headless: true, args: ['--disable-frame-rate-limit', '--disable-gpu-vsync'] }),
     load: async (browser) => {
       const page = await browser.newPage({ viewport: { width, height: 400 }, deviceScaleFactor: 1 })
       await page.addInitScript(keepData(kept))
       await page.goto(`${origin}/?export=${encodeURIComponent(j.name)}`)
       await page.waitForFunction('window.__studio', null, { timeout: 30000 })
       const info = (await page.evaluate(
-        `(async () => { const s = window.__studio; await s.ready; return { times: s.frameTimes(${fps}), aspect: s.aspect, audio: s.audioPlan(), plain: s.plain() } })()`,
-      )) as { times: number[]; aspect: number; audio: AudioPlan; plain: PlainRun[] }
+        `(async () => { const s = window.__studio; await s.ready; return { times: s.frameTimes(${fps}).length, aspect: s.aspect, audio: s.audioPlan(), plain: s.plain() } })()`,
+      )) as { times: number; aspect: number; audio: AudioPlan; plain: PlainRun[] }
       kept ??= (await page.evaluate('window.__kept')) as Kept
       plan ||= JSON.stringify(info)
       if (JSON.stringify(info) !== plan) throw new Error('The project came up different from when the export started.')
@@ -1535,94 +1361,59 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
   try {
     if (!fs.existsSync(CHROME)) throw new Error('Google Chrome was not found in /Applications.')
     const info = await pages.use(0, async (p) => p.info)
-    j.total = info.times.length
-    if (!j.total) throw new Error('Nothing to export: the trim and cuts leave no video.')
-    // Untouched full-frame footage comes straight from its recording (server/plainFootage.ts); only the other frames are drawn.
-    // Not for a GIF or with motion blur, and not when it would save little.
     const height = heightOf(width, info.aspect)
+    j.total = info.times
+    if (!j.total) throw new Error('Nothing to export: the trim and cuts leave no video.')
+
+    // Untouched full-frame footage comes straight from its recording. Not for a GIF, which keeps the screen's own colours.
     const files = new Map<string, string>()
-    if (!gif && !blur && !process.env.EXPORT_DRAW_ALL)
+    if (!gif && !process.env.EXPORT_DRAW_ALL)
       for (const media of new Set(info.plain.map((r) => r.media))) {
         const f = videoFile(RECORDINGS, media)
         if (f && (await usable(f, width, height))) files.set(media, f)
       }
-    let parts = pieces(info.plain.filter((r) => files.has(r.media)), j.total)
-    const taken = parts.reduce((n, p) => n + (p.run ? p.to - p.from : 0), 0)
-    if (taken < j.total * MIN_SHARE) parts = [{ from: 0, to: j.total }]
-    const mixed = parts.some((p) => p.run)
-    const drawn = parts.flatMap((p) => (p.run ? [] : Array.from({ length: p.to - p.from }, (_, i) => p.from + i)))
-    j.straight = mixed ? taken : 0
-    const workers = Number(process.env.EXPORT_WORKERS) || workerCount(drawn.length, os.cpus().length, os.loadavg()[0])
-    ffmpeg = spawn(
-      'ffmpeg',
-      ['-y', '-loglevel', 'error',
-       ...(mixed
-         ? ['-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', `${width}x${height}`, '-framerate', String(fps), '-i', '-', '-vf', 'setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709']
-         : ['-f', 'image2pipe', '-framerate', String(blur ? fps * BLUR_SUBS : fps), '-c:v', 'mjpeg', '-i', '-',
-            '-vf', [...(blur ? [`tmix=frames=${BLUR_SUBS},select=eq(mod(n\\,${BLUR_SUBS})\\,${BLUR_SUBS - 1}),setpts=N/(${fps}*TB)`] : []), hdColour(!gif)].join(',')]),
-       ...(blur ? ['-r', String(fps)] : []),
-       '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p',
-       '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', tmp],
-      { stdio: ['pipe', 'ignore', 'pipe'] },
-    )
-    let ffErr = ''
-    ffmpeg.stderr?.on('data', (d) => (ffErr += d))
-    const closed = new Promise<number>((resolve) => ffmpeg!.on('close', (c) => resolve(c ?? 1)))
-    ffmpeg.stdin?.on('error', () => {})
-    const failure = () => new Error(`ffmpeg failed: ${ffErr.trim().split('\n').pop()}`)
+    const enc = await encoder()
+    const pieces = planPieces(info.plain.filter((r) => files.has(r.media)), j.total, fps)
+    j.straight = pieces.reduce((n, p) => n + (p.run ? p.to - p.from : 0), 0)
+    // Never on top of what an export that was cut off left behind: those files can be the very ones in the store.
+    fs.rmSync(partsDir, { recursive: true, force: true })
+    fs.mkdirSync(partsDir, { recursive: true })
 
-    const send = async (data: Buffer, enc = ffmpeg!) => {
-      if (enc.exitCode !== null) throw failure()
-      if (enc.stdin!.write(data)) return
-      // Room in the pipe again, or ffmpeg gone (which would never drain).
-      await new Promise<void>((resolve) => {
-        const done = () => {
-          enc.stdin!.off('drain', done)
-          enc.off('close', done)
-          resolve()
+    // Pieces an earlier export already made.
+    const keys = new Map<Piece, string>()
+    if (!process.env.EXPORT_NO_KEPT) {
+      tidyStore(KEPT_PIECES)
+      const code = codeStamp([path.join(HERE, 'src'), path.join(HERE, 'server'), path.join(HERE, 'vite.config.ts')])
+      const media = (m: string) => [stamp(videoFile(RECORDINGS, m)!), fs.readFileSync(path.join(RECORDINGS, m, 'events.json'), 'utf8')]
+      for (const p of pieces) {
+        try {
+          if (p.run) keys.set(p, keyOf('plain', enc, fps, stamp(files.get(p.run.media)!), p.run.t, p.run.rate, p.to - p.from, code))
+          else {
+            const d = await pages.use(0, ({ page }) => page.evaluate(`window.__studio.drawnFrom(${p.from}, ${p.to})`) as Promise<{ what: unknown; media: string[] }>)
+            keys.set(p, keyOf('drawn', enc, width, height, blur, gif, d.what, d.media.map(media), code))
+          }
+        } catch {
+          /* something about it can't be told: it's made, and not kept */
         }
-        enc.stdin!.on('drain', done)
-        enc.on('close', done)
-      })
-    }
-    // Runs ffmpeg on one stretch and hands its raw pictures to the encoder; they must be exactly the stretch's length.
-    const stretch = (args: string[], frames: number) => {
-      const p = spawn('ffmpeg', args, { stdio: ['pipe', 'pipe', 'pipe'] })
-      helpers.add(p)
-      let err = ''
-      p.stderr.on('data', (d) => (err = (err + d).slice(-4000)))
-      p.stdin.on('error', () => {})
-      const ended = new Promise<void>((resolve) => p.on('close', () => resolve()))
-      const poured = (async () => {
-        let bytes = 0
-        for await (const d of p.stdout) {
-          if (j.cancelled) throw new Error('cancelled')
-          bytes += (d as Buffer).length
-          await send(d as Buffer)
-        }
-        await ended
-        helpers.delete(p)
-        const got = bytes / ((width * height * 3) / 2)
-        if (got !== frames) throw new Error(`A stretch of the video came out ${got} frames long instead of ${frames}. ${err.trim().split('\n').pop()}`)
-      })()
-      poured.catch(() => {}) // reported where it is awaited
-      return { p, poured }
-    }
-    let part = 0
-    let drawing: ReturnType<typeof stretch> | null = null
-    let passed = 0 // frames of this drawn stretch sent on
-    // Every stretch of footage that comes next, up to the next frame to draw.
-    const pourFootage = async () => {
-      for (; parts[part]?.run; part++) {
-        const { run, from, to } = parts[part]
-        await stretch(footageArgs(files.get(run!.media)!, run!, fps), to - from).poured
-        j.done = rendered += to - from
       }
     }
-    let rendered = 0
-    // One finished frame: its picture or, with motion blur, its moments, each sent `times` times.
-    const render = async (w: number, i: number) => {
-      const shots = await pages.use(w, async ({ page, shoot }, drew) => {
+    const file = (p: Piece) => partFile(partsDir, pieces.indexOf(p))
+    const todo: Piece[] = []
+    for (const p of pieces) {
+      const key = keys.get(p)
+      if (key && takeKept(KEPT_PIECES, key, file(p))) j.done += p.to - p.from
+      else todo.push(p)
+    }
+    j.reused = j.done
+    const finished = async (p: Piece) => {
+      await mustHave(file(p), p.to - p.from)
+      const key = keys.get(p)
+      if (key) keep(KEPT_PIECES, key, file(p))
+    }
+
+    // One frame: its picture or, with motion blur, its moments, each sent `times` times.
+    const render = (w: number, i: number) =>
+      pages.use(w, async ({ page, shoot }, drew) => {
         const n = blur ? blurSamples((await page.evaluate(`window.__studio.moving(${i}, ${SHUTTER})`)) as number) : 1
         const shots: { jpg: Buffer; times: number }[] = []
         for (let k = 0; k < n; k++) {
@@ -1632,43 +1423,56 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
         }
         return shots
       })
-      if (shots.length > 1) j.blurred = (j.blurred ?? 0) + 1
-      j.done = ++rendered
-      return shots
-    }
-    if (mixed) await pourFootage()
-    await renderInOrder({
-      total: drawn.length,
-      workers,
-      block: EXPORT_BLOCK,
-      ahead: workers * EXPORT_BLOCK * 2,
-      cancelled: () => j.cancelled,
-      render: (w, i) => render(w, drawn[i]),
-      write: async (_, shots) => {
-        if (mixed) {
-          const { from, to } = parts[part]
-          drawing ??= stretch(['-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'mjpeg', '-i', '-', '-vf', hdColour(true), '-f', 'rawvideo', '-'], to - from)
-          await Promise.race([send(shots[0].jpg, drawing.p), drawing.poured])
-          if (++passed < to - from) return
-          drawing.p.stdin.end()
-          await drawing.poured
-          drawing = null
-          passed = 0
-          part++
-          return pourFootage()
+    // Draws piece p on worker w's page into a file of its own.
+    const draw = async (w: number, p: Piece) => {
+      const { stdin, send, ended, kill } = pictureEncoder(
+        ['-framerate', String(blur ? fps * BLUR_SUBS : fps), '-c:v', 'mjpeg', '-i', '-',
+         '-vf', [...(blur ? [`tmix=frames=${BLUR_SUBS},select=eq(mod(n\\,${BLUR_SUBS})\\,${BLUR_SUBS - 1}),setpts=N/(${fps}*TB)`] : []), hdColour(!gif)].join(','),
+         ...(blur ? ['-r', String(fps)] : []), ...enc, file(p)],
+        running,
+      )
+      try {
+        for (let i = p.from; i < p.to; i++) {
+          if (j.cancelled) throw new Error('cancelled')
+          const shots = await render(w, i)
+          for (const s of shots) for (let k = 0; k < s.times; k++) await send(s.jpg)
+          if (shots.length > 1) j.blurred = (j.blurred ?? 0) + 1
+          j.done++
         }
-        for (const s of shots) for (let k = 0; k < s.times; k++) await send(s.jpg)
-      },
-    })
+        stdin.end()
+        await ended
+      } catch (e) {
+        kill()
+        throw e
+      }
+    }
+    const drawn = todo.filter((p) => !p.run)
+    j.workers = Number(process.env.EXPORT_WORKERS) || drawers(drawn.reduce((n, p) => n + p.to - p.from, 0), os.cpus().length, os.totalmem() / 2 ** 30)
+    const stop = setInterval(() => j.cancelled && running.forEach((p) => p.kill('SIGKILL')), 300)
+    try {
+      await Promise.all([
+        pool(todo.filter((p) => p.run), PLAIN_AT_ONCE, async (p) => {
+          if (j.cancelled) throw new Error('cancelled')
+          await ff(footageArgs(files.get(p.run!.media)!, p.run!, fps, enc, file(p)), running)
+          await finished(p)
+          j.done += p.to - p.from
+        }),
+        pool(drawn, j.workers, async (p, w) => {
+          await draw(w, p)
+          await finished(p)
+        }),
+      ])
+    } finally {
+      clearInterval(stop)
+    }
+    if (j.cancelled) throw new Error('cancelled')
+    await joinParts(partsDir, pieces, tmp)
+    fs.rmSync(partsDir, { recursive: true, force: true })
     // The thumbnail: the frame at the playhead, drawn by the first worker's page.
     const thumbTmp = `${out}.thumb.png`
     const { thumbAt } = j
     if (!gif && thumbAt != null) await pages.use(0, ({ page }) => grabFrame(page, thumbAt, thumbTmp))
     await pages.close()
-    ffmpeg.stdin!.end()
-    const code = await closed
-    if (code !== 0) throw failure()
-    await mustHave(tmp, j.total)
     // A GIF: the rendered frames, without sound, in two palette passes (see src/gif.ts).
     if (gif) {
       j.phase = 'gif'
@@ -1681,7 +1485,7 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     const sources = clipSources(info.audio)
     if (info.audio.tracks.length || sources.length) {
       j.phase = 'audio'
-      await mixAudio(tmp, out, info.audio, info.times.length / fps, sources)
+      await mixAudio(tmp, out, info.audio, info.times / fps, sources)
       fs.rmSync(tmp, { force: true })
       const credits = creditsFor(info.audio)
       if (credits.length) {
@@ -1691,15 +1495,14 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
       }
     } else fs.renameSync(tmp, out)
     j.file = path.basename(out)
-    if (j.srt) j.srtFile = writeCaptionsSrt(path.join(PROJECTS, `${j.name}.json`), out, info.times.length / fps) ?? undefined
+    if (j.srt) j.srtFile = writeCaptionsSrt(path.join(PROJECTS, `${j.name}.json`), out, info.times / fps) ?? undefined
     if (j.thumbAt != null) {
       writeThumbnail(thumbTmp, out)
-      writeDescription(path.join(PROJECTS, `${j.name}.json`), j.name, out, info.times.length / fps)
+      writeDescription(path.join(PROJECTS, `${j.name}.json`), j.name, out, info.times / fps)
     }
     j.state = 'done'
   } catch (e) {
-    ffmpeg?.kill('SIGKILL')
-    for (const p of helpers) p.kill('SIGKILL')
+    for (const p of running) p.kill('SIGKILL')
     fs.rmSync(tmp, { force: true })
     fs.rmSync(`${out}.thumb.png`, { force: true })
     if (j.cancelled) j.state = 'cancelled'
@@ -1709,6 +1512,7 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     }
   } finally {
     await pages.close()
+    fs.rmSync(partsDir, { recursive: true, force: true })
   }
 }
 
@@ -1885,6 +1689,14 @@ function exportPlugin(): Plugin {
   }
 }
 
+// The editor runs with React's fast build. Its development build does several times the work for every element, which on a
+// long project (thousands of blocks, cuts and blur keys) froze playback for a third of a second at a time. The cost: after a
+// change to the code, the page reloads instead of swapping the part that changed. EDITOR_DEBUG=1 brings the development build
+// back. Each keeps its prepared modules in its own folder: they aren't interchangeable.
+const DEBUG = process.env.EDITOR_DEBUG === '1'
+process.env.NODE_ENV = DEBUG ? 'development' : 'production' // Vite has already put 'development' here
+
 export default defineConfig({
-  plugins: [react(), recordingsPlugin(), audioPlugin(), exportPlugin(), captionsPlugin({ recordings: RECORDINGS }), extrasPlugin(), projectListPlugin(), headerPlugin()],
+  cacheDir: `node_modules/.vite${process.env.NODE_ENV === 'production' ? '-fast' : ''}`,
+  plugins: [react(), stripsPlugin({ recordings: RECORDINGS }), recordingsPlugin(), audioPlugin(), exportPlugin(), captionsPlugin({ recordings: RECORDINGS }), extrasPlugin(), projectListPlugin(), headerPlugin()],
 })

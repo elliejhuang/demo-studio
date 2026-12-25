@@ -5,7 +5,7 @@ import { musicEnd, soundTitle, type LibraryItem, type MusicItem, type SoundCue }
 import { tilesOf, type ClipState, type Tile } from './clipOps'
 import { fmt, normalizeTrim, subtractRange, type EditState, type SpeedSection } from './edit'
 import { MEDIA_ACCEPT } from './importing'
-import { aspectOf, filmSlots, frameHeight, frameNow, nearestFrame, requestFrame } from './frames'
+import { aspectOf, filmSlots, frameHeight, frameNow, frameStep, nearestFrame, requestFrame } from './frames'
 import type { TextOverlay } from './overlay'
 import { MASK_TITLES, shiftMask, type MaskBox } from './masks'
 import type { CaptionPopProps } from './CaptionsPanel'
@@ -25,6 +25,8 @@ import { KeyPopover, KeyTicks, TakeSoundRows } from './RecorderTimeline'
 import { insertRow, readOrder, ROW_IDS, ROW_NAMES, sameOrder, ORDER_KEY, type RowId } from './rows'
 import { volumeLabel, type ClipAudio } from './detach'
 import { GAP_FRAME, gapSnap } from './gapSnap'
+import type { PlayClock } from './playClock'
+import { STRIP_H } from './stripFrames'
 
 // The one timeline, in project time (seconds into the finished video). Top to bottom: the
 // ruler with markers, the overlay tracks (layers, highest track on top), the main row of clips
@@ -96,7 +98,8 @@ type Phase = 'start' | 'move' | 'end'
 
 interface Props {
   total: number
-  time: number
+  time: number // while playing it lags a little: `clock` is exact
+  clock: PlayClock
   playing: boolean
   clips: ClipState[]
   lay: Layout
@@ -291,8 +294,10 @@ export function ProjectTimeline(p: Props) {
       window.removeEventListener('keydown', key)
     }
   }, [cutCard?.pinned])
+  // The playhead for drawing and for what a click or key does: exact while it plays too.
+  const phT = p.playing ? p.clock.t : p.time
   const live = useRef(p)
-  live.current = p
+  live.current = p.playing ? { ...p, time: phT } : p
   // Light or dark timeline (the sun / moon button), remembered on this Mac.
   const [light, setLight] = useState(() => {
     try {
@@ -515,6 +520,54 @@ export function ProjectTimeline(p: Props) {
       () => focusClipAt(at),
     )
   }
+  // Drag from an empty part of the timeline (or with Shift or ⌘ held, from anywhere on the clips) to draw a box: every clip it
+  // touches is selected, or the layers when it touches only those. Shift or ⌘ adds to what's selected; Esc puts it back.
+  // A press without a drag does what it did before. The box is drawn straight on the page, not through React.
+  const pressed = useRef<{ time: number; sel: Sel | null }>({ time: 0, sel: null })
+  const boxRef = useRef<HTMLDivElement>(null)
+  const boxSelect = (e: React.PointerEvent) => {
+    const root = ref.current
+    if (e.button !== 0 || focusView || !root) return
+    const { time, sel } = pressed.current
+    const add = e.shiftKey || e.metaKey
+    const found = (q: string, of: 'key' | 'id') => [...root.querySelectorAll<HTMLElement>(q)].map((el) => ({ id: el.dataset[of]!, r: el.getBoundingClientRect() }))
+    const tileBoxes = found('.ptl-clip', 'key')
+    const layerBoxes = found('.tl-block.layer', 'id')
+    const r = root.getBoundingClientRect()
+    const x0 = e.clientX
+    const y0 = e.clientY
+    const inRows = (y: number) => clamp(y, r.top + RULER_H, r.bottom)
+    let shown = ''
+    let drawing = false
+    track(
+      e,
+      (mx, my) => {
+        if (!drawing) {
+          if (Math.hypot(mx - x0, my - y0) < 4) return
+          drawing = true
+          p.onSeek(time) // the press moved the playhead; drawing a box doesn't
+        }
+        const [l, rt] = [Math.min(x0, mx), Math.max(x0, mx)].map((x) => clamp(x, r.left, r.right))
+        const [t, b] = [Math.min(inRows(y0), inRows(my)), Math.max(inRows(y0), inRows(my))]
+        const el = boxRef.current
+        if (el) Object.assign(el.style, { display: 'block', left: `${l - r.left}px`, top: `${t - r.top}px`, width: `${rt - l}px`, height: `${b - t}px` })
+        const hits = (all: typeof tileBoxes) => all.filter((x) => x.r.right > l && x.r.left < rt && x.r.bottom > t && x.r.top < b).map((x) => x.id)
+        const tileHits = hits(tileBoxes)
+        const kind = tileHits.length || (add && selIds(sel, 'clip').length) ? 'clip' : 'layer'
+        const ids = [...new Set([...(add ? selIds(sel, kind) : []), ...(kind === 'clip' ? tileHits : hits(layerBoxes))])]
+        if (`${kind}:${ids}` === shown) return
+        shown = `${kind}:${ids}`
+        setSelected(!ids.length ? null : ids.length > 1 ? { kind, id: ids[0], ids } : { kind, id: ids[0] })
+      },
+      () => {
+        if (boxRef.current) boxRef.current.style.display = 'none'
+        const now = live.current.selected
+        const first = drawing && now?.kind === 'clip' ? tilesOf(live.current.clips, live.current.lay).find((x) => x.key === now.id) : undefined
+        if (first) p.onFocusClip(first.clip.id)
+      },
+      () => drawing && setSelected(sel),
+    )
+  }
   const focusClipAt = (t: number) => {
     const ts = tilesOf(live.current.clips, live.current.lay)
     const c = ts.find((x, i) => t < x.end || i === ts.length - 1)
@@ -554,7 +607,7 @@ export function ProjectTimeline(p: Props) {
     if (!hovering.current) {
       hovering.current = true
       snapAt.current = null
-      setHeldT(p.time)
+      setHeldT(phT)
       p.hoverSave()
     }
     setHoverT(t)
@@ -662,7 +715,7 @@ export function ProjectTimeline(p: Props) {
   // Pulls a time onto the playhead when it is within about 10px of it.
   const snapper = () => {
     if (!prefOn('snapping')) return (t: number) => t
-    const at = snapAt.current ?? p.time
+    const at = snapAt.current ?? live.current.time
     const threshold = (10 / Math.max(w, 1)) * vlen
     return (t: number) => {
       const hit = Math.abs(t - at) < threshold
@@ -767,10 +820,10 @@ export function ProjectTimeline(p: Props) {
   const userScroll = useRef(-Infinity)
   const behind = useRef(0)
   const followT = useRef<number | null>(null)
-  // Before paint, so the playhead and the view move in the same frame.
-  useLayoutEffect(() => {
+  const phLine = useRef<HTMLDivElement>(null)
+  const phGrip = useRef<HTMLDivElement>(null)
+  const follow = (t: number) => {
     if (!win || focusView || dragging) return
-    const t = p.time
     const max = Math.max(0, len - win.len)
     const vs = win.vs
     if (!p.playing) {
@@ -802,8 +855,30 @@ export function ProjectTimeline(p: Props) {
     if (want > vs + 1e-6) {
       setWin({ vs: Math.min(want, vs + ran + (want - vs) / 8), len: win.len })
     }
+  }
+  // Before paint, so the playhead and the view move in the same frame.
+  useLayoutEffect(() => {
+    if (p.playing) return
+    if (heldT === null) placeHead(p.time) // React doesn't know how far onTick moved it
+    follow(p.time)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.time])
+  }, [p.time, p.playing])
+  // While it plays, only the playhead moves on every frame (and the view, zoomed in): the rest of
+  // the timeline is left as it is.
+  const placeHead = (t: number) => {
+    const left = phLeft(t)
+    const visibility = inV(t) ? '' : 'hidden'
+    for (const el of [phLine.current, phGrip.current]) if (el) Object.assign(el.style, { left, visibility })
+  }
+  const onTick = (t: number) => {
+    if (!p.playing) return
+    live.current = { ...live.current, time: t }
+    if (heldT === null) placeHead(t)
+    follow(t)
+  }
+  const tick = useRef(onTick)
+  tick.current = onTick
+  useEffect(() => p.clock.on((t) => tick.current(t)), [p.clock])
 
   // ---- Vertical rows ---------------------------------------------------------------------
   const tracks = p.layers.length ? Math.max(...p.layers.map((l) => l.track ?? 0)) + 1 : 0
@@ -1016,10 +1091,9 @@ export function ProjectTimeline(p: Props) {
     if (e.shiftKey || e.metaKey) {
       e.preventDefault()
       e.stopPropagation()
-      blurField()
       setSelected(toggleSel(live.current.selected, 'clip', t.key))
       p.onFocusClip(t.clip.id)
-      return
+      return boxSelect(e)
     }
     const group = selIds(live.current.selected, 'clip')
     if (group.length > 1 && group.includes(t.key)) return pressGroup(t, group, e)
@@ -1294,7 +1368,7 @@ export function ProjectTimeline(p: Props) {
     const edge0 = which === 'l' ? t.start : t.end
     const len0 = t.end - t.start
     const snapOn = prefOn('snapping')
-    const targets = [snapAt.current ?? p.time, ...p.markers.map((m) => m.t)]
+    const targets = [snapAt.current ?? live.current.time, ...p.markers.map((m) => m.t)]
     const thr = (8 / Math.max(w, 1)) * vlen
     let cancelled = false
     const esc = (ev: KeyboardEvent) => {
@@ -1837,7 +1911,7 @@ export function ProjectTimeline(p: Props) {
     // It can start anywhere in the video; past the end it's cut short (and grows back if it's
     // brought back). Its start or end snaps to the playhead (where it was before the drag),
     // the clips' edges and the other layers' edges.
-    const playhead = snapAt.current ?? p.time
+    const playhead = snapAt.current ?? live.current.time
     const snapMove = moveSnapper([0, end0, playhead, ...tiles.flatMap((x) => [x.start, x.end]), ...p.layers.filter((x) => x.id !== l.id).flatMap((x) => [x.start, x.end])])
     const box = (e.currentTarget as HTMLElement).getBoundingClientRect()
     const info = p.layerMedia(l.media)
@@ -2282,8 +2356,12 @@ export function ProjectTimeline(p: Props) {
         style={{ '--strip-top': `${RULER_H}px`, '--strip-h': `${MAIN_H}px` } as React.CSSProperties}
         onPointerMove={onHover}
         onPointerLeave={leaveLanes}
+        onPointerDown={(e) => {
+          if (!(e.target as Element).closest('.tl-gutter, .tl-ruler, .tl-block, .ptl-clip, .tl-pop, .cut-card, .tl-ph-grip, button, input, select, textarea')) boxSelect(e)
+        }}
         onPointerDownCapture={(e) => {
           const el = e.target as Element
+          pressed.current = { time: heldT ?? live.current.time, sel: live.current.selected }
           if (el.closest('.tl-gutter')) return pressGutter(e)
           // Pop-ups and their buttons keep the playhead where it is.
           if (el.closest('.tl-pop, .cut-card, .ptl-more, .tl-ghost, button, input, select, textarea')) return commitHover()
@@ -2475,7 +2553,8 @@ export function ProjectTimeline(p: Props) {
             if (e.target !== e.currentTarget) return
             const near = edgeNear(e.clientX)
             if (near) trimTile(near.t, near.side)(e)
-            else scrub(e)
+            else if (focusView) scrub(e)
+            else setSelected(null)
           }}
           onPointerMove={(e) => {
             if (e.buttons) return
@@ -2964,13 +3043,15 @@ export function ProjectTimeline(p: Props) {
             {!hovering.current && <span className="tl-hover-time">{fmt(hoverT)}</span>}
           </div>
         )}
+        <div className="tl-box" ref={boxRef} aria-hidden />
         {snap && inV(snap.t) && <div className={`tl-snap ${snap.hit ? 'hit' : ''}`} style={{ left: lp(snap.t) }} />}
-        {inV(heldT ?? p.time) && (
+        {(p.playing || inV(heldT ?? phT)) && (
           <>
-            <div className="tl-playhead" style={{ left: phLeft(heldT ?? p.time) }} />
+            <div className="tl-playhead" ref={phLine} style={{ left: phLeft(heldT ?? phT), visibility: inV(heldT ?? phT) ? undefined : 'hidden' }} />
             <div
               className="tl-ph-grip"
-              style={{ left: phLeft(heldT ?? p.time) }}
+              ref={phGrip}
+              style={{ left: phLeft(heldT ?? phT), visibility: inV(heldT ?? phT) ? undefined : 'hidden' }}
               title="Drag to move the playhead"
               onPointerDown={(e) => {
                 let at = playTimeAt(e.clientX)
@@ -3117,7 +3198,8 @@ export function ProjectTimeline(p: Props) {
           <MaskPopover
             key={selMask.id}
             mask={selMask}
-            time={p.time}
+            time={phT}
+            now={() => live.current.time}
             style={popPlace((selMask.start + selMask.end) / 2, textTop + textH, Math.min(MASK_POP_W, w || MASK_POP_W))}
             onChange={(f) => setProject((x) => ({ ...x, boxes: (x.boxes ?? []).map((b) => (b.id === selMask.id ? f(b) : b)) }))}
           />
@@ -3706,20 +3788,23 @@ function Filmstrip({ src, a, b, widthPx, leftPx, viewPx }: { src: string; a: num
     <span className="ptl-strip" ref={ref}>
       {box.h > 0 &&
         // Whole pixels, so two pictures meet without a dark line of the tile between them.
-        slots.map((sl) => <FilmFrame key={sl.k} src={src} t={sl.t} h={box.h} style={{ left: Math.round(sl.x), width: Math.round(sl.x + fw) - Math.round(sl.x) }} />)}
+        slots.map((sl) => <FilmFrame key={sl.k} src={src} t={sl.t} h={box.h} a={a} b={b} step={frameStep(((b - a) / widthPx) * fw)} style={{ left: Math.round(sl.x), width: Math.round(sl.x + fw) - Math.round(sl.x) }} />)}
     </span>
   )
 }
 
-function FilmFrame({ src, t, h, style }: { src: string; t: number; h: number; style: React.CSSProperties }) {
-  const px = frameHeight(h)
+function FilmFrame({ src, t, h, a, b, step, style }: { src: string; t: number; h: number; a: number; b: number; step: number; style: React.CSSProperties }) {
+  // At least the height the server's come at, so the ones made here are as sharp and are used at every row height.
+  const px = Math.max(STRIP_H, frameHeight(h))
   const [url, setUrl] = useState<string | null>(() => frameNow(src, t, px) ?? nearestFrame(src, t, px))
   useEffect(() => {
     const ready = frameNow(src, t, px)
     if (ready) return setUrl(ready)
     const near = nearestFrame(src, t, px)
     if (near) setUrl(near)
-    return requestFrame(src, t, px, setUrl)
+    return requestFrame(src, t, px, setUrl, { a, b, step })
+    // A trim changes a and b with every move; the frame asked for is what matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src, t, px])
   return <span className="ptl-frame" style={url ? { ...style, backgroundImage: `url(${url})` } : style} />
 }

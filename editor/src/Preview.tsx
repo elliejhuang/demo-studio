@@ -5,11 +5,16 @@ import { boxPaints } from './frameBox'
 import { autoBarPct, coverOf, defaultCover, findHeader, guessCut, readEvents, sameCover, withCut } from './cover'
 import { CutLine } from './CutLine'
 import { loading, Rest } from './rest'
-import { nextSeek, seekLatest } from './seek'
+import { ClockText, PlayClock, StateBeat } from './playClock'
+import { CARRY, nextJump, startOf, stillTime } from './jump'
+import { drawFill } from './fill'
+import { drawnFrom, type DrawnFrom } from './drawnFrom'
+import { loaded, nextSeek, SEEK_SLACK, seekLatest, seekTo } from './seek'
+import { framesWhilePlaying } from './frames'
 
 import { AudioEngine, audioPlan, clipGainAt, normalizeMusic, OverhangPlayer, type AudioPlan, type ClickSound, type LibraryItem, type SoundCue, type SoundId } from './audio'
 import { AudioPanel, type ClicksSetting } from './AudioPanel'
-import { fmt, frameTimes, inSection, keptRuns, normalizeTrim, outputTime, rateAt, uncut, type EditState, type Section, type SpeedSection } from './edit'
+import { fmt, frameTimes, inSection, normalizeTrim, outputTime, rateAt, uncut, type EditState, type Section, type SpeedSection } from './edit'
 import { importFile, MEDIA_HINT, pickMedia } from './importing'
 import { clipAudioPlays, clipAudioSources, detachAudio, normalizeClipAudio, type ClipAudio, type SoundInfo } from './detach'
 import { BoxGrid, BoxHandles, BoxMover, dragBox, useDismiss, type BoxDrag, type Corner, type Guides } from './Layers'
@@ -116,7 +121,8 @@ import {
   type StudioEvent,
 } from './types'
 import { Versions } from './Versions'
-import { deviceGeometry, devicePlacement, normalizeDevice, screenCorners, type DeviceFrame, type DeviceKind } from './device'
+import { deviceGeometry, devicePlacement, normalizeDevice, screenCorners, type DeviceFrame } from './device'
+import { frameOf, joinFrame, withCover, withFrame, withoutFrame, type FrameKind } from './frameAll'
 import { DeviceBezel, DeviceShadow } from './DeviceFrame'
 import { areaToMask, BLUR_STRONG, boxAt, maskAt, maskToArea, MASK_SECONDS, MASK_TITLES, normalizeMask, placeAt, type MaskBox, type MaskKind, type MaskShape } from './masks'
 import { BlurMenuItem, MaskLayer, paintMasks, useMaskEls } from './MaskLayer'
@@ -124,6 +130,7 @@ import { quietParts, savedBy, QUIET, type Motion } from './quiet'
 import { defaultFrom, newClipFrame, newProjectLook, saveDefaultLook, savedDefault } from './defaultLook'
 import { GIF_SIZES } from './gif'
 import { SaveSound } from './SaveSound'
+import { exportForOf, keepExportFor } from './exportFor'
 import { ExportPanel, EXPORT_SIZES, canvasPicture } from './ExportPanel'
 import { ExportRun } from './ExportRun'
 import { StageHint } from './StageHint'
@@ -169,8 +176,6 @@ import './stylepanel.css'
 import './tall.css'
 
 const RIPPLE_SECONDS = 0.6
-// The export seeks this much past a frame's time: exactly on it, rounding often left the frame before on screen.
-const SEEK_SLACK = 5e-4
 // Video elements kept loaded at once: the clip playing, the next one, and one more.
 const POOL = 3
 
@@ -220,6 +225,7 @@ declare global {
       renderAt: (T: number) => Promise<unknown>
       audioPlan: () => AudioPlan
       plain: () => PlainRun[] // the frames that are the recording as it is (after frameTimes)
+      drawnFrom: (from: number, to: number) => DrawnFrom // what these frames are drawn from (after frameTimes)
     }
   }
 }
@@ -329,39 +335,6 @@ type Copied =
   | { kind: 'speed'; items: SpeedSection[] }
   | { kind: 'clip'; items: Seg[] }
 
-// The first kept moment of a clip.
-function startOf(e: EditState) {
-  let t = e.trim.start
-  for (let i = 0; i < 20; i++) {
-    const c = e.cuts.find((x) => x.start <= t + 1e-3 && x.end > t + 1e-3)
-    if (!c) break
-    t = c.end
-  }
-  return Math.min(t, e.trim.end)
-}
-
-// The last kept moment of a clip (a frame before its end).
-function lastOf(e: EditState) {
-  const runs = keptRuns(e)
-  const rn = runs[runs.length - 1]
-  return rn ? Math.max(rn.a, rn.b - 0.02) : e.trim.end
-}
-const stillTime = (e: EditState, end: Ghost['end']) => (end === 'first' ? startOf(e) : lastOf(e))
-
-// The blurred copy of a clip behind it, when its shape isn't the frame's: its picture,
-// cropped to the canvas's shape (the canvas is blurred by CSS).
-function drawFill(fill: HTMLCanvasElement, v: HTMLVideoElement) {
-  if (v.readyState < 2 || !v.videoWidth) return
-  const fctx = fill.getContext('2d')!
-  const va = v.videoWidth / v.videoHeight
-  const fa = fill.width / fill.height
-  let sw = v.videoWidth
-  let sh = v.videoHeight
-  if (va > fa) sw = sh * fa
-  else sh = sw / fa
-  fctx.drawImage(v, (v.videoWidth - sw) / 2, (v.videoHeight - sh) / 2, sw, sh, 0, 0, fill.width, fill.height)
-}
-
 // Sets an element's CSS filter only when it changes (the paint loop runs every frame).
 function setFilter(el: HTMLElement, f: string) {
   if (el.dataset.f === f) return
@@ -440,6 +413,8 @@ export function Preview({
 
   const [time, setTime] = useState(0) // project time of the playhead
   const [clipTime, setClipTime] = useState(0) // recording time in the clip playing
+  // While it plays, `time` and `clipTime` are only brought up to date now and then; this is exact (playClock.ts).
+  const clock = useRef(new PlayClock())
   const [activeIdx, setActiveIdx] = useState(0)
   const [playing, setPlaying] = useState(false)
   const playingRef = useRef(false)
@@ -724,9 +699,12 @@ export function Preview({
   }
 
   // The video element showing a recording, loading it into the least recently used one.
-  const videoFor = (src: string): HTMLVideoElement => {
+  // With `r`, one already waiting on that moment comes first; `spare` asks for one that isn't playing.
+  const videoFor = (src: string, r?: number, spare = false): HTMLVideoElement => {
     const els = vids.current
-    let k = poolSrc.current.indexOf(src)
+    const has = Array.from({ length: POOL }, (_, j) => j).filter((j) => poolSrc.current[j] === src && !(spare && els[j] === activeEl.current))
+    const waiting = r === undefined ? undefined : has.find((j) => !els[j]!.seeking && Math.abs(els[j]!.currentTime - r) < CARRY)
+    let k = waiting ?? has.find((j) => els[j] === activeEl.current) ?? has[0] ?? -1
     if (k < 0) {
       k = 0
       for (let j = 1; j < POOL; j++) {
@@ -773,7 +751,7 @@ export function Preview({
     const { doc } = live.current
     const c = doc.clips[j]
     if (!c) return
-    const el = videoFor(mediaSrc(c.media, infoOf(c.media).data))
+    const el = videoFor(mediaSrc(c.media, infoOf(c.media).data), exportMode ? undefined : r)
     const prev = activeEl.current
     if (prev && prev !== el) {
       prev.pause()
@@ -787,7 +765,9 @@ export function Preview({
     applyClipLayout(j)
     applySound(el, c)
     setFilter(el, pictureFilter(c.color, live.current.look.grade, live.current.look.gradeStrength))
-    if (Math.abs(el.currentTime - r) > 1e-3) el.currentTime = r
+    // Footage that simply carries on into this clip (a split) plays through without a seek, and so does a video that was waiting here.
+    const off = Math.abs(el.currentTime - r)
+    if (off > (play && !exportMode && !el.seeking ? CARRY : 1e-3)) el.currentTime = r
     el.playbackRate = play ? rateAt(c.edit, r) * playMul() : 1
     setActiveIdx(j)
     if (play) {
@@ -797,6 +777,8 @@ export function Preview({
         if (err?.name === 'NotAllowedError') pause()
       })
     }
+    readied.current = ''
+    if (!exportMode) return ready(j, r)
     const next = doc.clips[j + 1]
     if (next) {
       const nx = videoFor(mediaSrc(next.media, infoOf(next.media).data))
@@ -809,10 +791,33 @@ export function Preview({
     }
   }
 
+  // Has another video waiting where playback jumps next: over a cut, or into the next clip, of
+  // the same recording too. Seeking there only once playback arrives froze the picture at every cut.
+  const readied = useRef('')
+  const ready = (i: number, r: number) => {
+    const { doc } = live.current
+    const to = nextJump(doc.clips, i, r)
+    const key = to ? `${doc.clips[to.i].media}|${to.i}|${to.r}` : ''
+    if (key === readied.current) return
+    readied.current = key
+    if (!to) return
+    const c = doc.clips[to.i]
+    const v = videoFor(mediaSrc(c.media, infoOf(c.media).data), to.r, true)
+    v.pause()
+    v.muted = true
+    if (Math.abs(v.currentTime - to.r) > 1e-3) v.currentTime = to.r
+  }
+
   const pause = () => {
     endShuttle()
     playingRef.current = false
     setPlaying(false)
+    // Where it stopped, exactly: while it played this was only brought up to date now and then.
+    if (activeEl.current && !activeEl.current.seeking) {
+      const { i } = pos.current
+      setClipTime(activeEl.current.currentTime)
+      setTime(projectTimeOf(i, activeEl.current.currentTime))
+    }
     for (const v of vids.current) v?.pause()
     for (const v of layerEls.current.values()) v.pause()
     if (activeEl.current) activeEl.current.playbackRate = 1
@@ -1260,6 +1265,11 @@ export function Preview({
   const advanceRef = useRef(advance)
   advanceRef.current = advance
 
+  useEffect(() => {
+    framesWhilePlaying(playing)
+    return () => framesWhilePlaying(false)
+  }, [playing])
+
   // Open on the first kept frame of the first clip.
   useEffect(() => {
     if (exportMode) return
@@ -1272,6 +1282,7 @@ export function Preview({
     let raf = 0
     let checkAt = 0
     const rest = new Rest()
+    const beat = new StateBeat()
     const draw = () => {
       const { doc } = live.current
       let el = activeEl.current
@@ -1291,10 +1302,12 @@ export function Preview({
             const cut = inSection(edit.cuts, r)
             if (cut && cut.end - r > EDGE) {
               if (cut.end >= edit.trim.end) advanceRef.current(i)
-              else el.currentTime = cut.end
+              else activate(i, cut.end, true)
             }
-            const rate = rateAt(edit, el.currentTime) * playMul()
-            if (el.playbackRate !== rate) el.playbackRate = rate
+            const on = activeEl.current ?? el
+            const rate = rateAt(live.current.doc.clips[pos.current.i]?.edit ?? edit, on.currentTime) * playMul()
+            if (on.playbackRate !== rate) on.playbackRate = rate
+            ready(pos.current.i, on.currentTime)
           }
           // Music and sounds keep their own clock; if the picture stalls (or jumps), they catch up.
           const now = performance.now()
@@ -1310,8 +1323,12 @@ export function Preview({
         const t = el.currentTime
         const at = playingRef.current ? t : (nextSeek.get(el)?.next ?? t) // a jump still waiting its turn: stay where you asked
         pos.current = { i: j, r: at }
-        setClipTime(at)
-        setTime(projectTimeOf(j, at))
+        const T = projectTimeOf(j, at)
+        clock.current.set(T)
+        if (beat.due(performance.now(), playingRef.current, j)) {
+          setClipTime(at)
+          setTime(T)
+        }
         // Paused with nothing new to show, the picture is left alone. Any change makes a new paint.
         const busy = playingRef.current || loading([el, ghostVidRef.current, ...layerEls.current.values()])
         if (rest.due(performance.now(), busy, j, t, paintRef.current)) paintRef.current(j, t)
@@ -1326,13 +1343,6 @@ export function Preview({
   // The export renders frame by frame through window.__studio.
   useEffect(() => {
     if (!exportMode) return
-    const loaded = (el: HTMLVideoElement) =>
-      new Promise<void>((resolve) => {
-        if (el.readyState >= 2) return resolve()
-        const done = () => el.readyState >= 2 && resolve()
-        el.addEventListener('loadeddata', done)
-        el.addEventListener('canplay', done)
-      })
     const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
     const shownBoxes = new WeakSet<HTMLElement>()
     const used = new WeakMap<HTMLVideoElement, string>()
@@ -1370,6 +1380,7 @@ export function Preview({
         return plainRuns({ frames, fps, doc, look, lay, screenW: frameLayout(look, first.width, first.height).screenW, marks,
           rate: (i, t) => rateAt(doc.clips[i].edit, t), scale: (i, t) => clipCamera(i, t).scale, full: (i) => rectOf(doc.clips[i]).full })
       },
+      drawnFrom: (from, to) => drawnFrom({ frames, fps, from, to, doc: live.current.doc, look: live.current.look, zoom: live.current.zoom, lay: live.current.lay }),
       // How far, in output pixels, frame k moves over a shutter of `shutter` frames: the camera,
       // or the cursor when it moves fast (8 px or more). 0: nothing worth blurring.
       moving: (k, shutter) => {
@@ -1422,13 +1433,7 @@ export function Preview({
       // activate() has already set the time on a new clip, and currentTime reads the target at once,
       // so a seek still landing is waited for too: otherwise the last picture could be captured.
       let isNew = firstUse(el)
-      const own = f.t + SEEK_SLACK
-      if (el.seeking || Math.abs(el.currentTime - own) > 1e-4) {
-        await new Promise<void>((resolve) => {
-          el.addEventListener('seeked', () => resolve(), { once: true })
-          if (Math.abs(el.currentTime - own) > 1e-4) el.currentTime = own
-        })
-      }
+      await seekTo(el, f.t + SEEK_SLACK)
       pos.current = { i: f.c, r: f.t }
       // Each layer on this frame shows its own moment, seeked exactly.
       const { doc, lay } = live.current
@@ -1441,12 +1446,7 @@ export function Preview({
         const want = data.source.kind === 'image' ? Math.min(l.offset, Math.max(0, dur - 0.05)) : ft !== undefined ? clamp(ft, 0, Math.max(0, dur - 0.02)) : layerSourceTime(l, T, dur) + SEEK_SLACK
         await loaded(lv)
         isNew = firstUse(lv) || isNew
-        if (Math.abs(lv.currentTime - want) > 1e-4) {
-          await new Promise<void>((resolve) => {
-            lv.addEventListener('seeked', () => resolve(), { once: true })
-            lv.currentTime = want
-          })
-        }
+        await seekTo(lv, want)
       }
       // During a dissolve, the other clip's still is loaded and on its frame first.
       const g = ghostAt(T, transitionWindows(doc.clips, lay))
@@ -1460,13 +1460,7 @@ export function Preview({
         }
         await loaded(gv)
         isNew = firstUse(gv) || isNew
-        const want = stillTime(gc.edit, g.end)
-        if (Math.abs(gv.currentTime - want) > 1e-4) {
-          await new Promise<void>((resolve) => {
-            gv.addEventListener('seeked', () => resolve(), { once: true })
-            gv.currentTime = want
-          })
-        }
+        await seekTo(gv, stillTime(gc.edit, g.end))
         if (ghostIdxRef.current !== g.clip) {
           ghostIdxRef.current = g.clip
           setGhostIdx(g.clip)
@@ -1509,7 +1503,12 @@ export function Preview({
     }
     setClipTime(t)
     setTime(projectTimeOf(i, t))
+    clock.current.set(projectTimeOf(i, t))
     restartAudio()
+  }
+  // The playhead's time this very moment, for anything a click or a key does while it plays.
+  function timeNow() {
+    return playing ? projectTimeOf(pos.current.i, pos.current.r) : time
   }
   const seekProject = (T: number) => {
     const { doc, lay } = live.current
@@ -3144,7 +3143,7 @@ export function Preview({
         errors.push(`Couldn't read "${list[k].name}" after importing it.`)
         continue
       }
-      added.push(loadClip({ id: newId(), media: r.name }))
+      added.push(joinFrame(loadClip({ id: newId(), media: r.name }), live.current.doc.clips))
     }
     setAdding(null)
     if (skipped) errors.push(`Only the first 50 files were added (${skipped} left out).`)
@@ -3169,9 +3168,12 @@ export function Preview({
   // ---- Style --------------------------------------------------------------------------
   const setL = <K extends keyof LookSettings>(key: K, value: LookSettings[K]) => setLook((l) => ({ ...l, [key]: value }))
   const cover = focus.cover
-  const setCover = (f: (c: Cover) => Cover) => setClips((cs) => cs.map((c) => (c.id === focus.id ? { ...c, cover: f(c.cover) } : c)))
+  // The frame and its bar go on every clip (src/frameAll.ts) unless "This clip" is picked beside them.
+  const [frameEvery, setFrameEvery] = useState(true)
+  const sizeOf = (c: ClipState) => `${infoOf(c.media).data.video.width}x${infoOf(c.media).data.video.height}`
+  const setCover = (key: keyof Cover, f: (c: Cover) => Cover) => setClips((cs) => withCover(cs, focus.id, frameEvery, f, key, sizeOf))
   const setC = <K extends keyof Cover>(key: K, value: Cover[K]) =>
-    setCover((c) => {
+    setCover(key, (c) => {
       const n = { ...c, [key]: value }
       if (key === 'y' && !value) delete n.y // 0 is the default: an older project's file stays as it was
       return n
@@ -3185,7 +3187,7 @@ export function Preview({
     if (!cover.cut) void findHeader(focus.media).then((px) => setCut(px ?? guessCut(focusInfo.data.video)))
   }
   const avatar = avatarOf(cover)
-  const setAvatar = (patch: Partial<Avatar>) => setCover((c) => ({ ...c, avatar: { ...avatarOf(c), ...patch } }))
+  const setAvatar = (patch: Partial<Avatar>) => setCover('avatar', (c) => ({ ...c, avatar: { ...avatarOf(c), ...patch } }))
   // The profile picture is drawn tiny, so the picked image is cropped square and shrunk to
   // 128 px before it goes into the edit file.
   const pickAvatar = (file: File | undefined) => {
@@ -3270,17 +3272,8 @@ export function Preview({
     return v.width / v.height
   }
   // The clip's frame: nothing, the browser header, or an iPhone or iPad around it.
-  const frameKind: 'none' | 'browser' | DeviceKind = focus.device?.kind ?? (cover.enabled ? 'browser' : 'none')
-  const setFrame = (k: typeof frameKind, color?: DeviceFrame['color']) =>
-    setClips((cs) =>
-      cs.map((c) => {
-        if (c.id !== focus.id) return c
-        const n: ClipState = { ...c, cover: { ...c.cover, enabled: k === 'browser' } }
-        if (k === 'iphone' || k === 'ipad') n.device = { kind: k, color: color ?? c.device?.color ?? 'dark' }
-        else delete n.device
-        return n
-      }),
-    )
+  const frameKind = frameOf(focus)
+  const setFrame = (k: FrameKind, color?: DeviceFrame['color']) => setClips((cs) => withFrame(cs, focus.id, frameEvery, k, color))
   const [hasDefault, setHasDefault] = useState(!!savedDefault())
   // The starred preset is what new projects start with (the saved default look); which preset it was is kept beside it.
   const STAR_KEY = 'demo-studio:starred-preset'
@@ -3334,9 +3327,9 @@ export function Preview({
     const c = clips[activeIdx]
     if (!c) return null
     const rect = rectOf(c)
-    const cam = clipCamera(activeIdx, clipTime)
+    const cam = clipCamera(activeIdx, playing ? pos.current.r : clipTime)
     const main = fitInBox(mainBoxNow().box, screenAspect, screenAspect, 'fit')
-    const T = time
+    const T = timeNow()
     return {
       box: maskToArea(boxAt(m, T), rect, cam, main),
       except: 'mask',
@@ -3466,6 +3459,7 @@ export function Preview({
   const [exp, setExp] = useState<ExportState>({ state: 'idle' })
   const [exportWidth, setExportWidth] = useState(1920)
   const [exportGif, setExportGif] = useState(false)
+  const [exportFor, setExportFor] = useState(() => exportForOf(name))
   // A GIF's size is its width (Small, Medium, Large); an MP4's its longest side.
   const pickFormat = (gif: boolean) => {
     setExportGif(gif)
@@ -3533,7 +3527,7 @@ export function Preview({
     const outWidth = layoutFrame.aspect >= 1 || gif ? w : Math.round((w * layoutFrame.aspect) / 2) * 2
     try {
       const fps = exportFps === 'match' ? sourceFps : exportFps
-      const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${outWidth}&fps=${fps}${gif ? '&format=gif' : `${motionBlur ? '&blur=1' : ''}${captions.srtParam}&thumb=${nowT().toFixed(3)}`}`, { method: 'POST' })
+      const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${outWidth}&fps=${fps}${gif ? '&format=gif' : `${motionBlur ? '&blur=1' : ''}${exportFor === 'x' ? '' : `${captions.srtParam}&thumb=${nowT().toFixed(3)}`}`}`, { method: 'POST' })
       if (res.ok) setExp({ state: 'running', name, done: 0, total: 0 })
       else setExp({ state: 'error', name, error: ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not start the export.' })
     } catch {
@@ -3710,7 +3704,7 @@ export function Preview({
   // clip's own box (or the whole area). Changing it changes whichever that is.
   const mainBoxNow = (): { box: Box; layer?: string } => {
     const shown = drawOrder(doc.layers.filter((l) => mediaMap[l.media]))
-    const mb = mainBoxAt(shown, time, lay.total)
+    const mb = mainBoxAt(shown, timeNow(), lay.total)
     if (mb && mb.f > 0) return { box: mb.box, layer: mb.layer.id }
     return { box: clips[activeIdx]?.box ?? FULL }
   }
@@ -3753,6 +3747,7 @@ export function Preview({
     // Other text and pictures picked with it (an After label and the image it labels) showing now
     // move by as much as this one does.
     const together = groupOnVideo > 1 && pickedOf(selected, 'text').includes(o.id)
+    const time = timeNow()
     const texts0 = new Map(
       together ? doc.edit.overlays.filter((t) => t.id !== o.id && pickedOf(selected, 'text').includes(t.id) && time >= t.start && time < t.end).map((t) => [t.id, { x: t.x, y: t.y }]) : [],
     )
@@ -3876,6 +3871,7 @@ export function Preview({
   const pressOnVideo = (e: React.PointerEvent, kind: 'clip' | 'layer', layerId?: string) => {
     if (e.button !== 0) return
     const ts = tilesOf(clips, lay)
+    const time = timeNow()
     const tile = ts.find((t) => time < t.end - 1e-6) ?? ts[ts.length - 1]
     const id = kind === 'layer' ? layerId! : tile?.key
     if (!id) return
@@ -3934,6 +3930,7 @@ export function Preview({
   }
   const boxMoverEl = boxSel && <BoxMover box={boxSel.box} label={boxSel.label} onPointerDown={dragSel('move')} />
   function layerShowsNow(l: Layer) {
+    const time = timeNow()
     return layerShows(l, time, lay.total) || (Math.abs(time - lay.total) < 1e-3 && l.end >= lay.total && l.start < lay.total)
   }
 
@@ -4307,8 +4304,9 @@ export function Preview({
       videoH={focusInfo.data.video.height}
       videoW={focusInfo.data.video.width}
       {...{ cutting: !!cutting, setCut, setCutting: chooseCut }}
-      frameIsDefault={coverIsDefault && !focus.device}
-      resetFrame={() => setClips((cs) => cs.map((c) => (c.id === focus.id ? { ...c, cover: defaultCover(focusInfo.data), device: undefined } : c)))}
+      frameIsDefault={coverIsDefault && !focus.device && (!frameEvery || clips.every((c) => c.endScreen || frameOf(c) === frameOf(focus)))}
+      resetFrame={() => setClips((cs) => withoutFrame(cs, focus.id, frameEvery, (c) => defaultCover(infoOf(c.media).data)))}
+      {...{ frameEvery, setFrameEvery }}
       fades={{ in: doc.fades?.in ?? 0, out: doc.fades?.out ?? 0 }}
       setFades={(patch) => setFades((f) => ({ ...f, ...patch }))}
       preset={{ applied: appliedPreset(presetState()), apply: applyStylePreset, starred, star: (id) => void starPreset(id) }}
@@ -4337,6 +4335,7 @@ export function Preview({
       refreshLibrary={refreshLibrary}
       engine={engine.current!}
       time={time}
+      now={timeNow}
       total={lay.total}
       onSelectMusic={(id) => setSelected({ kind: 'music', id })}
       onPlaceSound={addSound}
@@ -4511,6 +4510,10 @@ export function Preview({
                     save={saveNow}
                     aspect={layoutFrame.aspect}
                     total={lay.total}
+                    to={exportFor}
+                    onTo={(to) => (keepExportFor(name, to), setExportFor(to), pickFormat(false))}
+                    srt={!!captions.srtParam}
+                    chapters={doc.markers.length > 0}
                     gif={exportGif}
                     width={exportWidth}
                     fps={exportFps}
@@ -4698,7 +4701,7 @@ export function Preview({
                 {playBtn}
                 <span className="ptl-clock" aria-label="Playhead">
                   {/* The playhead's time, not the shadow playhead's while you skim. */}
-                  {fmt(hoverAt.current ? projectTimeOf(hoverAt.current.i, hoverAt.current.r) : time)}
+                  {hoverAt.current ? fmt(projectTimeOf(hoverAt.current.i, hoverAt.current.r)) : <ClockText clock={clock.current} playing={playing} time={time} />}
                   <span> / {fmt(lay.total)}</span>
                 </span>
                 {rateBadge && (
@@ -4931,6 +4934,7 @@ export function Preview({
             }
             total={lay.total}
             time={time}
+            clock={clock.current}
             playing={playing}
             clips={clips}
             lay={lay}

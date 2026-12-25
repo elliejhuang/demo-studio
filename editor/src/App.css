@@ -4476,6 +4476,26 @@ body.box-dragging * {
   font-size: 13px;
   font-weight: 600;
 }
+.export-panel .tabs.seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+.export-panel .tabs.seg button {
+  justify-content: center;
+  text-align: center;
+}
+.export-files .export-thumb {
+  margin: 4px 0;
+}
+.export-files {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
 .export-label .muted {
   font-weight: 400;
 }
@@ -5932,6 +5952,20 @@ aside > * {
   background: rgba(138, 138, 255, 0.16);
   pointer-events: none;
 }
+.tl-box {
+  position: absolute;
+  display: none;
+  z-index: 6;
+  box-sizing: border-box;
+  border: 1px solid rgba(138, 138, 255, 0.85);
+  border-radius: 4px;
+  background: rgba(138, 138, 255, 0.16);
+  pointer-events: none;
+}
+.timeline.ptl.light .tl-box {
+  background: rgba(91, 91, 240, 0.12);
+  border-color: rgba(91, 91, 240, 0.7);
+}
 .tl-range-len {
   position: absolute;
   top: 2px;
@@ -7286,11 +7320,6 @@ aside li.active {
 }
 .ratio-pick .more-toggle.open .caret {
   transform: rotate(90deg);
-}
-.export-thumb-block {
-  display: grid;
-  gap: 6px;
-  justify-items: start;
 }
 .export-thumb {
   width: 160px;
