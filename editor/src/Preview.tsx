@@ -9,7 +9,7 @@ import { ClockText, PlayClock, StateBeat } from './playClock'
 import { CARRY, nextJump, startOf, stillTime } from './jump'
 import { drawFill } from './fill'
 import { drawnFrom, type DrawnFrom } from './drawnFrom'
-import { loaded, nextSeek, putUp, SEEK_SLACK, seekLatest, seekTo } from './seek'
+import { firstUse, loaded, nextSeek, putUp, SEEK_SLACK, seekLatest, seekTo } from './seek'
 import { framesWhilePlaying } from './frames'
 
 import { AudioEngine, audioPlan, clipGainAt, normalizeMusic, OverhangPlayer, type AudioPlan, type ClickSound, type LibraryItem, type SoundCue, type SoundId } from './audio'
@@ -1345,8 +1345,6 @@ export function Preview({
     if (!exportMode) return
     const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
     const shownBoxes = new WeakSet<HTMLElement>()
-    const used = new WeakMap<HTMLVideoElement, string>()
-    const firstUse = (el: HTMLVideoElement) => used.get(el) !== el.src && !!used.set(el, el.src)
     let frames: { c: number; t: number }[] = []
     let fps = 30
     // Motion blur: frame f's moment moved by `sub` frames, in its clip's recording time. A
@@ -1478,8 +1476,7 @@ export function Preview({
         paintRef.current(f.c, subTime(f, sub), T + sub / fps)
       }
       await nextFrame()
-      if (!fresh.length) return false
-      await Promise.all(fresh.map((v) => putUp(v, v.currentTime)))
+      if (!(await putUp(fresh))) return false
       paintRef.current(f.c, subTime(f, sub), T + sub / fps)
       await nextFrame()
       return true

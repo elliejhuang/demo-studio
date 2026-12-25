@@ -49,10 +49,18 @@ export async function seekTo(el: HTMLVideoElement, t: number) {
   })
 }
 
-// Puts a visible, paused video's picture of moment t on screen for certain. One that was seeked while hidden could go on
+// Whether the export is using this recording in this <video> for the first time.
+const used = new WeakMap<HTMLVideoElement, string>()
+export const firstUse = (el: HTMLVideoElement) => used.get(el) !== el.src && !!used.set(el, el.src)
+
+// Puts visible, paused videos' pictures on screen for certain. One that was seeked while hidden could go on
 // showing its opening picture once it appeared: a dissolve then had the wrong still from start to end. Chrome says which
-// picture it last put up; it can be well before t where a recording stood still, so an early one is accepted in the end.
-export async function putUp(el: HTMLVideoElement, t: number) {
+// picture it last put up; it can be well before the moment where a recording stood still, so an early one is accepted in the end.
+export async function putUp(els: HTMLVideoElement[]): Promise<boolean> {
+  await Promise.all(els.map((el) => putUpOne(el, el.currentTime)))
+  return els.length > 0
+}
+async function putUpOne(el: HTMLVideoElement, t: number) {
   for (let k = 0; k < 3; k++) {
     let timer = 0
     let asked = 0
