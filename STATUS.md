@@ -40,7 +40,7 @@ Layer limits: comments pin to the main video's picture, not to a layer; a layer'
 
 Known gaps: a file imported as a clip and later removed from every project stays in `recordings/`, hidden from the sidebar (deleting a project trashes only the clips it still uses). Credits files for multi-clip exports and very long projects (50 clips of real footage) haven't been tried yet.
 
-Code is on GitHub (private): https://github.com/elliejhuang/demo-studio
+Code is on GitHub: https://github.com/elliejhuang/demo-studio
 
 ### What's been verified
 
@@ -95,7 +95,7 @@ Each take saves to `recordings/<date>_<app>/` as `recording.mp4` (no cursor draw
 From outside the project folder, use the full path, or add an alias:
 
 ```bash
-echo 'alias demo-record="\"/Users/elliehuang/Claude Code/Demo studio for design/bin/demo-recorder\""' >> ~/.zshrc
+echo 'alias demo-record="\"/path/to/demo-studio/bin/demo-recorder\""' >> ~/.zshrc
 ```
 
 Recordings always land in this project's `recordings/` folder.

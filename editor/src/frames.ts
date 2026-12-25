@@ -1,5 +1,7 @@
+import { savedFrame, saveFrame } from './frameCache'
+
 // Frames for the timeline's filmstrips. Each is made once, at the height it's drawn in device
-// pixels, from one reusable hidden <video> per recording, and kept for the session. Requests are
+// pixels, from one reusable hidden <video> per recording, and kept (frameCache.ts). Requests are
 // served newest first (what just scrolled into view), and ones nobody waits for any more are
 // skipped, so a fast scroll or zoom never leaves a long queue behind it.
 
@@ -111,18 +113,47 @@ async function work() {
       }
       if (!job) break
       jobs.delete(job.key)
-      const url = await grab(job.src, job.t, job.px)
+      const url = await frameFor(job)
       made.set(job.key, url)
       if (url) {
         const list = bySrc.get(job.src) ?? []
         list.push({ t: job.t, px: job.px, url })
         bySrc.set(job.src, list)
       }
-      for (const w of job.wait) w(url)
+      hand(job, url)
     }
   } finally {
     working = false
   }
+}
+
+// The one kept from an earlier visit, or a new one.
+async function frameFor({ src, t, px }: Job): Promise<string | null> {
+  const kept = await savedFrame(src, t, px)
+  const blob = kept ?? (await grab(src, t, px))
+  if (blob && !kept) void saveFrame(src, t, px, blob)
+  if (!blob) return null
+  const url = URL.createObjectURL(blob)
+  // Loaded and held on to before it's shown: swapped in cold, a tile went blank for a moment.
+  const img = new Image()
+  img.src = url
+  await img.decode().catch(() => {})
+  held.push(img)
+  return url
+}
+const held: HTMLImageElement[] = []
+
+// Finished frames go to the timeline a few at a time: each delivery redraws it, and one redraw
+// for every single frame was most of the work of opening a long project.
+const HAND_MS = 250
+let ready: [Job, string | null][] = []
+function hand(job: Job, url: string | null) {
+  if (ready.push([job, url]) > 1) return
+  setTimeout(() => {
+    const now = ready
+    ready = []
+    for (const [j, u] of now) for (const w of j.wait) w(u)
+  }, HAND_MS)
 }
 
 // One hidden video per recording (the last few), kept loaded so a frame is just a seek.
@@ -176,7 +207,7 @@ export function aspectOf(src: string): Promise<number | null> {
   return p
 }
 
-async function grab(src: string, t: number, px: number): Promise<string | null> {
+async function grab(src: string, t: number, px: number): Promise<Blob | null> {
   const v = await decoderFor(src)
   if (!v || !v.videoWidth) return null
   const at = Math.min(Math.max(t, 0), Math.max(0, v.duration - 0.05))
@@ -201,6 +232,5 @@ async function grab(src: string, t: number, px: number): Promise<string | null> 
   if (!g) return null
   g.imageSmoothingQuality = 'high'
   g.drawImage(v, 0, 0, c.width, c.height)
-  const blob = await new Promise<Blob | null>((resolve) => c.toBlob(resolve, 'image/jpeg', 0.85))
-  return blob ? URL.createObjectURL(blob) : null
+  return new Promise<Blob | null>((resolve) => c.toBlob(resolve, 'image/jpeg', 0.85))
 }

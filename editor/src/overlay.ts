@@ -14,6 +14,10 @@ export interface TextOverlay {
   y: number // the vertical centre of the text
   size: number // text height, as a percent of the recording area's width
   weight: TextWeight
+  // Letter spacing in em, 0 to TRACKING_MAX (left out: 0, the usual slightly tight setting).
+  tracking?: number
+  // The font's family name, as installed on this Mac or bundled (left out: the system font).
+  font?: string
   preset: TextPreset
   align: TextAlign
   fadeIn: number // seconds of finished video
@@ -40,6 +44,14 @@ export const TEXT_COLORS: { id: string; title: string }[] = [
   { id: '#ff8a3d', title: 'Orange' },
   { id: '#38b6ff', title: 'Blue' },
 ]
+// A family name only: letters, numbers, spaces, dots and dashes, so it can't carry other CSS.
+export const isTextFont = (v: unknown): v is string => typeof v === 'string' && /^[\p{L}\p{N}][\p{L}\p{N} .-]{0,59}$/u.test(v)
+
+// The fonts offered in the text pop-up, all part of macOS. A spec can name any other font (see isTextFont).
+export const TEXT_FONTS = ['Avenir Next', 'Didot', 'Futura', 'Georgia', 'Helvetica', 'Helvetica Neue', 'Optima']
+// The ones of those with no light weight: Light would look exactly like regular (npm run test:font measures this).
+export const NO_LIGHT = ['Didot', 'Futura', 'Georgia', 'Optima']
+
 export const isTextColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
 
 export type TextTemplate = 'title' | 'lower-third' | 'note'
@@ -79,7 +91,9 @@ export const TEXT_TEMPLATES: { id: TextTemplate | 'plain'; title: string; note: 
 ]
 
 export type TextPreset = 'plain' | 'dark' | 'light'
-export type TextWeight = 'regular' | 'bold'
+export type TextWeight = 'light' | 'regular' | 'bold'
+export const TRACKING_MAX = 0.5
+const WEIGHT_CSS: Record<TextWeight, number> = { light: 300, regular: 450, bold: 650 }
 export type TextAlign = 'left' | 'center' | 'right'
 
 export const TEXT_PRESETS: { id: TextPreset; title: string }[] = [
@@ -109,11 +123,13 @@ export function normalizeOverlay(o: Partial<TextOverlay> & { id: string; start: 
     x: num(o.x, 0.5),
     y: num(o.y, 0.5),
     size: num(o.size, TEXT_DEFAULTS.size),
-    weight: pick(o.weight, ['regular', 'bold'] as const, TEXT_DEFAULTS.weight),
+    weight: pick(o.weight, ['light', 'regular', 'bold'] as const, TEXT_DEFAULTS.weight),
     preset: pick(o.preset, ['plain', 'dark', 'light'] as const, TEXT_DEFAULTS.preset),
     align: pick(o.align, ['left', 'center', 'right'] as const, TEXT_DEFAULTS.align),
     fadeIn: Math.max(0, num(o.fadeIn, TEXT_DEFAULTS.fadeIn)),
     fadeOut: Math.max(0, num(o.fadeOut, TEXT_DEFAULTS.fadeOut)),
+    ...(num(o.tracking, 0) > 0 ? { tracking: Math.min(TRACKING_MAX, o.tracking!) } : {}),
+    ...(isTextFont(o.font) ? { font: o.font } : {}),
     ...(TEXT_TEMPLATE_IDS.includes(o.template as TextTemplate) ? { template: o.template } : {}),
     ...(isTextColor(o.color) ? { color: o.color.toLowerCase() } : {}),
     ...(o.shadow === false ? { shadow: false as const } : {}),
@@ -133,19 +149,49 @@ export function overlayOpacity(o: TextOverlay, T: number, total: number): number
   return Math.max(0, Math.min(1, a, b))
 }
 
+// Letter spacing also follows the last letter of each line. On plain text that space counts as
+// part of the box, so a right-aligned box's anchor sits this far (a fraction of the recording
+// area's width) inside its right edge. Labels take it out of their right padding instead.
+const trailing = (o: TextOverlay) => (o.preset === 'plain' ? ((o.tracking ?? 0) * o.size) / 100 : 0)
+
+// From the left edge of the text's box, `w` wide, to the point x names (fractions of the recording area).
+export function anchorShift(o: TextOverlay, w: number): number {
+  return o.align === 'left' ? 0 : o.align === 'right' ? w - trailing(o) : w / 2
+}
+
+// x for the same text lined up another way, so the words stay put; `w` is its box's width now
+// (fractions of the recording area). Plain spaced text has one space after its words, and one
+// before them too when centred: neither counts as words.
+export function realignedX(o: TextOverlay, align: TextAlign, w: number): number {
+  const t = trailing(o)
+  const centred = o.align === 'center'
+  const left = o.x - anchorShift(o, w) + (centred ? t : 0)
+  const words = w - (centred ? 2 * t : t)
+  return left + (align === 'left' ? 0 : align === 'right' ? words : words / 2)
+}
+
 // The overlay's look. Sizes are in container units of the recording area, so the text
 // scales with the video in the preview and in every export size.
 export function overlayCss(o: TextOverlay): CSSProperties {
-  const shift = o.align === 'left' ? '0' : o.align === 'right' ? '-100%' : '-50%'
-  const base: CSSProperties = {
+  const t = o.tracking ?? 0
+  const plain = o.preset === 'plain'
+  const shift = o.align === 'left' ? '0' : o.align === 'right' ? (t && plain ? `calc(-100% + ${t}em)` : '-100%') : '-50%'
+  const base: CSSProperties & { '--ov-sub-weight'?: number } = {
     left: `${o.x * 100}%`,
     top: `${o.y * 100}%`,
     transform: `translate(${shift}, -50%)`,
     fontSize: `${o.size}cqw`,
-    fontWeight: o.weight === 'bold' ? 650 : 450,
+    ...(o.font ? { fontFamily: `"${o.font}", system-ui, sans-serif` } : {}),
+    fontWeight: WEIGHT_CSS[o.weight],
+    ...(o.weight === 'light' ? { '--ov-sub-weight': WEIGHT_CSS.light } : {}),
+    ...(t ? { letterSpacing: `${t}em` } : {}),
+    // As much room before a centred line as the spacing leaves after it.
+    ...(t && plain && o.align === 'center' ? { paddingLeft: `${t}em` } : {}),
     textAlign: o.align,
     ...(o.lowercase ? { textTransform: 'lowercase' as const } : {}),
   }
+  // The label's right side gives up the trailing space, so the words sit in the middle of it.
+  const labelPadding = t ? `0.32em ${Math.round((0.62 - t) * 1000) / 1000}em 0.32em 0.62em` : '0.32em 0.62em'
   // A colour of its own replaces the preset's; shadow: false takes the shadow away.
   const shade = o.shadow !== false
   if (o.preset === 'plain')
@@ -155,7 +201,7 @@ export function overlayCss(o: TextOverlay): CSSProperties {
       ...base,
       color: o.color ?? '#1a1a1f',
       background: 'rgba(255,255,255,0.95)',
-      padding: '0.32em 0.62em',
+      padding: labelPadding,
       borderRadius: '0.45em',
       boxShadow: shade ? '0 0.08em 0.5em rgba(0,0,0,0.16)' : 'none',
     }
@@ -163,7 +209,7 @@ export function overlayCss(o: TextOverlay): CSSProperties {
     ...base,
     color: o.color ?? '#fff',
     background: 'rgba(22,22,26,0.86)',
-    padding: '0.32em 0.62em',
+    padding: labelPadding,
     borderRadius: '0.45em',
     boxShadow: shade ? '0 0.08em 0.5em rgba(0,0,0,0.2)' : 'none',
   }

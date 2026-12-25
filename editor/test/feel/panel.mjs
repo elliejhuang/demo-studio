@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Demo Studio "control panel" test: Ellie's 20 Dec ask (controls easy to read, beside the video, no
+// Demo Studio "control panel" test: the owner's 20 Dec ask (controls easy to read, beside the video, no
 // long scroll, Style uses the column Edit uses, video on the right) made measurable, with the rules
 // in ~/Desktop/Design/Inspiration/checks/jaezen/ref/reports/control-panels.md (P1-P13).
 // FROZEN: fix the interface, not the numbers. Run: npm run test:panel
@@ -21,7 +21,7 @@ const ROOT = path.resolve(EDITOR, '..')
 const REC = path.join(ROOT, 'recordings')
 const PRJ = path.join(ROOT, 'projects')
 const BASELINE = path.join(HERE, 'panel-baseline.json')
-// 20 Dec (Ellie, style pass 2): names that left panel-baseline.json because her asks removed those controls:
+// 20 Dec (the owner, style pass 2): names that left panel-baseline.json because her asks removed those controls:
 //   "angle" (gradient angle fixed at 135), "default" (the Default look menu; a star on a preset replaces it),
 //   "play" and "move through the video" (the Style play row; the timeline now shows in Style for scrubbing),
 //   "height" -> "bar height" (the browser bar's Height slider became the Bar height number field).
@@ -86,7 +86,7 @@ const HELPERS = () => {
   const rect = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, r: r.right, b: r.bottom } }
   const CTRL = 'button, input:not([type=hidden]), select, textarea, [role=switch], [role=tab], [role=slider]'
   // Everything you can operate in Style, outside the header bits (name, Edit / Style, save, export).
-  // 20 Dec (Ellie): the timeline (.ptl) and its play row (.transport) now show in Style for scrubbing; they are not Style controls.
+  // 20 Dec (the owner): the timeline (.ptl) and its play row (.transport) now show in Style for scrubbing; they are not Style controls.
   const OUT = '.side-col.right, .top-actions, .mode-tabs, .title-btn, .title-input, .view-divider, .notice, .toast, .ctx-menu, .export-panel, [aria-label="Style sections"], .ptl, .transport'
   const nameOf = (e) => {
     let n = e.getAttribute('aria-label') || ''
@@ -119,7 +119,7 @@ async function mode(m) {
   await ev((m) => [...document.querySelectorAll('.mode-tabs button')].find((b) => b.textContent.trim() === m)?.click(), m)
   await sleep(350)
 }
-// 20 Dec (Ellie): the section tabs became an accordion (header buttons with aria-expanded in .side-col.left), so
+// 20 Dec (the owner): the section tabs became an accordion (header buttons with aria-expanded in .side-col.left), so
 // tabs() / tab() read and open those headers. Same helper names, so the walks below are unchanged.
 const SECTION_HEADS = `.side-col.left button[aria-expanded]`
 const tabs = () => ev((sel) => [...document.querySelectorAll(sel)].filter((b) => window.__p.visible(b) && /^(Look|Canvas|Window|Frame|Cursor)$/.test(b.textContent.trim())).map((t) => t.textContent.trim()), SECTION_HEADS)
@@ -133,7 +133,7 @@ async function click(text, group) {
   return ok
 }
 // Every state that shows more controls, in an order that keeps them showing.
-// 20 Dec (Ellie): the profile picture choices (Colour dot, Initial) live in a pop-over now, so the walk opens it first.
+// 20 Dec (the owner): the profile picture choices (Colour dot, Initial) live in a pop-over now, so the walk opens it first.
 const WALK = [['Solid'], ['Image'], ['Gradient'], ['Browser', 'Frame around this clip'], ['Profile picture'], ['Colour dot'], ['Initial'], ['More'], ['iPhone', 'Frame around this clip'], ['iPad', 'Frame around this clip'], ['Browser', 'Frame around this clip'], ['Profile picture'], ['Initial']]
 // Visits every Style section (or the one long page, before the redesign) and every state, and runs `each` there.
 async function everywhere(each, walk = true) {
@@ -211,7 +211,7 @@ const checks = [
     const ok = e.col.w >= T.colW[0] && e.col.w <= T.colW[1] && Math.abs(e.col.x - s.col.x) <= T.tol && Math.abs(e.col.w - s.col.w) <= T.tol && Math.abs(w.col.w - e.col.w) <= T.tol && Math.abs(e.col.y - e.stage.y) <= T.topTol
     return [ok, `edit ${e.col.x.toFixed(0)}+${e.col.w.toFixed(0)}, style ${s.col.x.toFixed(0)}+${s.col.w.toFixed(0)}, 1920 width ${w.col.w.toFixed(0)}, top Δ${(e.col.y - e.stage.y).toFixed(1)}`]
   }],
-  // 20 Dec (Ellie): was "section tabs + one tabpanel". Now an accordion: header buttons (aria-expanded), exactly one body open
+  // 20 Dec (the owner): was "section tabs + one tabpanel". Now an accordion: header buttons (aria-expanded), exactly one body open
   // under its header, the open header filled. Same bar (3-7 sections, one open, picking swaps it, shown by fill).
   ['One section at a time', `${T.tabs[0]}–${T.tabs[1]} section headers (accordion); exactly one open; opening a header selects only it, by fill, and swaps the body`, async () => {
     await open(); await mode('Style')
@@ -257,7 +257,7 @@ const checks = [
     const bad = []
     const judge = (list, where) => { for (const p of list) { const ok = p.sameRow ? p.beside >= -1 && p.beside <= T.besideGap : p.above >= -1 && p.above <= T.aboveGap && p.align <= T.aboveAlign; if (!ok) bad.push(`${p.t} (${where}: ${p.sameRow ? `beside ${p.beside.toFixed(0)}` : `above ${p.above.toFixed(0)}, Δx ${p.align.toFixed(0)}`})`) } }
     await open()
-    // 20 Dec (Ellie): Audio and Auto zoom are settings pages in Edit's column, reached by the arrows on the Zoom and Sound rows; open each so they are still measured.
+    // 20 Dec (the owner): Audio and Auto zoom are settings pages in Edit's column, reached by the arrows on the Zoom and Sound rows; open each so they are still measured.
     for (const h of ['Auto zoom settings', 'Audio settings: music and sounds']) { await ev((h) => document.querySelector(`button[aria-label="${h}"]`)?.click(), h); await sleep(250); judge(await ev(PAIRS), `edit ${h}`); await ev(() => document.querySelector('button[aria-label="Back to tools"]')?.click()); await sleep(200) }
     await mode('Style')
     let n = 0

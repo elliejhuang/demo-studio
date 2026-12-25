@@ -14,6 +14,9 @@ import { joinFadeFilters } from './src/joinFade.ts'
 import { cameraRecording, takeFile, voiceOf } from './server/takes.ts'
 import { captionsPlugin, writeCaptionsSrt } from './server/captions.ts'
 import { grabFrame, writeDescription, writeThumbnail } from './server/youtube.ts'
+import { renderInOrder, workerCount } from './server/exportPool.ts'
+import { footageArgs, MIN_SHARE, pieces, usable, videoFile } from './server/plainFootage.ts'
+import type { PlainRun } from './src/plainRun.ts'
 
 const HERE = import.meta.dirname
 const RECORDINGS = path.resolve(HERE, '../recordings')
@@ -851,6 +854,15 @@ function recordingsPlugin(): Plugin {
               res.end('null')
               return
             }
+            // An open editor asks every few seconds; an unchanged file isn't sent again.
+            const st = fs.statSync(file)
+            const tag = `"${st.mtimeMs}-${st.size}"`
+            if (req.headers['if-none-match'] === tag) {
+              res.statusCode = 304
+              res.end()
+              return
+            }
+            res.setHeader('ETag', tag)
             res.end(fs.readFileSync(file))
             return
           }
@@ -943,11 +955,18 @@ function recordingsPlugin(): Plugin {
           res.end('Not found')
           return
         }
-        const size = fs.statSync(file).size
+        const { size, mtimeMs } = fs.statSync(file)
         const type = file.endsWith('.mp4') ? 'video/mp4' : file.endsWith('.wav') ? 'audio/wav' : 'application/json'
         const range = req.headers.range?.match(/bytes=(\d*)-(\d*)/)
         res.setHeader('Content-Type', type)
         res.setHeader('Accept-Ranges', 'bytes')
+        // Asking which version of the file this is (frameCache.ts) must not read gigabytes.
+        if (req.method === 'HEAD') {
+          res.setHeader('Content-Length', size)
+          res.setHeader('X-File-Date', String(mtimeMs))
+          res.end()
+          return
+        }
         if (range && (range[1] || range[2])) {
           // "bytes=500-" (from 500), "bytes=-500" (the last 500) or "bytes=0-99".
           const start = range[1] ? parseInt(range[1], 10) : Math.max(0, size - parseInt(range[2], 10))
@@ -1220,6 +1239,7 @@ interface ExportJob {
   phase?: 'audio' | 'gif'
   credits?: string[]
   blurred?: number // frames rendered with motion blur
+  straight?: number // frames taken straight from the recording, not drawn
   srt?: boolean // also write the captions as <name>.srt (server/captions.ts)
   srtFile?: string
   thumbAt?: number // also write thumbnail.png and description.txt (server/youtube.ts); the playhead's project time
@@ -1333,7 +1353,11 @@ function mixAudio(video: string, out: string, plan: AudioPlan, total: number, so
   const fout = plan.fades?.out ?? 0
   if (fin > 0) master.push(`afade=t=in:st=0:d=${fin.toFixed(3)}`)
   if (fout > 0) master.push(`afade=t=out:st=${Math.max(0, total - fout).toFixed(3)}:d=${fout.toFixed(3)}`)
-  const mixf = `${labels.join('')}amix=inputs=${labels.length}:normalize=0:dropout_transition=0,alimiter=limit=0.95,apad=whole_dur=${total.toFixed(3)},atrim=end=${total.toFixed(3)}${master.length ? ',' + master.join(',') : ''}[mix]`
+  // A silent track as long as the video goes first. Without it amix sometimes (about 2 runs in 5) ends the
+  // whole mix where its first input ends, so a video whose first music section stops at 0:18 was
+  // silent from there on (22 Dec). With it, 0 of 42 runs.
+  chains.push(`anullsrc=r=48000:cl=stereo:d=${total.toFixed(3)}[base]`)
+  const mixf = `[base]${labels.join('')}amix=inputs=${labels.length + 1}:normalize=0:dropout_transition=0,alimiter=limit=0.95,apad=whole_dur=${total.toFixed(3)},atrim=end=${total.toFixed(3)}${master.length ? ',' + master.join(',') : ''}[mix]`
   const graph = [...chains, mixf].join(';')
   if (!plan.loudness) {
     const args = ['-y', '-loglevel', 'error', ...inputs, '-filter_complex', graph,
@@ -1436,64 +1460,207 @@ const BLUR_SUBS = 8
 const SHUTTER = 0.5
 const blurSamples = (px: number) => (px < 2 ? 1 : px < 4 ? 2 : px < 8 ? 4 : 8)
 
+// The page's screenshots are JPEGs: full-range, SD (BT.601) colour. Left alone, the video was saved and labelled that
+// way, and players and YouTube expect HD video to be BT.709 with limited range, so colours and contrast shifted.
+//
+// Chrome also shows HD video a little lighter than it's stored, the way every Mac player does (it reads BT.709 as gamma 1.961
+// and draws it as sRGB). The export did that once in the render and the viewer's player did it again, so middle tones came
+// out up to 10 of 255 too light. HD_CURVE undoes the first one: footage keeps the recording's own values, and everything else plays back
+// as it looks in the editor. Worked out in 10 bits so gradients stay smooth. A GIF has no
+// such lightening on playback, so it goes without. Checked by npm run test:colour.
+const HD_CURVE = Array.from({ length: 33 }, (_, i) => {
+  const v = i / 32
+  const light = v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+  return `${v.toFixed(5)}/${(light ** (1 / 1.961)).toFixed(5)}`
+}).join(' ')
+const hdColour = (curve: boolean) =>
+  `scale=in_range=pc:in_color_matrix=bt601:out_range=pc:flags=lanczos+accurate_rnd+full_chroma_int,format=gbrp10le${curve ? `,curves=all='${HD_CURVE}':interp=pchip` : ''},scale=in_range=pc:out_range=tv:out_color_matrix=bt709:flags=lanczos+accurate_rnd+full_chroma_int,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709`
+
+// Frames are rendered on several pages at once, each in its own headless Chrome (pages of one
+// Chrome share its GPU process, which made captures queue), and written in order to one ffmpeg.
+const EXPORT_BLOCK = 15 // frames a page takes at a time: half a second at 30 fps
+
+// Waits until the page has its fonts and background pictures: a page captured over the DevTools
+// protocol doesn't wait for them itself, and every worker's page is a fresh one.
+const SETTLE = `(async () => {
+  await document.fonts.ready
+  const urls = new Set([...document.images].map((i) => i.src))
+  for (const el of document.querySelectorAll('*'))
+    for (const m of getComputedStyle(el).backgroundImage.matchAll(/url\\("(.*?)"\\)/g)) urls.add(m[1])
+  await Promise.all([...urls].map((u) => new Promise((r) => { const i = new Image(); i.onload = i.onerror = r; i.src = u })))
+})()`
+
+const heightOf = (width: number, aspect: number) => Math.round(width / aspect / 2) * 2
+
 async function runExport(j: ExportJob, origin: string, width: number, fps: number, blur = false, gif = false) {
-  let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null
+  const browsers: Awaited<ReturnType<typeof chromium.launch>>[] = []
   let ffmpeg: ReturnType<typeof spawn> | null = null
+  const helpers = new Set<ReturnType<typeof spawn>>()
   const out = uniqueOutput(j.name, gif ? 'gif' : 'mp4')
   const tmp = `${out}.part.mp4`
   try {
     if (!fs.existsSync(CHROME)) throw new Error('Google Chrome was not found in /Applications.')
-    browser = await chromium.launch({ executablePath: CHROME, headless: true })
-    const page = await browser.newPage({ viewport: { width, height: 400 }, deviceScaleFactor: 1 })
-    await page.goto(`${origin}/?export=${encodeURIComponent(j.name)}`)
-    await page.waitForFunction('window.__studio', null, { timeout: 30000 })
-    const info = (await page.evaluate(
-      `(async () => { const s = window.__studio; await s.ready; return { times: s.frameTimes(${fps}), aspect: s.aspect, audio: s.audioPlan() } })()`,
-    )) as { times: number[]; aspect: number; audio: AudioPlan }
-    const height = Math.round(width / info.aspect / 2) * 2
-    await page.setViewportSize({ width, height })
+    const openPage = async () => {
+      const browser = await chromium.launch({ executablePath: CHROME, headless: true })
+      browsers.push(browser)
+      const page = await browser.newPage({ viewport: { width, height: 400 }, deviceScaleFactor: 1 })
+      await page.goto(`${origin}/?export=${encodeURIComponent(j.name)}`)
+      await page.waitForFunction('window.__studio', null, { timeout: 30000 })
+      const info = (await page.evaluate(
+        `(async () => { const s = window.__studio; await s.ready; return { times: s.frameTimes(${fps}), aspect: s.aspect, audio: s.audioPlan(), plain: s.plain() } })()`,
+      )) as { times: number[]; aspect: number; audio: AudioPlan; plain: PlainRun[] }
+      await page.setViewportSize({ width, height: heightOf(width, info.aspect) })
+      await page.evaluate(SETTLE)
+      const cdp = await page.context().newCDPSession(page)
+      // The same JPEG as page.screenshot, byte for byte, in about half the time.
+      const shoot = async () => Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 95, optimizeForSpeed: true })).data, 'base64')
+      return { page, info, shoot }
+    }
+    const first = await openPage()
+    const { info, page } = first
     j.total = info.times.length
     if (!j.total) throw new Error('Nothing to export: the trim and cuts leave no video.')
+    // Untouched full-frame footage comes straight from its recording (server/plainFootage.ts); only the other frames are drawn.
+    // Not for a GIF or with motion blur, and not when it would save little.
+    const height = heightOf(width, info.aspect)
+    const files = new Map<string, string>()
+    if (!gif && !blur && !process.env.EXPORT_DRAW_ALL)
+      for (const media of new Set(info.plain.map((r) => r.media))) {
+        const f = videoFile(RECORDINGS, media)
+        if (f && (await usable(f, width, height))) files.set(media, f)
+      }
+    let parts = pieces(info.plain.filter((r) => files.has(r.media)), j.total)
+    const taken = parts.reduce((n, p) => n + (p.run ? p.to - p.from : 0), 0)
+    if (taken < j.total * MIN_SHARE) parts = [{ from: 0, to: j.total }]
+    const mixed = parts.some((p) => p.run)
+    const drawn = parts.flatMap((p) => (p.run ? [] : Array.from({ length: p.to - p.from }, (_, i) => p.from + i)))
+    j.straight = mixed ? taken : 0
+    const workers = Number(process.env.EXPORT_WORKERS) || workerCount(drawn.length, os.cpus().length, os.loadavg()[0])
+    const opened = await Promise.allSettled(Array.from({ length: workers - 1 }, openPage))
+    const pages = [first]
+    for (const o of opened) {
+      if (o.status === 'rejected') throw o.reason
+      pages.push(o.value)
+    }
 
     ffmpeg = spawn(
       'ffmpeg',
-      ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(blur ? fps * BLUR_SUBS : fps), '-c:v', 'mjpeg', '-i', '-',
-       ...(blur ? ['-vf', `tmix=frames=${BLUR_SUBS},select=eq(mod(n\\,${BLUR_SUBS})\\,${BLUR_SUBS - 1}),setpts=N/(${fps}*TB)`, '-r', String(fps)] : []),
-       '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', tmp],
+      ['-y', '-loglevel', 'error',
+       ...(mixed
+         ? ['-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', `${width}x${height}`, '-framerate', String(fps), '-i', '-', '-vf', 'setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709']
+         : ['-f', 'image2pipe', '-framerate', String(blur ? fps * BLUR_SUBS : fps), '-c:v', 'mjpeg', '-i', '-',
+            '-vf', [...(blur ? [`tmix=frames=${BLUR_SUBS},select=eq(mod(n\\,${BLUR_SUBS})\\,${BLUR_SUBS - 1}),setpts=N/(${fps}*TB)`] : []), hdColour(!gif)].join(',')]),
+       ...(blur ? ['-r', String(fps)] : []),
+       '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p',
+       '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', tmp],
       { stdio: ['pipe', 'ignore', 'pipe'] },
     )
     let ffErr = ''
     ffmpeg.stderr?.on('data', (d) => (ffErr += d))
     const closed = new Promise<number>((resolve) => ffmpeg!.on('close', (c) => resolve(c ?? 1)))
     ffmpeg.stdin?.on('error', () => {})
+    const failure = () => new Error(`ffmpeg failed: ${ffErr.trim().split('\n').pop()}`)
 
-    const send = async (jpg: Buffer) => {
-      if (!ffmpeg!.stdin!.write(jpg)) await new Promise((r) => ffmpeg!.stdin!.once('drain', r))
+    const send = async (data: Buffer, enc = ffmpeg!) => {
+      if (enc.exitCode !== null) throw failure()
+      if (enc.stdin!.write(data)) return
+      // Room in the pipe again, or ffmpeg gone (which would never drain).
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          enc.stdin!.off('drain', done)
+          enc.off('close', done)
+          resolve()
+        }
+        enc.stdin!.on('drain', done)
+        enc.on('close', done)
+      })
     }
-    for (let i = 0; i < info.times.length; i++) {
-      if (j.cancelled) throw new Error('cancelled')
+    // Runs ffmpeg on one stretch and hands its raw pictures to the encoder; they must be exactly the stretch's length.
+    const stretch = (args: string[], frames: number) => {
+      const p = spawn('ffmpeg', args, { stdio: ['pipe', 'pipe', 'pipe'] })
+      helpers.add(p)
+      let err = ''
+      p.stderr.on('data', (d) => (err = (err + d).slice(-4000)))
+      p.stdin.on('error', () => {})
+      const ended = new Promise<void>((resolve) => p.on('close', () => resolve()))
+      const poured = (async () => {
+        let bytes = 0
+        for await (const d of p.stdout) {
+          if (j.cancelled) throw new Error('cancelled')
+          bytes += (d as Buffer).length
+          await send(d as Buffer)
+        }
+        await ended
+        helpers.delete(p)
+        const got = bytes / ((width * height * 3) / 2)
+        if (got !== frames) throw new Error(`A stretch of the video came out ${got} frames long instead of ${frames}. ${err.trim().split('\n').pop()}`)
+      })()
+      poured.catch(() => {}) // reported where it is awaited
+      return { p, poured }
+    }
+    let part = 0
+    let drawing: ReturnType<typeof stretch> | null = null
+    let passed = 0 // frames of this drawn stretch sent on
+    // Every stretch of footage that comes next, up to the next frame to draw.
+    const pourFootage = async () => {
+      for (; parts[part]?.run; part++) {
+        const { run, from, to } = parts[part]
+        await stretch(footageArgs(files.get(run!.media)!, run!, fps), to - from).poured
+        j.done = rendered += to - from
+      }
+    }
+    let rendered = 0
+    // One finished frame: its picture or, with motion blur, its moments, each sent `times` times.
+    const render = async (w: number, i: number) => {
+      const { page, shoot } = pages[w]
       const n = blur ? blurSamples((await page.evaluate(`window.__studio.moving(${i}, ${SHUTTER})`)) as number) : 1
+      const shots: { jpg: Buffer; times: number }[] = []
       if (n > 1) {
         for (let k = 0; k < n; k++) {
           const sub = (k / (n - 1) - 0.5) * SHUTTER
           await page.evaluate(`window.__studio.renderFrame(${i}, ${sub}, ${k > 0})`)
-          const jpg = await page.screenshot({ type: 'jpeg', quality: 95 })
-          for (let c = 0; c < BLUR_SUBS / n; c++) await send(jpg)
+          shots.push({ jpg: await shoot(), times: BLUR_SUBS / n })
         }
         j.blurred = (j.blurred ?? 0) + 1
       } else {
         await page.evaluate(`window.__studio.renderFrame(${i})`)
-        const jpg = await page.screenshot({ type: 'jpeg', quality: 95 })
-        for (let k = 0; k < (blur ? BLUR_SUBS : 1); k++) await send(jpg)
+        shots.push({ jpg: await shoot(), times: blur ? BLUR_SUBS : 1 })
       }
-      j.done = i + 1
+      j.done = ++rendered
+      return shots
     }
+    if (mixed) await pourFootage()
+    await renderInOrder({
+      total: drawn.length,
+      workers: pages.length,
+      block: EXPORT_BLOCK,
+      ahead: pages.length * EXPORT_BLOCK * 2,
+      cancelled: () => j.cancelled,
+      render: (w, i) => render(w, drawn[i]),
+      write: async (_, shots) => {
+        if (mixed) {
+          const { from, to } = parts[part]
+          drawing ??= stretch(['-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'mjpeg', '-i', '-', '-vf', hdColour(true), '-f', 'rawvideo', '-'], to - from)
+          await Promise.race([send(shots[0].jpg, drawing.p), drawing.poured])
+          if (++passed < to - from) return
+          drawing.p.stdin.end()
+          await drawing.poured
+          drawing = null
+          passed = 0
+          part++
+          return pourFootage()
+        }
+        for (const s of shots) for (let k = 0; k < s.times; k++) await send(s.jpg)
+      },
+    })
+    // The other pages are done with; the first one stays for the thumbnail.
+    await Promise.all(browsers.filter((b) => b !== page.context().browser()).map((b) => b.close().catch(() => {})))
     // The thumbnail: the frame at the playhead, drawn by this same page.
     const thumbTmp = `${out}.thumb.png`
     if (!gif && j.thumbAt != null) await grabFrame(page, j.thumbAt, thumbTmp)
     ffmpeg.stdin!.end()
     const code = await closed
-    if (code !== 0) throw new Error(`ffmpeg failed: ${ffErr.trim().split('\n').pop()}`)
+    if (code !== 0) throw failure()
     // A GIF: the rendered frames, without sound, in two palette passes (see src/gif.ts).
     if (gif) {
       j.phase = 'gif'
@@ -1503,25 +1670,7 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
       j.state = 'done'
       return
     }
-    // Each clip's own sound comes from its recording's video file.
-    const sources: Parameters<typeof mixAudio>[4] = []
-    for (const s of info.audio.sources ?? []) {
-      // A take's mic.wav or system.wav, from its start.
-      if (s.file) {
-        const f = takeFile(RECORDINGS, s.media, s.file)
-        if (f) sources.push({ file: f, at: s.at, volume: s.volume, runs: s.runs, fadeIn: s.fadeIn, fadeOut: s.fadeOut, clean: s.clean, ducks: s.ducks, start: s.start ?? 0 })
-        continue
-      }
-      try {
-        const dir = path.join(RECORDINGS, s.media)
-        const ev = JSON.parse(fs.readFileSync(path.join(dir, 'events.json'), 'utf8')) as { video: { file: string } }
-        const f = path.join(dir, ev.video.file)
-        if (dir.startsWith(RECORDINGS + path.sep) && f.startsWith(dir + path.sep) && fs.existsSync(f))
-          sources.push({ file: f, at: s.at, volume: s.volume, runs: s.runs, fadeIn: s.fadeIn, fadeOut: s.fadeOut, clean: s.clean, ducks: s.ducks })
-      } catch {
-        /* a clip whose recording can't be read plays silent */
-      }
-    }
+    const sources = clipSources(info.audio)
     if (info.audio.tracks.length || sources.length) {
       j.phase = 'audio'
       await mixAudio(tmp, out, info.audio, info.times.length / fps, sources)
@@ -1542,6 +1691,7 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     j.state = 'done'
   } catch (e) {
     ffmpeg?.kill('SIGKILL')
+    for (const p of helpers) p.kill('SIGKILL')
     fs.rmSync(tmp, { force: true })
     fs.rmSync(`${out}.thumb.png`, { force: true })
     if (j.cancelled) j.state = 'cancelled'
@@ -1550,8 +1700,66 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
       j.error = e instanceof Error ? e.message : String(e)
     }
   } finally {
-    await browser?.close().catch(() => {})
+    await Promise.all(browsers.map((b) => b.close().catch(() => {})))
   }
+}
+
+// Each clip's own sound comes from its recording's video file.
+function clipSources(plan: AudioPlan) {
+  const sources: Parameters<typeof mixAudio>[4] = []
+  for (const s of plan.sources ?? []) {
+    // A take's mic.wav or system.wav, from its start.
+    if (s.file) {
+      const f = takeFile(RECORDINGS, s.media, s.file)
+      if (f) sources.push({ file: f, at: s.at, volume: s.volume, runs: s.runs, fadeIn: s.fadeIn, fadeOut: s.fadeOut, clean: s.clean, ducks: s.ducks, start: s.start ?? 0 })
+      continue
+    }
+    try {
+      const dir = path.join(RECORDINGS, s.media)
+      const ev = JSON.parse(fs.readFileSync(path.join(dir, 'events.json'), 'utf8')) as { video: { file: string } }
+      const f = path.join(dir, ev.video.file)
+      if (dir.startsWith(RECORDINGS + path.sep) && f.startsWith(dir + path.sep) && fs.existsSync(f))
+        sources.push({ file: f, at: s.at, volume: s.volume, runs: s.runs, fadeIn: s.fadeIn, fadeOut: s.fadeOut, clean: s.clean, ducks: s.ducks })
+    } catch {
+      /* a clip whose recording can't be read plays silent */
+    }
+  }
+  return sources
+}
+
+// Just the sound, as an M4A in outputs/: the video's own mix (same levels, fades and loudness), made
+// over a tiny blank picture that is then left out, so the two can't come out different.
+async function exportSound(name: string, origin: string) {
+  if (!fs.existsSync(CHROME)) throw new Error('Google Chrome was not found in /Applications.')
+  const browser = await chromium.launch({ executablePath: CHROME, headless: true })
+  let info: { frames: number; audio: AudioPlan }
+  try {
+    const page = await browser.newPage({ viewport: { width: 640, height: 400 }, deviceScaleFactor: 1 })
+    await page.goto(`${origin}/?export=${encodeURIComponent(name)}`)
+    await page.waitForFunction('window.__studio', null, { timeout: 30000 })
+    info = (await page.evaluate('(async () => { const s = window.__studio; await s.ready; return { frames: s.frameTimes(30).length, audio: s.audioPlan() } })()')) as typeof info
+  } finally {
+    await browser.close().catch(() => {})
+  }
+  const sources = clipSources(info.audio)
+  if (!info.audio.tracks.length && !sources.length) throw new Error('This project has no sound.')
+  fs.mkdirSync(OUTPUTS, { recursive: true })
+  let out = path.join(OUTPUTS, `${name}.m4a`)
+  for (let i = 2; fs.existsSync(out); i++) out = path.join(OUTPUTS, `${name}-${i}.m4a`)
+  const total = info.frames / 30
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'demo-studio-sound-'))
+  try {
+    const blank = path.join(dir, 'blank.mp4')
+    const mixed = path.join(dir, 'mixed.mp4')
+    await ffmpegRun(['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=black:size=16x16:rate=1:duration=${Math.ceil(total) + 1}`, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', blank], 'Making the sound file failed')
+    await mixAudio(blank, mixed, info.audio, total, sources)
+    await ffmpegRun(['-y', '-loglevel', 'error', '-i', mixed, '-map', '0:a', '-c', 'copy', '-movflags', '+faststart', out], 'Making the sound file failed')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+  const credits = creditsFor(info.audio)
+  if (credits.length) fs.writeFileSync(out.replace(/\.m4a$/, '-credits.txt'), `Music and sounds in ${path.basename(out)}\n\n${credits.join('\n')}\n`)
+  return { file: path.basename(out), credits }
 }
 
 // One frame of the finished video as a PNG in outputs/ (a thumbnail), drawn by the export's own
@@ -1635,6 +1843,13 @@ function exportPlugin(): Plugin {
             },
             (e: Error) => json(500, { error: e.message }),
           )
+          return
+        }
+        // Save sound as M4A: the finished video's sound on its own.
+        if (url.pathname === '/api/export/sound' && req.method === 'POST') {
+          const name = url.searchParams.get('name') ?? ''
+          if (!name || badName(name) || (!fs.existsSync(path.join(PROJECTS, `${name}.json`)) && !hasRecording(name))) return json(404, { error: 'Project not found.' })
+          exportSound(name, `http://${req.headers.host}`).then((r) => json(200, r), (e: Error) => json(500, { error: e.message }))
           return
         }
         if (url.pathname === '/api/export/reveal' && req.method === 'POST') {

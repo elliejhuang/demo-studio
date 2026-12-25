@@ -44,12 +44,12 @@ Two separate numbers, where Height and Y now do both jobs:
 - The five browser recordings: one header, no strip of the old one, preview and export the same.
 - Imports at 16:9, 4:3, 9:16 and very wide, in both modes.
 - A zoom, a click ripple and a blur box land on the same pixels before and after.
-- The Markbot projects (Y set to -216 by hand) look exactly the same.
+- Older projects (Y set to -216 by hand) look exactly the same.
 
 ## Limits
 
 - Only the top edge. A browser window floating on a desktop needs a crop on all four sides: a later step.
-- Detection was tried only on Ellie's Chrome with the bookmarks bar on, not Safari, Arc, full screen or whole-display recordings.
+- Detection was tried only on the owner's Chrome with the bookmarks bar on, not Safari, Arc, full screen or whole-display recordings.
 
 ## Decided
 

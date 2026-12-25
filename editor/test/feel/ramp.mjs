@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Demo Studio "Ramp layout" test: Ellie's list from 17 Dec, made measurable, with thresholds taken
-// from the Ramp / Jaezen "Glass" recordings (docs/design-refs/ramp-a.md, ramp-b.md) and her
+// Demo Studio "Ramp layout" test: the owner's list from 17 Dec, made measurable, with thresholds taken
+// from the Ramp / Jaezen "Glass" recordings (notes not in this repo) and her
 // screenshot of iMovie. FROZEN: fix the interface, not the numbers. Run: npm run test:ramp
 // Starts its own Vite on a free port, makes two fixture projects (16:9 and 9:16, zz-ramp-*,
 // deleted at the end) and blocks writes to real projects. Same line format as feel.mjs.
@@ -183,7 +183,7 @@ const checks = [
     await page.mouse.wheel(0, 400)
     await sleep(400)
     const y1 = await ev(() => window.scrollY + document.querySelector('main').scrollTop)
-    // 20 Dec (Ellie): nothing sits below the timeline any more (Audio and Auto zoom moved into the
+    // 20 Dec (the owner): nothing sits below the timeline any more (Audio and Auto zoom moved into the
     // column), so with no room to scroll the page must simply not need to; the timeline is still in no scroll box.
     return [(r0.room <= 1 || y1 - r0.y >= T.scrollMin) && !r0.inner.length, `moved ${(y1 - r0.y).toFixed(0)}px (room ${r0.room}px); inner scrollers: ${r0.inner.join(', ') || 'none'}`]
   }],
@@ -191,7 +191,7 @@ const checks = [
     const r = await ev(() => { const bad = []; for (const e of [document.documentElement, document.body, ...document.querySelectorAll('*')]) { const cs = getComputedStyle(e); if (!/(auto|scroll|overlay)/.test(cs.overflowY + cs.overflowX)) continue; if (e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1) continue; const wk = getComputedStyle(e, '::-webkit-scrollbar'); const hidden = cs.scrollbarWidth === 'none' || wk.display === 'none' || parseFloat(wk.width) === 0; if (!hidden) bad.push(e.tagName.toLowerCase() + (e.className && typeof e.className === 'string' ? '.' + e.className.split(' ')[0] : '')) } return bad })
     return [!r.length, r.length ? `visible: ${[...new Set(r)].slice(0, 5).join(', ')}` : 'none visible']
   }],
-  // 20 Dec 2026, Ellie: the light timeline "doesn't need the gray box … just stretch the whole
+  // 20 Dec 2026, the owner: the light timeline "doesn't need the gray box … just stretch the whole
   // way". With no box (no fill, no outline) there are no corners to keep; nothing on it may be
   // sticky either way. The dark timeline keeps its box and this whole check.
   ['Timeline keeps its rounded corners', `radius ≥${T.radiusMin}px on all four corners (when it has a box), nothing sticky on it, corners cut at any scroll`, async () => {
@@ -229,7 +229,7 @@ const checks = [
     return [g.n >= 2 && g.m >= T.clipGapMin, `${g.m.toFixed(1)}px between ${g.n} clips`]
   }],
   ['Neutral grey page, white panels', 'page bg light grey (R−B ≤3, L 0.90–0.97); sidebar the same family; panels white', async () => {
-    // 20 Dec (Ellie): Audio is a settings page in Edit's column now; open it so its panel is there to measure.
+    // 20 Dec (the owner): Audio is a settings page in Edit's column now; open it so its panel is there to measure.
     await page.evaluate(() => document.querySelector('button[aria-label^="Audio settings"]')?.click()); await sleep(300)
     const r = await ev(() => { const bg = window.__r.parse(getComputedStyle(document.body).backgroundColor); const side = window.__r.parse(getComputedStyle(document.querySelector('aside')).backgroundColor); const panel = document.querySelector('section.panel, details.panel'); const pb = panel && window.__r.parse(getComputedStyle(panel).backgroundColor); return { bg, side, pb, bgL: window.__r.hsl(bg).l } }, null)
     const [lo, hi] = T.pageBgLight
@@ -282,8 +282,8 @@ const checks = [
     const rs = Math.max(...rights) - Math.min(...rights)
     return [spread <= T.alignTol && rs <= T.alignTol, `left edges ${lefts.map((v) => v.toFixed(1)).join(' / ')} (spread ${spread.toFixed(1)}); right edges ${rights.map((v) => v.toFixed(1)).join(' / ')}; How it works x ${r.help ? r.help.x.toFixed(1) : 'n/a'}`]
   }],
-  ['Alignment: editor column', `timeline and panels share both edges (±${T.alignTol}px); the video sits right, next to the icon column (20 Dec, Ellie: was centred); side columns start level with the video`, async () => {
-    const r = await ev(() => { const q = (e) => window.__r.rect(e); const panels = [...document.querySelectorAll('section.panel, details.panel')].filter((e) => !e.closest('.side-col')).map(q); /* 20 Dec (Ellie): Audio and Auto zoom moved into the left column, which has its own edges (ramp 25) */ const l = document.querySelector('.side-col.left > *'), rr = document.querySelector('.side-col.right > *'); return { s: q(document.querySelector('.stage-wrap')), t: q(document.querySelector('.timeline.ptl')), panels, lt: l && q(l).y, rt: rr && q(rr).y, rc: document.querySelector('.side-col.right') && q(document.querySelector('.side-col.right')).x } })
+  ['Alignment: editor column', `timeline and panels share both edges (±${T.alignTol}px); the video sits right, next to the icon column (20 Dec, the owner: was centred); side columns start level with the video`, async () => {
+    const r = await ev(() => { const q = (e) => window.__r.rect(e); const panels = [...document.querySelectorAll('section.panel, details.panel')].filter((e) => !e.closest('.side-col')).map(q); /* 20 Dec (the owner): Audio and Auto zoom moved into the left column, which has its own edges (ramp 25) */ const l = document.querySelector('.side-col.left > *'), rr = document.querySelector('.side-col.right > *'); return { s: q(document.querySelector('.stage-wrap')), t: q(document.querySelector('.timeline.ptl')), panels, lt: l && q(l).y, rt: rr && q(rr).y, rc: document.querySelector('.side-col.right') && q(document.querySelector('.side-col.right')).x } })
     const xs = [r.t.x, ...r.panels.map((p) => p.x)], rs = [r.t.r, ...r.panels.map((p) => p.r)]
     const spread = Math.max(...xs) - Math.min(...xs), rspread = Math.max(...rs) - Math.min(...rs)
     const dCentre = Math.abs((r.rc ?? r.t.r) - r.s.r) > 16 || (r.rc ?? r.t.r) < r.s.r ? 99 : 0
@@ -292,7 +292,7 @@ const checks = [
   }],
   ['Find sounds opens in place', `search grows out of the button in ${T.findMs[0]}–${T.findMs[1]}ms, ≥${T.findGrowth}× wider, anchored, nothing below moves`, async () => {
     await open(WIDE)
-    // 20 Dec (Ellie): Find sounds is on the Audio settings page, reached by the arrow on the Sound row.
+    // 20 Dec (the owner): Find sounds is on the Audio settings page, reached by the arrow on the Sound row.
     await page.evaluate(() => document.querySelector('button[aria-label^="Audio settings"]')?.click()); await sleep(300)
     const btn = await page.evaluateHandle(() => [...document.querySelectorAll('button')].find((b) => /^Find sounds/.test(b.textContent.trim())))
     const ok0 = await btn.evaluate((b) => !!b)
@@ -338,7 +338,7 @@ const checks = [
     })
     const spread = (a) => Math.max(...a) - Math.min(...a)
     const sb = spread(r.map((x) => x.box)); const st = spread(r.map((x) => x.text).filter((x) => x != null))
-    // 21 Dec (Ellie): the project name no longer sits above Edit/Style beside the video, so 8 items, not 9.
+    // 21 Dec (the owner): the project name no longer sits above Edit/Style beside the video, so 8 items, not 9.
     return [r.length >= 8 && sb <= T.alignTol && st <= T.alignTol, `${r.length} items; box left spread ${sb.toFixed(1)}px, text left spread ${st.toFixed(1)}px`]
   }],
   ['Alignment: right column', 'every control in the right column shares one right edge (±1px)', async () => {
@@ -624,7 +624,7 @@ async function main() {
       return route.continue()
     })
     page = await ctx.newPage()
-    // TIMELINE_THEME=light runs the checks on the light timeline (Ellie's), dark is the default.
+    // TIMELINE_THEME=light runs the checks on the light timeline (the owner's), dark is the default.
     if (process.env.TIMELINE_THEME) await page.addInitScript((t) => localStorage.setItem('demo-studio:timeline-theme', t), process.env.TIMELINE_THEME)
     await open(WIDE)
     if (process.env.RAMP_SHOT) await page.screenshot({ path: process.env.RAMP_SHOT })

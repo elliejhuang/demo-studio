@@ -332,7 +332,7 @@ export function AudioPanel(props: {
           })}
         </ul>
       )}
-      {finding === k && <p className="muted small audio-note">Free Creative Commons audio from Openverse. CC BY needs a credit, saved next to your export.</p>}
+      {finding === k && results && <p className="muted small audio-note">Free Creative Commons audio from Openverse. CC BY needs a credit, saved next to your export.</p>}
     </>
   )
 
@@ -427,7 +427,8 @@ export function AudioPanel(props: {
         <div className="audio-row">
           <span className="audio-label">Sounds</span>
           {finder('sound')}
-          {importButton('sound')}
+          {/* The open search takes the whole line: beside it, this button wrapped onto a second one. */}
+          {finding !== 'sound' && importButton('sound')}
         </div>
         {below('sound')}
         {sounds.length > 0 && (
@@ -457,8 +458,8 @@ export function AudioPanel(props: {
                   ) : (
                     <>
                       {props.onPlaceSound && (
-                        <button className="reset-btn" title="Put this sound at the playhead" onClick={() => props.onPlaceSound?.(id)}>
-                          Add at playhead
+                        <button className="reset-btn audio-icon" aria-label={`Add ${item.title} at the playhead`} title="Add at the playhead" onClick={() => props.onPlaceSound?.(id)}>
+                          <PlusGlyph />
                         </button>
                       )}
                       <button className="reset-btn audio-icon" aria-label={`Remove ${item.title} from your sounds`} title="Remove from your sounds" onClick={() => void remove(item)}>
@@ -497,6 +498,14 @@ function SearchGlyph() {
     <svg className="audio-search-glyph" viewBox="0 0 14 14" width="14" height="14" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round">
       <circle cx="6.25" cy="6.25" r="4" />
       <path d="M9.25 9.25 12 12" />
+    </svg>
+  )
+}
+
+function PlusGlyph() {
+  return (
+    <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden>
+      <path d="M6 2v8M2 6h8" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
     </svg>
   )
 }

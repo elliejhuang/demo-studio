@@ -89,6 +89,11 @@ main {
   width: 100%;
   height: 100%;
 }
+/* A video keeps its own shape by default, so when its box lands between two pixels it leaves a 1 px strip
+   where the black behind shows. The box already has the recording's shape: fill it. */
+.stage [data-frame-media] > video {
+  object-fit: fill;
+}
 .stage canvas {
   pointer-events: none;
 }
@@ -283,6 +288,10 @@ main {
   display: flex;
   gap: 8px;
   margin-top: 8px;
+}
+.chips button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 .chips button.on {
   background: #e5e5e5;
@@ -1741,6 +1750,15 @@ details.fold > summary .small {
   z-index: 100;
   width: 260px;
 }
+/* The toolbar's menus are as wide as they need to be, and scroll in a very short window. */
+.floating-card:has(> .text-menu) {
+  width: max-content;
+  max-width: calc(100vw - 16px);
+}
+.floating-card > .text-menu {
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+}
 .floating-card .pin-note,
 .floating-card .pin-form {
   position: static;
@@ -1982,6 +2000,7 @@ details.fold > summary .small {
   padding: 0;
   color: #4e4e4e;
 }
+.text-font select.select,
 .panel.audio select.select {
   appearance: none;
   height: 28px;
@@ -1999,6 +2018,7 @@ details.fold > summary .small {
   text-overflow: ellipsis;
   cursor: pointer;
 }
+.text-font select.select:hover,
 .panel.audio select.select:hover {
   background-color: #e5e5e5;
 }
@@ -2198,7 +2218,12 @@ details.fold > summary .small {
 .ov {
   position: absolute;
   visibility: hidden; /* the paint loop shows each one at its moment */
-  white-space: pre;
+  /* Lines break where you break them, and only text wider than the whole frame wraps by itself
+     (--area-w: the recording area's share of the frame's width). */
+  white-space: pre-wrap;
+  width: max-content;
+  max-width: calc(96cqw / var(--area-w, 1));
+  overflow-wrap: anywhere;
   line-height: 1.2;
   letter-spacing: -0.01em;
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -2324,6 +2349,10 @@ details.fold > summary .small {
   grid-template-columns: repeat(3, auto);
   justify-content: space-between;
   margin-top: 10px;
+}
+/* The text pop-up's Spacing wraps to a second row, under Size. */
+.text-pop .pop-trio {
+  row-gap: 10px;
 }
 
 
@@ -3759,7 +3788,7 @@ body.box-dragging * {
 .ov .ov-sub {
   display: block;
   font-size: 0.68em;
-  font-weight: 450;
+  font-weight: var(--ov-sub-weight, 450);
   opacity: 0.82;
 }
 
@@ -3996,7 +4025,7 @@ body.box-dragging * {
   overflow-x: clip;
   overflow-clip-margin: 3px;
 }
-/* 20 Dec (Ellie: "don't cut off the purple line on the edge"): the rows are clipped by one box that reaches 4px
+/* 20 Dec (the owner: "don't cut off the purple line on the edge"): the rows are clipped by one box that reaches 4px
    past each end of the track, so a selected clip's 2px outline at the first or last edge shows whole. The rows
    inside keep the track's width. */
 .ptl .tl-rows {
@@ -4558,7 +4587,8 @@ aside[hidden] {
 .mode-bar .title-btn,
 .mode-bar .title-input {
   min-width: 0;
-  flex-shrink: 1;
+  /* The name gives way long before the buttons do: a long one pushed Export off a small window. */
+  flex-shrink: 1000;
 }
 .mode-bar .mode-tabs {
   flex-shrink: 0;
@@ -6210,6 +6240,10 @@ details.more > .fields {
 .tools-menu .chips.mini button:hover:not(.on) {
   background: #e5e5e5;
 }
+.tools-menu .chips.mini button:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 1px;
+}
 .tools-menu .chips.mini button.on {
   background: #e5e5e5;
   color: #3a3ab8;
@@ -6570,7 +6604,7 @@ details.more > .fields {
   transform: translateX(-100%);
 }
 
-/* ---- Polish pass (Jaezen references; see docs/design-refs and test/feel/polish.mjs) ----------
+/* ---- Polish pass (Jaezen references; see test/feel/polish.mjs) ----------
    Controls ease between states in 150ms, ease-out, never overshooting. Menus enter with opacity
    and a small scale from their top edge. One solid-purple button per screen (Export); Import
    media is a quiet white pill with a hairline ring. */
@@ -7009,7 +7043,7 @@ aside li.active {
 }
 
 /* ---- 20 Dec: one even outline, zooms readable at rest, playhead on top ----
-   Ellie: every selected block (clip, zoom, speed, text, sound, layer) has the same plain purple
+   the owner: every selected block (clip, zoom, speed, text, sound, layer) has the same plain purple
    outline all the way round, like iMovie's: no thicker bars at its ends. The ends are still
    there to drag (the cursor shows it), they just draw nothing. */
 .timeline.ptl .ptl-clip .edge.bar::after {
@@ -7296,4 +7330,143 @@ aside li.active {
 .export-result {
   display: flex;
   gap: 8px;
+}
+
+/* ---- First minute (23 Dec): the main area before any project, the hint on the video while Comment
+   waits for a click, and how far an export is, in Export's own slot. ---- */
+.first-run {
+  margin: auto;
+  box-sizing: border-box;
+  width: min(480px, 100%);
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 40px 32px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(28, 27, 24, 0.08);
+  text-align: center;
+  transition: box-shadow 160ms ease-out;
+}
+.first-run.over {
+  box-shadow: 0 0 0 2px #5b5bf0;
+}
+.first-run-art {
+  width: 48px;
+  height: 48px;
+  fill: none;
+  stroke: #5b5bf0;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.first-run h2 {
+  margin: 0;
+  color: #1a1a1a;
+  font-size: 18px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.first-run p {
+  margin: 0;
+  color: #676767;
+  font-size: 13px;
+}
+.first-run .btn.primary {
+  height: 36px;
+  margin: 12px 0 20px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease-out;
+}
+.first-run .btn.primary:hover:not(:disabled) {
+  background: #4a4adf;
+}
+.first-run .btn.primary:focus-visible {
+  outline: 2px solid #5b5bf0;
+  outline-offset: 2px;
+}
+.first-run-rec {
+  display: grid;
+  gap: 8px;
+  width: min(360px, 100%);
+}
+.first-run .first-run-private {
+  margin-top: 16px;
+}
+.stage-hint {
+  position: absolute;
+  z-index: 41;
+  top: 12px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  max-width: calc(100% - 24px);
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 4px 16px rgba(20, 20, 40, 0.18);
+  color: #1a1a1a;
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+  animation: stage-hint-in 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.stage-hint-esc {
+  flex: none;
+  color: #676767;
+}
+@keyframes stage-hint-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+}
+.export-where {
+  margin: -8px 0 0;
+  color: #676767;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.export-run > span {
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+  transition: opacity 120ms ease-out;
+}
+.export-pct {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.export-cross,
+.export-run:is(:hover, :focus-visible) .export-pct {
+  opacity: 0;
+}
+.export-run:is(:hover, :focus-visible) .export-cross {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage-hint {
+    animation: none;
+  }
+}
+
+/* Font shares Spacing's row in the text pop-up and fills the space beside it. */
+.text-pop .text-font {
+  grid-column: 2 / -1;
+}
+.text-pop .text-font select.select {
+  width: 100%;
+  max-width: none;
+  margin-top: 0;
 }

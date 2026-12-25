@@ -1,0 +1,21 @@
+/* A window taller than 900px (tallLayout.ts). All of it works out to nothing at 900 and below. */
+/* The room under the timeline closes up from 40px to 16px, and the editor reaches the bottom of the window.
+   It eases in over the first 100px so a short timeline's box doesn't jump. */
+body main:has(> .preview) {
+  padding-bottom: clamp(16px, calc(940px - 100vh), 40px);
+}
+.preview {
+  min-height: clamp(0px, calc((100vh - 900px) * 10), calc(100vh - 32px));
+}
+.preview > .work {
+  flex: 1 0 auto;
+}
+.preview > .work > .timeline.ptl {
+  flex: 1 0 auto;
+}
+/* Tall and narrow: the columns are above the video, so Style (and an open Audio or Auto zoom) go
+   right under it, not below a timeline that now reaches the bottom of the window. */
+.preview.tall:not(.sides) > .work > .style-narrow,
+.preview.tall:not(.sides) > .work > .edit-settings:has([aria-expanded='true']) {
+  order: -1;
+}

@@ -31,6 +31,7 @@ ok()   { echo "  ${GREEN}✓${OFF} $1"; }
 bad()  { echo "  ${RED}✗${OFF} $1"; MISSING=1; }
 hint() { echo "      ${DIM}$1${OFF}"; }
 MISSING=0
+NEED_BREW=0
 
 echo "${BOLD}Demo Studio setup${OFF}"
 echo
@@ -49,7 +50,8 @@ else
 fi
 
 # Xcode Command Line Tools (swiftc)
-if command -v swiftc >/dev/null 2>&1; then
+# macOS ships a stand-in swiftc even without the tools, so ask xcode-select whether they are really there.
+if xcode-select -p >/dev/null 2>&1 && command -v swiftc >/dev/null 2>&1; then
   ok "Swift compiler (Xcode Command Line Tools)"
 else
   bad "Xcode Command Line Tools not found"
@@ -71,10 +73,12 @@ if command -v node >/dev/null 2>&1; then
   else
     bad "Node $NODE_V is too old (need 20.19+ or 22.12+)"
     hint "install with: brew install node"
+    NEED_BREW=1
   fi
 else
   bad "Node not found"
   hint "install with: brew install node"
+  NEED_BREW=1
 fi
 
 # ffmpeg (MP4 export)
@@ -83,6 +87,7 @@ if command -v ffmpeg >/dev/null 2>&1; then
 else
   bad "ffmpeg not found (needed for MP4 export)"
   hint "install with: brew install ffmpeg"
+  NEED_BREW=1
 fi
 
 # Google Chrome (export renders frames in headless Chrome)
@@ -91,6 +96,11 @@ if [ -d "/Applications/Google Chrome.app" ]; then
 else
   bad "Google Chrome not found in /Applications (needed for MP4 export)"
   hint "download from https://www.google.com/chrome/"
+fi
+
+if [ "$NEED_BREW" -eq 1 ] && ! command -v brew >/dev/null 2>&1; then
+  echo
+  echo "  \"brew\" is Homebrew, which this Mac doesn't have. Get it first from https://brew.sh"
 fi
 
 if [ "$MISSING" -eq 1 ]; then

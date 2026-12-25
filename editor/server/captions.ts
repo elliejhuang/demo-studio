@@ -28,6 +28,11 @@ function whisperBin() {
   return c.find((f) => fs.existsSync(f)) ?? 'whisper-cli'
 }
 
+function hasWhisper(): boolean {
+  const bin = whisperBin()
+  return bin.includes(path.sep) ? fs.existsSync(bin) : (process.env.PATH ?? '').split(path.delimiter).some((d) => fs.existsSync(path.join(d, bin)))
+}
+
 // The model: $DEMO_STUDIO_WHISPER_MODEL, else models/ggml-base.en.bin at the repo root. A git
 // worktree under .claude/worktrees/ also looks in the main checkout's models/ (it's git-ignored,
 // so worktrees don't have their own).
@@ -164,14 +169,16 @@ export function captionsPlugin(opts: { recordings: string }): Plugin {
         const src = speechSource(dir)
         if (!src) return reply(200, { words: [], source: null })
         const model = whisperModel(root)
-        if (!model) return reply(500, { error: 'The speech model is missing (models/ggml-base.en.bin).' })
+        if (!model) return reply(500, { error: 'The speech model is missing (models/ggml-base.en.bin). The README’s “Captions” part has the command to get it.' })
+        if (!hasWhisper()) return reply(500, { error: 'Hearing speech needs whisper.cpp, which isn’t on this Mac. In Terminal: brew install whisper-cpp' })
         const started = Date.now()
         transcribe(src.file, model, (p) => progress.set(name, p)).then(
           (words) => {
             progress.delete(name)
             const off = src.offset
+            const late = (t: number) => Math.round((t + off) * 1000) / 1000
             reply(200, {
-              words: off ? words.map((w) => ({ ...w, t: Math.round((w.t + off) * 1000) / 1000, end: Math.round((w.end + off) * 1000) / 1000 })) : words,
+              words: off ? words.map((w) => ({ ...w, t: late(w.t), end: late(w.end), ...(w.at === undefined ? {} : { at: late(w.at) }) })) : words,
               source: src.kind,
               seconds: Math.round((Date.now() - started) / 100) / 10,
             })

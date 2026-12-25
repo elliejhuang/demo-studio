@@ -164,3 +164,11 @@ export function trimEdge(base: EditState, which: 'start' | 'end', next: number):
   if (which === 'end' && next > t0) cuts = subtractRange(cuts, t0, next)
   return normalizeTrim({ ...base, cuts, trim: { ...base.trim, [which]: next } })
 }
+
+// The parts of a to b that aren't cut already.
+export function uncut(cuts: Section[], a: number, b: number) {
+  let parts = b > a ? [{ a, b }] : []
+  for (const c of cuts)
+    parts = parts.flatMap((p) => (c.end <= p.a || c.start >= p.b ? [p] : [...(c.start > p.a ? [{ a: p.a, b: c.start }] : []), ...(c.end < p.b ? [{ a: c.end, b: p.b }] : [])]))
+  return parts
+}

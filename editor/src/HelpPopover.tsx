@@ -22,6 +22,7 @@ const SHORTCUTS: [string, string][] = [
   ['← →', 'Frame (⇧ 1 s)'],
   [', .', 'Nudge a frame (⇧ 10)'],
   ['I O', 'Range in, out'],
+  ['E', 'Pick what’s here (again: next)'],
   ['X', 'Range: the clip'],
   ['⌥X', 'Clear range'],
   ['⌥[ ⌥]', 'Trim to playhead'],
@@ -52,7 +53,7 @@ const FILES: [string, string][] = [
 
 // A command you click to copy. Where the browser won't allow that, the command is selected
 // instead, ready for ⌘C.
-function Cmd({ cmd }: { cmd: string }) {
+export function Cmd({ cmd }: { cmd: string }) {
   const [state, setState] = useState<'idle' | 'copied' | 'select'>('idle')
   const timer = useRef<number | undefined>(undefined)
   const code = useRef<HTMLElement>(null)
@@ -104,8 +105,9 @@ export function HelpPopover({ from, onClose }: { from: DOMRect; onClose: () => v
     const w = ref.current?.offsetWidth ?? 340
     setPlace({ left: Math.max(m, Math.min(from.left, window.innerWidth - w - m)), bottom: window.innerHeight - from.top + m, maxHeight: Math.max(160, from.top - 2 * m) })
   }, [from])
+  // The button that opened it, noted before the card takes the focus (an effect here can run twice, and would then note the card).
+  const [back] = useState(() => document.activeElement as HTMLElement | null)
   useEffect(() => {
-    const back = document.activeElement as HTMLElement | null
     ref.current?.focus({ preventScroll: true })
     // Esc closes the card and nothing else (it doesn't also clear the timeline's selection).
     const key = (e: KeyboardEvent) => {
@@ -129,7 +131,7 @@ export function HelpPopover({ from, onClose }: { from: DOMRect; onClose: () => v
       window.removeEventListener('resize', gone)
       if (document.activeElement === document.body || ref.current?.contains(document.activeElement)) back?.focus?.()
     }
-  }, [])
+  }, [back])
   return (
     <section ref={ref} className={`help-pop ${leaving ? 'leaving' : ''}`} style={place} role="dialog" aria-label="How it works" tabIndex={-1}>
       <header>
@@ -141,7 +143,7 @@ export function HelpPopover({ from, onClose }: { from: DOMRect; onClose: () => v
         </button>
       </header>
 
-      <p className="help-loop">Record or import → edit → comment → Send to agent → Export.</p>
+      <p className="help-loop">Record or import → edit → Export.</p>
 
       <h3>Get going</h3>
       <p className="help-muted">In Terminal, in the Demo Studio folder:</p>

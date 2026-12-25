@@ -1,4 +1,4 @@
-// Browser Y offset (editor/src/frameRect.ts). Ellie, 20 Dec 2026: Y = 0 puts the bar right on top of the
+// Browser Y offset (editor/src/frameRect.ts). The owner, 20 Dec 2026: Y = 0 puts the bar right on top of the
 // recording, -1 overlaps it by 1 px, -2 by 2 px; positive leaves a gap. The preview and the export share this.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -44,7 +44,7 @@ test('no bar: the recording is just fitted', () => {
 test('bar contents: same size up to the usual height, then grow with it', () => {
   const at = (barPx: number) => frameRect({ areaAspect: 16 / 9, videoW: 2944, videoH: 1656, barPx, y: 0 }).grow
   assert.equal(at(120), 1)
-  assert.equal(at(216), 1) // the Markbot film's bar keeps its look
+  assert.equal(at(216), 1) // a usual bar keeps its look
   assert.ok(Math.abs(at(2944 * BAR_OF_WIDTH) - 1) < 1e-9)
   assert.ok(Math.abs(at(496) - 496 / (2944 * BAR_OF_WIDTH)) < 1e-9)
   assert.equal(at(100000), MAX_BAR_GROW)

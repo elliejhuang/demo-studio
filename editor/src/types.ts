@@ -31,6 +31,7 @@ import type { ClipAudio } from './detach'
 import type { DeviceFrame } from './device'
 import type { ClipColor, Fades, Transition } from './vlog'
 import { migrateProject as migrate } from './sequence.js'
+import { tidyProject } from './tidy'
 
 // Where a video is in review. The Phase 3 agent loop moves it between these.
 export type ReviewStatus = 'draft' | 'in_review' | 'changes_requested' | 'approved'
@@ -169,7 +170,8 @@ export interface ReviewComment {
 // Any saved file (version 1, 2 or 3) as version 3. Version 1 and 2 files edit the one
 // recording named like the project. See sequence.js.
 export function migrateProject(raw: unknown, name: string, duration?: number): ProjectFile | null {
-  return migrate(raw, name, duration)
+  const p = migrate(raw, name, duration)
+  return p && tidyProject(p)
 }
 
 // One saved snapshot in a recording's version history.

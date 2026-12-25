@@ -194,7 +194,7 @@ export function captionLook(style: CaptionStyle): Partial<TextOverlay> {
   return { ...s.look, color: undefined, shadow: undefined }
 }
 
-export function makeCaptions(lines: Line[], opts: { style?: CaptionStyle; lowercase?: boolean; id?: () => string } = {}): TextOverlay[] {
+export function makeCaptions(lines: Line[], opts: { style?: CaptionStyle; lowercase?: boolean; font?: string; id?: () => string } = {}): TextOverlay[] {
   const id = opts.id ?? (() => Math.random().toString(36).slice(2, 10))
   const look = (CAPTION_STYLES.find((x) => x.id === opts.style) ?? CAPTION_STYLES[0]).look
   return lines.map((l) => ({
@@ -205,6 +205,7 @@ export function makeCaptions(lines: Line[], opts: { style?: CaptionStyle; lowerc
     ...CAPTION_BASE,
     ...look,
     ...(opts.lowercase ? { lowercase: true as const } : {}),
+    ...(opts.font ? { font: opts.font } : {}),
   }))
 }
 

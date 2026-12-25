@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Demo Studio "friction pass" test (Ellie, 21 Dec 2026). Spec: test/feel/friction-spec.md (its top "scope" section
+// Demo Studio "friction pass" test (the owner, 21 Dec 2026). Spec: test/feel/friction-spec.md (its top "scope" section
 // overrides the item details). Items 1, 2, 3, 4, 5, 6 and 8; item 7 is not in this pass.
 // FROZEN: fix the interface, not the checks. Run: npm run test:friction
 // FR_ONLY=<n>[,<n>] runs only those items. Own Vite on a free port (never 5173). Fixtures are zz-friction-* projects,
@@ -305,7 +305,7 @@ const checks = [
     await sleep(300)
     const d = await snap()
     MOCK.exp = { state: 'done', name: P.main, file: `${P.main}.mp4` }
-    // 21 Dec (Ellie approved): Finder/Copy moved into the Export panel, so "finished" is also Export's done state.
+    // 21 Dec (the owner approved): Finder/Copy moved into the Export panel, so "finished" is also Export's done state.
     const done = await until(() => !!document.querySelector('button[aria-label="Show in Finder"], button[aria-label="Export"][title^="Exported"]'), null, 8000)
     if (!done) fails.push('no "Show in Finder" after the export finished')
     await sleep(300)

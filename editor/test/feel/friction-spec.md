@@ -1,14 +1,14 @@
 # Friction pass: scope (orchestrator, overrides the items below where they differ)
 
 In this pass: items 1, 2, 3, 4, 5, 6, 8, with these changes:
-- 2: KEEP the Sound row's chevron "Audio settings: music and sounds" (Ellie chose it). Add the "Music" row, open the search focused, and add the "From my Mac" label. Drop the acceptance line "button.tool-more[aria-label^=Audio] count is 0".
+- 2: KEEP the Sound row's chevron "Audio settings: music and sounds" (the owner chose it). Add the "Music" row, open the search focused, and add the "From my Mac" label. Drop the acceptance line "button.tool-more[aria-label^=Audio] count is 0".
 - 3: on-screen rule only. Drop "at most 6 fields". Popovers must stay inside the viewport with every input visible.
 - 4: icon column stability only. Export progress, Finder and Copy take Export's own slot, so Versions and Export keep their y within 1px before, during and after an export. Do NOT move Skimming, Snapping, Undo or Light timeline. Do NOT merge Saved. Drop those acceptance lines.
-- 7: NOT this pass. It conflicts with frozen test:youtube Y6, and with the Look/column-height question waiting on Ellie.
+- 7: NOT this pass. It conflicts with frozen test:youtube Y6, and with the Look/column-height question waiting on the owner.
 
 # Demo Studio friction pass: spec (dogfood at 1440x900, 21 Dec 2026)
 
-Method: first-time-user run in Chrome against `vite --port 5193` in the `feat/friction-pass` worktree, fixture `zz-friction-main` (20 s, 1280x720, with audio). Screenshots in `/private/tmp/claude-503/s/910917109452/scratchpad/dogfood/` (01 to 51). Fixtures, outputs/ and the library entry were removed afterwards.
+Method: first-time-user run in Chrome against `vite --port 5193` in the `feat/friction-pass` worktree, fixture `zz-friction-main` (20 s, 1280x720, with audio). Its screenshots (01 to 51) were not kept. Fixtures, outputs/ and the library entry were removed afterwards.
 
 ## Click count (1440x900)
 | Task | Actions | Notes |
@@ -102,7 +102,7 @@ Method: first-time-user run in Chrome against `vite --port 5193` in the `feat/fr
 **Problem.** At 1280x800 with Style, Canvas and More open, `.acc-scroll.more` has `clientHeight 136` against `scrollHeight 216`. The Gradient, Solid, Image row and the colour dots are cut off and need an inner scroll, while 400 px below the panel is empty (screenshot 41). The ratios 1:1 and 4:5 are hidden behind "More" in any case.
 
 **Fix.** Show Auto, 16:9, 9:16, 1:1, 4:5 in one row (text and a small icon, 5 x about 56 px in 300 px). Remove the "More" disclosure. Remove the inner scroll cap on `.acc-scroll` for Canvas.
-- Heads-up: `npm run test:youtube` check Y6 depends on `[data-ratios-more]` and is frozen. Removing it changes that check, so tell Ellie which check and why. A fallback that keeps the hook: keep the button, but remove the cap so the opened body grows the panel.
+- Heads-up: `npm run test:youtube` check Y6 depends on `[data-ratios-more]` and is frozen. Removing it changes that check, so tell the owner which check and why. A fallback that keeps the hook: keep the button, but remove the cap so the opened body grows the panel.
 
 **Acceptance.** At 1280x800 and 1440x900, open Style then Canvas:
 - Buttons with text "Auto", "16:9", "9:16", "1:1", "4:5" are all visible with no click on More.

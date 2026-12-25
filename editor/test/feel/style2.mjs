@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Demo Studio "style pass 2" test: Ellie's 20 Dec follow-up (accordion Style sections, timeline in Style,
+// Demo Studio "style pass 2" test: the owner's 20 Dec follow-up (accordion Style sections, timeline in Style,
 // tidier Frame/Canvas/Look, browser bar that touches the recording, no clipped purple line) made measurable.
 // Spec: test/feel/style2-spec.md. FROZEN: fix the interface, not the numbers. Run: npm run test:style2
 // STYLE2_ONLY=<n>[,<n>] runs only those checks. Own Vite server on a free port (never 5173).

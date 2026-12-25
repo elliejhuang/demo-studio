@@ -12,6 +12,7 @@ import {
 } from './captions'
 import type { ClipState } from './clipOps'
 import { fmt } from './edit'
+import { FontField } from './FontField'
 import type { TextOverlay } from './overlay'
 import type { Layout } from './sequence.js'
 import { selIds, useReveal, type Sel } from './Timeline'
@@ -116,6 +117,7 @@ export function useCaptions(d: CaptionsDeps) {
     const existing = now.edit.overlays.filter((o) => o.caption)
     const style = existing.length ? captionStyleOf(existing[0]) : 'clean'
     const lowercase = existing.some((o) => o.lowercase)
+    const font = existing.find((o) => o.font)?.font
     const slots: { start: number; end: number }[] = []
     const add: TextOverlay[] = []
     let failed = 0
@@ -129,7 +131,7 @@ export function useCaptions(d: CaptionsDeps) {
       }
       const slot = lay.slots[i]
       slots.push(reach(lay, i))
-      add.push(...makeCaptions(groupLines(wordsToProject(w, now.clips, lay, i), Math.min(slot.end, lay.total)), { style, lowercase }))
+      add.push(...makeCaptions(groupLines(wordsToProject(w, now.clips, lay, i), Math.min(slot.end, lay.total)), { style, lowercase, font }))
     }
     if (slots.length) {
       newStep()
@@ -232,6 +234,7 @@ export function CaptionPopover(props: CaptionPopProps & { overlay: TextOverlay; 
         </div>
         <Toggle on={!!o.lowercase} onChange={(on) => props.onAll({ lowercase: on ? true : undefined })} label="lowercase" />
       </div>
+      <FontField font={o.font} onChange={(font) => props.onAll({ font })} />
       <div className="caption-find">
         <input
           type="search"

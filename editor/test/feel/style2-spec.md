@@ -1,8 +1,8 @@
-# Style pass 2 — spec (Ellie, 20 Dec 2026)
+# Style pass 2 — spec (the owner, 20 Dec 2026)
 
-Repo: /Users/elliehuang/Developer/demo-studio, app in `editor/`, branch `feat/control-panels` (PR #21).
+Repo: this one, app in `editor/`, branch `feat/control-panels` (PR #21).
 Read first: `~/Desktop/Design/Inspiration/checks/jaezen/RULES.md` (J1–J27, D1–D18). Her screenshot of the timeline bug:
-`/private/tmp/claude-503/-Users-elliehuang-Developer-demo-studio/b684268a-2278-4586-90ef-911c86b128e2/images/1.png`.
+The screenshot it refers to was not kept.
 Main files: `src/Preview.tsx` (layout, timeline, frame/window rendering), `src/StylePanel.tsx`, `src/stylepanel.css`, `src/App.css`, `src/ui.tsx`, `src/AudioPanel.tsx`.
 
 ## Layout (both Edit and Style)
@@ -13,7 +13,7 @@ L4. Nothing sits below the timeline (today Audio and "Auto zoom settings" sit in
 L5. No page scroll at 1440×900 or 1280×800, in either mode.
 
 ## Timeline
-T1. Ellie: "don't cut off the purple line on the edge there" (see screenshot). The selected clip's purple outline and the purple playhead (line and knob) must never be clipped by any timeline container, at any edge, including at time 0 and at the end, light and dark timeline themes.
+T1. The owner: "don't cut off the purple line on the edge there" (see screenshot). The selected clip's purple outline and the purple playhead (line and knob) must never be clipped by any timeline container, at any edge, including at time 0 and at the end, light and dark timeline themes.
 
 ## Style sections: accordion
 S1. Look, Canvas, Window, Frame (and Cursor when present) become an accordion: each is a header button with aria-expanded; exactly one open at a time; opening one closes the other. Section headers stay in the column; the open body sits under its header.
@@ -41,13 +41,13 @@ K2. Remove the "Fades" heading. Fade in from black, Fade out to black and Film g
 K3. Clean up the preset row so it doesn't look odd (the "None"/Reset/Default combination); Reset goes bottom-right (S3).
 
 ## Constraints
-- Visible labels go, accessible names stay: every control keeps an aria-label (Colour, From, To, Type, Height, Picture colour, etc.). Only gradient Angle and the Default look menu leave `panel-baseline.json`, with a dated comment naming Ellie.
+- Visible labels go, accessible names stay: every control keeps an aria-label (Colour, From, To, Type, Height, Picture colour, etc.). Only gradient Angle and the Default look menu leave `panel-baseline.json`, with a dated comment naming the owner.
 - Frozen size limits: `Preview.tsx` ≤ 5100 lines (it is 5087 now) and must not grow overall; any new src file ≤ 400 lines; `StylePanel.tsx` is new and capped at 400 (368 now). Put new code in new files (e.g. `FrameControls.tsx`, `LookControls.tsx`, `Accordion.tsx`), each ≤ 400 lines.
 - F3 units: Bar height and Y are in recording/output pixels. One shared pure function computes the bar and media rects and is used by both preview and export. Add a unit test to `npm test` for Y = 0, −1, −2, +3.
-- K3 note: Ellie's phrase about "none … only have cozy" is unclear: do not remove any preset. Checkable form: every preset chip fully visible, no truncation; no Default control; Reset bottom-right.
+- K3 note: the owner's phrase about "none … only have cozy" is unclear: do not remove any preset. Checkable form: every preset chip fully visible, no truncation; no Default control; Reset bottom-right.
 - Edit's video rect today: 1440×900 → x672 y16 w676 h396; 1280×800 → x624 y16 w564 h330. Keep these (±2px) in both modes.
 
 ## Keep
-- Everything else in the frozen `npm run test:panel` stays true except checks Ellie's asks replace (section tabs → accordion; removed controls: gradient Angle, Default look menu). Say which check changed and why in a comment that names Ellie and today.
+- Everything else in the frozen `npm run test:panel` stays true except checks the owner's asks replace (section tabs → accordion; removed controls: gradient Angle, Default look menu). Say which check changed and why in a comment that names the owner and today.
 - polish, ramp, feel, `npm test`, build stay green (dark and `TIMELINE_THEME=light`).
 - Never touch her dev server on port 5173. Tests run on 5190.

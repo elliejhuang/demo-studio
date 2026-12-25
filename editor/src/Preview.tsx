@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { avatarOf, BrowserHeader, placeBar, type Avatar, type Cover } from './Chrome'
 import { barPxOf, frameRect } from './frameRect'
 import { boxPaints } from './frameBox'
 import { autoBarPct, coverOf, defaultCover, findHeader, guessCut, readEvents, sameCover, withCut } from './cover'
 import { CutLine } from './CutLine'
+import { loading, Rest } from './rest'
+import { nextSeek, seekLatest } from './seek'
 
 import { AudioEngine, audioPlan, clipGainAt, normalizeMusic, OverhangPlayer, type AudioPlan, type ClickSound, type LibraryItem, type SoundCue, type SoundId } from './audio'
 import { AudioPanel, type ClicksSetting } from './AudioPanel'
-import { fmt, frameTimes, inSection, keptRuns, normalizeTrim, outputTime, rateAt, type EditState, type Section, type SpeedSection } from './edit'
+import { fmt, frameTimes, inSection, keptRuns, normalizeTrim, outputTime, rateAt, uncut, type EditState, type Section, type SpeedSection } from './edit'
 import { importFile, MEDIA_HINT, pickMedia } from './importing'
 import { clipAudioPlays, clipAudioSources, detachAudio, normalizeClipAudio, type ClipAudio, type SoundInfo } from './detach'
 import { BoxGrid, BoxHandles, BoxMover, dragBox, useDismiss, type BoxDrag, type Corner, type Guides } from './Layers'
@@ -21,7 +22,8 @@ import {
 } from './look'
 import { ProjectTimeline, type ClipMeta, type LayerMedia } from './ProjectTimeline'
 import { EXPORT_RATES, clipRangeAt, matchFps, rippleDelete, shiftPoint, shiftSpan, shiftSpeed, trimToPlayhead } from './editing'
-import { clipRate, moveTileEdge, rearrange, segsOf, selectionAfterSplit, splitClip, tileEdgeAt, tilesOf, uniformRate, wholeClipSpeed, type ClipState, type Seg, type Tile } from './clipOps'
+import { tallBy, videoSize } from './tallLayout'
+import { cloneClip, clipRate, moveTileEdge, rearrange, segsOf, selectionAfterSplit, splitClip, tileEdgeAt, tilesOf, uniformRate, wholeClipSpeed, type ClipState, type Seg, type Tile } from './clipOps'
 import {
   assignTracks,
   clicksIn,
@@ -44,8 +46,9 @@ import {
   type Layout,
 } from './sequence.js'
 import { pickedOf, selIds, toggleSel, togglePick, zoomOfSel, type Sel } from './Timeline'
-import { normalizeOverlay, overlayOpacity, TEXT_TEMPLATES, type TextOverlay } from './overlay'
+import { anchorShift, normalizeOverlay, overlayOpacity, TEXT_TEMPLATES, type TextOverlay } from './overlay'
 import { TextLayer } from './TextLayer'
+import { usePickKey } from './pickAt'
 import {
   CUSTOM_MAX,
   CUSTOM_MIN,
@@ -66,8 +69,11 @@ import {
   type Quiet,
 } from './pauses'
 import { paintGrain, GRAIN_STYLE } from './grain'
+import { plainRuns } from './plainFrames'
+import type { PlainRun } from './plainRun'
 import { Backdrop } from './Backdrop'
 import { EndScreenGuides } from './EndScreen'
+import { FloatingCard } from './FloatingCard'
 import { SafeGuides, liftedY } from './SafeArea'
 import { StylePanel, type StyleSection } from './StylePanel'
 import { AccSection, Drill, ToolMores } from './Accordion'
@@ -76,6 +82,7 @@ import { applyPreset, appliedPreset, withFill, PRESETS, type PresetId, type Pres
 import { END_SCREEN_SECONDS, endScreenImage } from './EndScreen'
 import { SCENE_LEVELS, SCENE_NORMAL, sceneCuts, type SceneScore } from './scenes'
 import { useCaptions } from './CaptionsPanel'
+import { TranscriptPanel } from './TranscriptPanel'
 import {
   autoColor,
   blackAt,
@@ -116,9 +123,12 @@ import { BlurMenuItem, MaskLayer, paintMasks, useMaskEls } from './MaskLayer'
 import { quietParts, savedBy, QUIET, type Motion } from './quiet'
 import { defaultFrom, newClipFrame, newProjectLook, saveDefaultLook, savedDefault } from './defaultLook'
 import { GIF_SIZES } from './gif'
+import { SaveSound } from './SaveSound'
 import { ExportPanel, EXPORT_SIZES, canvasPicture } from './ExportPanel'
+import { ExportRun } from './ExportRun'
+import { StageHint } from './StageHint'
 import { shortcutLetter, typingIn } from './keys'
-import { AlertGlyph, CheckGlyph, ContextMenu, CrossGlyph, ExportGlyph, Slider, type MenuItem } from './ui'
+import { AlertGlyph, CheckGlyph, ContextMenu, ExportGlyph, Slider, type MenuItem } from './ui'
 import {
   DEFAULT_ZOOM,
   activeFocus,
@@ -156,42 +166,11 @@ import {
 } from './recorder'
 import './recorder.css'
 import './stylepanel.css'
+import './tall.css'
 
 const RIPPLE_SECONDS = 0.6
-// Seeks a paused video without piling seeks up (skimming fast, or far zoomed out): while one is
-// still landing only the newest time is kept, and it goes once that one lands. A time set
-// directly in between (play, a click) wins and the kept one is dropped.
-const nextSeek = new WeakMap<HTMLVideoElement, { asked: number; next: number }>()
-function seekLatest(el: HTMLVideoElement, t: number) {
-  const q = nextSeek.get(el)
-  if (el.seeking && q) {
-    q.next = t
-    return
-  }
-  if (el.seeking) {
-    const asked = el.currentTime
-    nextSeek.set(el, { asked, next: t })
-    el.addEventListener(
-      'seeked',
-      () => {
-        const w = nextSeek.get(el)
-        nextSeek.delete(el)
-        if (w && Math.abs(el.currentTime - w.asked) < 1e-3 && Math.abs(el.currentTime - w.next) > 1e-3) seekLatest(el, w.next)
-      },
-      { once: true },
-    )
-    return
-  }
-  el.currentTime = t
-}
-
-// The parts of a to b that aren't cut already.
-function uncut(cuts: Section[], a: number, b: number) {
-  let parts = b > a ? [{ a, b }] : []
-  for (const c of cuts)
-    parts = parts.flatMap((p) => (c.end <= p.a || c.start >= p.b ? [p] : [...(c.start > p.a ? [{ a: p.a, b: c.start }] : []), ...(c.end < p.b ? [{ a: c.end, b: p.b }] : [])]))
-  return parts
-}
+// The export seeks this much past a frame's time: exactly on it, rounding often left the frame before on screen.
+const SEEK_SLACK = 5e-4
 // Video elements kept loaded at once: the clip playing, the next one, and one more.
 const POOL = 3
 
@@ -239,6 +218,7 @@ declare global {
       // Shows the frame at project time T (Save frame as PNG).
       renderAt: (T: number) => Promise<void>
       audioPlan: () => AudioPlan
+      plain: () => PlainRun[] // the frames that are the recording as it is (after frameTimes)
     }
   }
 }
@@ -292,10 +272,7 @@ const LEFT_W = 320 // the column beside the video: title, Edit / Style, tools or
 const RIGHT_W = 48 // the icon column at the right
 const SIDE_VIDEO_MIN = 360 // narrower than this and the bar goes on top instead
 const SIDE_GAP = 16
-// The video and the timeline are one column, one width. It's what the video gets (no taller than its
-// share of the window), but never narrower than this, so a tall video doesn't squeeze the timeline.
-// The video's width: what its height allows (a tall one is narrow), never wider than the room. The timeline under it is always the full width.
-const colWidth = (room: number, ideal: number) => Math.min(room, ideal)
+const WORDS_W = 264 // the transcript beside the video, at least, in a window too small for the columns
 // How tall the video may be, as a share of the window. The rest goes to the timeline, as in
 // iMovie; drag the line between them to trade space (remembered on this Mac, double-click resets).
 const VIEW_KEY = 'demo-studio:viewer-height'
@@ -305,9 +282,9 @@ const VIEW_MAX = 0.8
 const readView = () => {
   try {
     const v = Number(localStorage.getItem(VIEW_KEY))
-    return v >= VIEW_MIN && v <= VIEW_MAX ? v : VIEW_DEFAULT
+    return v >= VIEW_MIN && v <= VIEW_MAX ? v : null // null: nothing dragged, sized automatically
   } catch {
-    return VIEW_DEFAULT
+    return null
   }
 }
 
@@ -350,21 +327,6 @@ type Copied =
   | { kind: 'zoom'; items: Zoom[] }
   | { kind: 'speed'; items: SpeedSection[] }
   | { kind: 'clip'; items: Seg[] }
-
-// A clip's copy with new ids for it and everything in it, so it never gets mixed up with the original.
-function cloneClip(c: ClipState): ClipState {
-  const e = c.edit
-  return {
-    ...c,
-    id: newId(),
-    edit: {
-      ...e,
-      cuts: e.cuts.map((x) => ({ ...x, id: newId() })),
-      speeds: e.speeds.map((x) => ({ ...x, id: newId() })),
-      zooms: e.zooms.map((z) => ({ ...z, id: newId(), ...(z.pans ? { pans: z.pans.map((q) => ({ ...q, id: newId() })) } : {}) })),
-    },
-  }
-}
 
 // The first kept moment of a clip.
 function startOf(e: EditState) {
@@ -976,9 +938,13 @@ export function Preview({
           b.style.height = `${cur.h * 100}%`
         }
         main.dataset.split = '1'
-        main.style.overflow = 'hidden'
         // One box: a clip in Browser, iPad or iPhone is drawn by its frame, which carries the radius and shadow itself.
-        const paints = boxPaints(doc.clips[playing?.i ?? pos.current.i] ?? { cover: { enabled: false } })
+        const ci = playing?.i ?? pos.current.i
+        const shownClip = doc.clips[ci]
+        const paints = boxPaints(shownClip ?? { cover: { enabled: false } })
+        // A browser window's shadow falls outside the box, so the box only clips when the clip has zooms to keep inside it.
+        const open = !!shownClip?.cover.enabled && !shownClip.device && !zoomsOn(doc.clips, lay, ci, live.current.zoom).length
+        main.style.overflow = open ? 'visible' : 'hidden'
         main.style.borderRadius = paints ? `${look.radius * u}cqw` : ''
         main.style.boxShadow = !paints ? 'none' : look.shadow > 0 ? `0 ${look.shadow * 1.6 * u}cqw ${look.shadow * 4 * u}cqw rgba(0,0,0,${0.15 + look.shadow * 0.35})` : 'none'
         screen.style.background = 'transparent'
@@ -1304,6 +1270,7 @@ export function Preview({
     if (exportMode) return
     let raf = 0
     let checkAt = 0
+    const rest = new Rest()
     const draw = () => {
       const { doc } = live.current
       let el = activeEl.current
@@ -1340,10 +1307,13 @@ export function Preview({
         el = activeEl.current!
         const j = pos.current.i
         const t = el.currentTime
-        pos.current = { i: j, r: t }
-        setClipTime(t)
-        setTime(projectTimeOf(j, t))
-        paintRef.current(j, t)
+        const at = playingRef.current ? t : (nextSeek.get(el)?.next ?? t) // a jump still waiting its turn: stay where you asked
+        pos.current = { i: j, r: at }
+        setClipTime(at)
+        setTime(projectTimeOf(j, at))
+        // Paused with nothing new to show, the picture is left alone. Any change makes a new paint.
+        const busy = playingRef.current || loading([el, ghostVidRef.current, ...layerEls.current.values()])
+        if (rest.due(performance.now(), busy, j, t, paintRef.current)) paintRef.current(j, t)
       }
       raf = requestAnimationFrame(draw)
     }
@@ -1386,6 +1356,16 @@ export function Preview({
         return frames.map((_, k) => k / rate)
       },
       audioPlan: () => planFor(live.current.doc, live.current.lay),
+      plain: () => {
+        const { doc, look, lay } = live.current
+        const marks = (i: number) => {
+          const c = doc.clips[i]
+          const info = infoOf(c.media)
+          return { clicks: clicksOf(c).map((q) => q.t), pointer: info.pointer, keys: keySettingsOf(look.keys).show && keysOf(info.data).length > 0, still: info.data.source.kind === 'image' }
+        }
+        return plainRuns({ frames, fps, doc, look, lay, screenW: frameLayout(look, first.width, first.height).screenW, marks,
+          rate: (i, t) => rateAt(doc.clips[i].edit, t), scale: (i, t) => clipCamera(i, t).scale, full: (i) => rectOf(doc.clips[i]).full })
+      },
       // How far, in output pixels, frame k moves over a shutter of `shutter` frames: the camera,
       // or the cursor when it moves fast (8 px or more). 0: nothing worth blurring.
       moving: (k, shutter) => {
@@ -1435,10 +1415,13 @@ export function Preview({
         // Let React draw this clip's browser header before the frame is taken.
         await new Promise((r) => setTimeout(r, 30))
       }
-      if (Math.abs(el.currentTime - f.t) > 1e-4) {
+      // activate() has already set the time on a new clip, and currentTime reads the target at once,
+      // so a seek still landing is waited for too: otherwise the last picture could be captured.
+      const own = f.t + SEEK_SLACK
+      if (el.seeking || Math.abs(el.currentTime - own) > 1e-4) {
         await new Promise<void>((resolve) => {
           el.addEventListener('seeked', () => resolve(), { once: true })
-          el.currentTime = f.t
+          if (Math.abs(el.currentTime - own) > 1e-4) el.currentTime = own
         })
       }
       pos.current = { i: f.c, r: f.t }
@@ -1450,7 +1433,7 @@ export function Preview({
         if (!lv || !mediaRef.current[l.media] || !layerShows(l, T, lay.total) || ft === null) continue
         const data = infoOf(l.media).data
         const dur = data.video.duration
-        const want = data.source.kind === 'image' ? Math.min(l.offset, Math.max(0, dur - 0.05)) : ft !== undefined ? clamp(ft, 0, Math.max(0, dur - 0.02)) : layerSourceTime(l, T, dur)
+        const want = data.source.kind === 'image' ? Math.min(l.offset, Math.max(0, dur - 0.05)) : ft !== undefined ? clamp(ft, 0, Math.max(0, dur - 0.02)) : layerSourceTime(l, T, dur) + SEEK_SLACK
         await loaded(lv)
         if (Math.abs(lv.currentTime - want) > 1e-4) {
           await new Promise<void>((resolve) => {
@@ -1865,10 +1848,12 @@ export function Preview({
   useEffect(() => {
     if (exportMode) return
     let stop = false
+    let seen = '' // the file as last read with nothing new in it: the server answers 304 until it changes
     const check = async () => {
       if (document.hidden) return
-      const raw = await fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null)
-      const f = migrate(raw)
+      const res = await fetch(url, { headers: { 'If-None-Match': seen } }).catch(() => null)
+      const f = migrate(res?.ok ? await res.json().catch(() => null) : null)
+      if (f && !((f.revision ?? 0) > knownRev.current)) seen = res?.headers.get('ETag') ?? ''
       if (stop || inFlight.current > 0 || !f || typeof f.revision !== 'number' || f.revision <= knownRev.current) return
       if (pending.current === null) {
         await applyExternalRef.current(f)
@@ -2740,6 +2725,7 @@ export function Preview({
     window.clearTimeout(toastTimer.current)
     if (!stay) toastTimer.current = window.setTimeout(() => setToast(null), actions?.length ? 8000 : 4500)
   }
+  usePickKey({ live, pos, nowT, pause, pick: setSelected, say: showToast, off: exportMode })
   // Auto captions (CaptionsPanel.tsx): the Tools and right-click item, a caption's pop-up, the .srt.
   const captions = useCaptions({
     overlays: doc.edit.overlays,
@@ -3746,7 +3732,7 @@ export function Preview({
     if (!a?.width || !a.height) return
     const r = el.getBoundingClientRect()
     const box = { x: (r.left - a.left) / a.width, y: (r.top - a.top) / a.height, w: r.width / a.width, h: r.height / a.height }
-    const shift = o.align === 'left' ? 0 : o.align === 'right' ? box.w : box.w / 2
+    const shift = anchorShift(o, box.w)
     // Other text and pictures picked with it (an After label and the image it labels) showing now
     // move by as much as this one does.
     const together = groupOnVideo > 1 && pickedOf(selected, 'text').includes(o.id)
@@ -4007,6 +3993,7 @@ export function Preview({
         <canvas ref={grainRef} className="grain" style={GRAIN_STYLE} aria-hidden />
         {!exportMode && active.endScreen && <EndScreenGuides aspect={screenAspect} />}
         <div className="key-pill" ref={keyPillRef} aria-hidden />
+        {commenting && !draft && <StageHint esc="to stop">Click the spot to comment on</StageHint>}
         {!exportMode && (
           <div className="pins-box" ref={pinsBoxRef}>
           <div className="pins-zoom" ref={pinsZoomRef}>
@@ -4100,7 +4087,7 @@ export function Preview({
       </div>
       {/* Text: over the recording area but not clipped by it, so it can go anywhere in the frame. */}
       <TextLayer
-          place={{ left: layoutFrame.screen.left, top: layoutFrame.screen.top, width: layoutFrame.screen.width, height: layoutFrame.screen.height }}
+          place={{ left: layoutFrame.screen.left, top: layoutFrame.screen.top, width: layoutFrame.screen.width, height: layoutFrame.screen.height, ['--area-w' as string]: layoutFrame.screenW }}
           overlays={doc.edit.overlays}
           selectedId={selected?.kind === 'text' ? selected.id : null}
           picked={pickedOf(selected, 'text')}
@@ -4134,7 +4121,7 @@ export function Preview({
   const previewRef = useRef<HTMLDivElement>(null)
   const [viewH, setViewH] = useState(readView)
   const [styleSection, setStyleSection] = useState<StyleSection | null>('look')
-  const [editView, setEditView] = useState<'zoom' | 'audio' | null>(null)
+  const [editView, setEditView] = useState<'zoom' | 'audio' | 'words' | null>(null)
   const [findN, setFindN] = useState(0) // the Music row: open the audio page with its search focused
   // Edit and Style each start at the top of the area under the video.
   const workRef = useRef<HTMLDivElement>(null)
@@ -4162,18 +4149,18 @@ export function Preview({
       window.removeEventListener('resize', measure)
     }
   }, [])
-  // Beside the video: a fixed left column, free space, the video, then the icon column. The video
-  // takes what its height allows, or what's left of the row, and sides holds while that is wide enough.
-  const ideal = viewH * room.vh * layoutFrame.aspect
+  // Beside the video: a fixed left column, free space, the video, then the icon column (tallLayout.ts).
   const rowRoom = room.w - LEFT_W - RIGHT_W - 2 * SIDE_GAP
-  const sides = room.w > 0 && Math.min(ideal, rowRoom) >= SIDE_VIDEO_MIN
-  const stageW = sides ? Math.min(ideal, rowRoom) : colWidth(room.w, ideal)
+  const { sides, stageW, share } = videoSize({ room: room.w, beside: rowRoom, sideMin: SIDE_VIDEO_MIN, vh: room.vh, aspect: layoutFrame.aspect, set: viewH, auto: VIEW_DEFAULT, max: VIEW_MAX })
+  // With the columns above the video, the transcript opens in the room beside it: the video gives up some width for that.
+  const wordsCol = !sides && mode === 'edit' && editView === 'words'
+  const wordsBeside = room.w >= WORDS_W + SIDE_GAP + 240
   // The line under the video: drag it to make the video taller or shorter.
   const dragDivider = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
     e.preventDefault()
     const y0 = e.clientY
-    const v0 = viewH
+    const v0 = share
     // Past the height the width allows, the video can't grow, so the line stops there too.
     const most = Math.min(VIEW_MAX, room.w / layoutFrame.aspect / window.innerHeight)
     let v = v0
@@ -4194,7 +4181,7 @@ export function Preview({
     window.addEventListener('pointerup', up)
   }
   const resetDivider = () => {
-    setViewH(VIEW_DEFAULT)
+    setViewH(null)
     try {
       localStorage.removeItem(VIEW_KEY)
     } catch {
@@ -4339,6 +4326,16 @@ export function Preview({
       findN={findN}
     />
   )
+  // Edit by transcript (TranscriptPanel.tsx): cuts made from words are ordinary clip cuts, one undo step each.
+  const editByWords = (next: ClipState[], T: number) => {
+    pause()
+    lastChangeAt.current = 0
+    setClips(() => next, { commit: true })
+    afterRender.current = () => seekProject(T)
+  }
+  const transcript = () => (
+    <TranscriptPanel {...{ clips, lay, time, playing }} onBack={() => setEditView(null)} meta={clipMeta} onSeek={seekProject} onClips={editByWords} notify={showToast} elsewhere={selected || range ? JSON.stringify([selected, range]) : ''} onPick={() => (setSelected(null), clearMarks())} />
+  )
   const resetZoom = () => setZoom({ ...DEFAULT_ZOOM })
   const editSettings = (
     <div className="edit-settings">
@@ -4429,18 +4426,7 @@ export function Preview({
       </div>
       <div className="export-bar">
         {exp.state === 'running' && sides ? (
-          // Progress takes Export's own slot (a ring round a cross: click to cancel), so the column stays put.
-          <button
-            className="side-icon export-run"
-            onClick={() => fetch('/api/export', { method: 'DELETE' })}
-            aria-label="Cancel export"
-            title={`${exp.phase === 'audio' ? 'Adding audio' : exp.phase === 'gif' ? 'Making the GIF' : `Exporting ${exp.total ? Math.round(((exp.done ?? 0) / exp.total) * 100) : 0}%`}. Click to cancel`}
-          >
-            <svg className="export-ring" viewBox="0 0 32 32" aria-hidden>
-              <circle cx="16" cy="16" r="13" pathLength={100} strokeDasharray={100} strokeDashoffset={100 - (exp.phase ? 100 : exp.total ? ((exp.done ?? 0) / exp.total) * 100 : 0)} />
-            </svg>
-            <CrossGlyph />
-          </button>
+          <ExportRun exp={exp} />
         ) : exp.state === 'running' ? (
           <>
             <span className="muted small">
@@ -4518,6 +4504,7 @@ export function Preview({
                     more={exportMore}
                     savingFrame={savingFrame}
                     captionsField={captions.exportField}
+                    soundField={<SaveSound {...{ name, showToast }} save={saveNow} onStart={() => setExportOpen(false)} />}
                     onFormat={pickFormat}
                     onWidth={setExportWidth}
                     onFps={setExportFps}
@@ -4557,9 +4544,9 @@ export function Preview({
 
   return (
     <div
-      className={`preview ${sides ? 'sides' : ''}`}
+      className={`preview ${sides ? 'sides' : ''} ${tallBy(room.vh) ? 'tall' : ''}`}
       ref={previewRef}
-      style={{ '--col-w': `min(100%, ${viewH * 100 * layoutFrame.aspect}vh)` } as React.CSSProperties}
+      style={{ '--col-w': `min(100%, ${share * 100 * layoutFrame.aspect}vh)` } as React.CSSProperties}
     >
       {!sides && (
         <div className="mode-bar">
@@ -4598,7 +4585,8 @@ export function Preview({
           </button>
         </div>
       )}
-      <div className="stage-row">
+      <div className={`stage-row${wordsCol ? ` with-words${wordsBeside ? '' : ' under'}` : ''}`}>
+        {wordsCol && <div className="side-col words-col">{transcript()}</div>}
         {sides && (
           <div className="side-col left">
             {headLeft}
@@ -4611,7 +4599,8 @@ export function Preview({
                       setEditView('audio')
                     }} />
                 </div>
-                {editView && (
+                {editView === 'words' && transcript()}
+                {editView && editView !== 'words' && (
                   <Drill title={editView === 'zoom' ? 'Auto zoom' : 'Audio'} onBack={() => setEditView(null)} onReset={editView === 'zoom' ? resetZoom : undefined} resetDisabled={zoomIsDefault}>
                     {editView === 'zoom' ? zoomBody : audioBody}
                   </Drill>
@@ -4622,7 +4611,7 @@ export function Preview({
             )}
           </div>
         )}
-        <div className="stage-block" style={{ width: stageW }}>
+        <div className="stage-block" style={{ width: wordsCol && wordsBeside ? Math.min(stageW, room.w - WORDS_W - SIDE_GAP) : stageW }}>
           {stageWrapEl}
         </div>
         {sides && (
@@ -4661,7 +4650,7 @@ export function Preview({
         role="separator"
         aria-orientation="horizontal"
         aria-label="Video height"
-        aria-valuenow={Math.round(viewH * 100)}
+        aria-valuenow={Math.round(share * 100)}
         aria-valuemin={VIEW_MIN * 100}
         aria-valuemax={VIEW_MAX * 100}
         tabIndex={0}
@@ -4672,7 +4661,7 @@ export function Preview({
           if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
           e.preventDefault()
           e.stopPropagation()
-          const v = clamp(viewH + (e.key === 'ArrowDown' ? 0.05 : -0.05), VIEW_MIN, VIEW_MAX)
+          const v = clamp(share + (e.key === 'ArrowDown' ? 0.05 : -0.05), VIEW_MIN, VIEW_MAX)
           setViewH(v)
           try {
             localStorage.setItem(VIEW_KEY, String(v))
@@ -4797,6 +4786,12 @@ export function Preview({
                     title={commenting ? 'Click a spot in the video to pin your comment. C or Esc stops.' : 'Pause and click a spot in the video to leave a comment (C)'}
                   >
                     Comment <kbd>C</kbd>
+                  </button>
+                  <button className="words-btn" onClick={() => setEditView('words')} title="Read what is said, and cut the video by its words">
+                    Transcript
+                    <svg viewBox="0 0 6 10" aria-hidden>
+                      <path d="M1 1l4 4-4 4" />
+                    </svg>
                   </button>
                   <button
                     ref={toolsBtn}
@@ -5033,44 +5028,6 @@ export function Preview({
       {mode === 'style' && !sides && <div className="style-narrow">{stylePanel}</div>}
       </div>
     </div>
-  )
-}
-
-// A card shown next to a pin but drawn above everything, so the video's rounded,
-// clipped frame can't cut it off. It sits below the pin, or above it when there's no room.
-function FloatingCard({ anchor, deps, children }: { anchor: () => HTMLElement | undefined; deps: unknown[]; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
-  useLayoutEffect(() => {
-    const place = () => {
-      const card = ref.current
-      const el = anchor()
-      if (!el || !card) return
-      const a = el.getBoundingClientRect()
-      const w = card.offsetWidth
-      const h = card.offsetHeight
-      const gap = 8
-      const left = Math.min(Math.max(8, a.left), window.innerWidth - w - 8)
-      const below = a.bottom + gap
-      const top = below + h > window.innerHeight - 8 && a.top - gap - h > 8 ? a.top - gap - h : below
-      setPos((p) => (p && p.left === left && p.top === top ? p : { left, top }))
-    }
-    place()
-    window.addEventListener('resize', place)
-    window.addEventListener('scroll', place, true)
-    const id = window.setInterval(place, 120) // follows the pin while the camera zooms
-    return () => {
-      window.removeEventListener('resize', place)
-      window.removeEventListener('scroll', place, true)
-      window.clearInterval(id)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps)
-  return createPortal(
-    <div ref={ref} className="floating-card" style={pos ? { left: pos.left, top: pos.top } : { left: -9999, top: 0 }} onPointerDown={(e) => e.stopPropagation()}>
-      {children}
-    </div>,
-    document.body,
   )
 }
 

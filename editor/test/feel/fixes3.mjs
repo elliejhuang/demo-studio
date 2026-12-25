@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Demo Studio "fixes 3" test: Ellie's 20 Dec reports made measurable. FROZEN: fix the interface, not the numbers.
+// Demo Studio "fixes 3" test: the owner's 20 Dec reports made measurable. FROZEN: fix the interface, not the numbers.
 //  1. One box with a device frame: with Browser, iPad or iPhone on, nothing but the frame paints a background,
 //     border or shadow behind it (no "double background"). The frame's own rect is the union of [data-frame-bar]
 //     and [data-frame-media] (the device's body for iPad/iPhone).
