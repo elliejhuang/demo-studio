@@ -1322,7 +1322,7 @@ const PLAIN_AT_ONCE = 3 // stretches of footage encoded at the same time
 
 // The video is made in pieces, several at once (server/exportPieces.ts): untouched footage by ffmpeg, the rest drawn on several
 // pages, each in its own headless Chrome (pages of one Chrome share its GPU process, which made captures queue).
-// server/exportPages.ts replaces a Chrome that has drawn a lot, or died. For tests: EXPORT_PICTURES and EXPORT_STALL (seconds).
+// server/exportPages.ts replaces a Chrome that has drawn a lot, or died. For tests: EXPORT_PICTURES, EXPORT_PIECE (frames) and EXPORT_STALL (seconds).
 async function runExport(j: ExportJob, origin: string, width: number, fps: number, blur = false, gif = false) {
   const running = new Set<ReturnType<typeof spawn>>() // every ffmpeg at work
   const out = uniqueOutput(j.name, gif ? 'gif' : 'mp4')
@@ -1373,7 +1373,7 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
         if (f && (await usable(f, width, height))) files.set(media, f)
       }
     const enc = await encoder()
-    const pieces = planPieces(info.plain.filter((r) => files.has(r.media)), j.total, fps)
+    const pieces = planPieces(info.plain.filter((r) => files.has(r.media)), j.total, fps, Number(process.env.EXPORT_PIECE) || undefined)
     j.straight = pieces.reduce((n, p) => n + (p.run ? p.to - p.from : 0), 0)
     // Never on top of what an export that was cut off left behind: those files can be the very ones in the store.
     fs.rmSync(partsDir, { recursive: true, force: true })
@@ -1424,7 +1424,7 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
         return shots
       })
     // Draws piece p on worker w's page into a file of its own.
-    const draw = async (w: number, p: Piece) => {
+    const draw = async (w: number, p: Piece, over: () => boolean) => {
       const { stdin, send, ended, kill } = pictureEncoder(
         ['-framerate', String(blur ? fps * BLUR_SUBS : fps), '-c:v', 'mjpeg', '-i', '-',
          '-vf', [...(blur ? [`tmix=frames=${BLUR_SUBS},select=eq(mod(n\\,${BLUR_SUBS})\\,${BLUR_SUBS - 1}),setpts=N/(${fps}*TB)`] : []), hdColour(!gif)].join(','),
@@ -1433,7 +1433,7 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
       )
       try {
         for (let i = p.from; i < p.to; i++) {
-          if (j.cancelled) throw new Error('cancelled')
+          if (over()) throw new Error('cancelled')
           const shots = await render(w, i)
           for (const s of shots) for (let k = 0; k < s.times; k++) await send(s.jpg)
           if (shots.length > 1) j.blurred = (j.blurred ?? 0) + 1
@@ -1448,23 +1448,29 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     }
     const drawn = todo.filter((p) => !p.run)
     j.workers = Number(process.env.EXPORT_WORKERS) || drawers(drawn.reduce((n, p) => n + p.to - p.from, 0), os.cpus().length, os.totalmem() / 2 ** 30)
-    const stop = setInterval(() => j.cancelled && running.forEach((p) => p.kill('SIGKILL')), 300)
-    try {
-      await Promise.all([
-        pool(todo.filter((p) => p.run), PLAIN_AT_ONCE, async (p) => {
-          if (j.cancelled) throw new Error('cancelled')
-          await ff(footageArgs(files.get(p.run!.media)!, p.run!, fps, enc, file(p)), running)
-          await finished(p)
-          j.done += p.to - p.from
-        }),
-        pool(drawn, j.workers, async (p, w) => {
-          await draw(w, p)
-          await finished(p)
-        }),
-      ])
-    } finally {
-      clearInterval(stop)
-    }
+    // Cancelled, or a piece failed: every ffmpeg stops, and both lines of work end before anything is cleared away.
+    let failed = false
+    const over = () => j.cancelled || failed
+    const stop = setInterval(() => over() && running.forEach((p) => p.kill('SIGKILL')), 300)
+    const make = (list: Piece[], width: number, one: (p: Piece, w: number) => Promise<void>) =>
+      pool(list, width, async (p, w) => {
+        if (over()) throw new Error('cancelled')
+        await one(p, w)
+        await finished(p)
+      }).catch((e: unknown) => {
+        failed = true
+        throw e
+      })
+    const done = await Promise.allSettled([
+      make(todo.filter((p) => p.run), PLAIN_AT_ONCE, async (p) => {
+        await ff(footageArgs(files.get(p.run!.media)!, p.run!, fps, enc, file(p)), running)
+        j.done += p.to - p.from
+      }),
+      make(drawn, j.workers, (p, w) => draw(w, p, over)),
+    ])
+    clearInterval(stop)
+    const errors = done.flatMap((d) => (d.status === 'rejected' ? [d.reason as Error] : []))
+    if (errors.length) throw errors.find((e) => e.message !== 'cancelled') ?? errors[0]
     if (j.cancelled) throw new Error('cancelled')
     await joinParts(partsDir, pieces, tmp)
     fs.rmSync(partsDir, { recursive: true, force: true })
@@ -1503,6 +1509,7 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     j.state = 'done'
   } catch (e) {
     for (const p of running) p.kill('SIGKILL')
+    fs.rmSync(partsDir, { recursive: true, force: true })
     fs.rmSync(tmp, { force: true })
     fs.rmSync(`${out}.thumb.png`, { force: true })
     if (j.cancelled) j.state = 'cancelled'
@@ -1512,7 +1519,6 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
     }
   } finally {
     await pages.close()
-    fs.rmSync(partsDir, { recursive: true, force: true })
   }
 }
 

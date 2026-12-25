@@ -9,7 +9,7 @@ import { ClockText, PlayClock, StateBeat } from './playClock'
 import { CARRY, nextJump, startOf, stillTime } from './jump'
 import { drawFill } from './fill'
 import { drawnFrom, type DrawnFrom } from './drawnFrom'
-import { loaded, nextSeek, SEEK_SLACK, seekLatest, seekTo } from './seek'
+import { loaded, nextSeek, putUp, SEEK_SLACK, seekLatest, seekTo } from './seek'
 import { framesWhilePlaying } from './frames'
 
 import { AudioEngine, audioPlan, clipGainAt, normalizeMusic, OverhangPlayer, type AudioPlan, type ClickSound, type LibraryItem, type SoundCue, type SoundId } from './audio'
@@ -1432,7 +1432,7 @@ export function Preview({
       }
       // activate() has already set the time on a new clip, and currentTime reads the target at once,
       // so a seek still landing is waited for too: otherwise the last picture could be captured.
-      let isNew = firstUse(el)
+      const fresh = firstUse(el) ? [el] : []
       await seekTo(el, f.t + SEEK_SLACK)
       pos.current = { i: f.c, r: f.t }
       // Each layer on this frame shows its own moment, seeked exactly.
@@ -1445,7 +1445,7 @@ export function Preview({
         const dur = data.video.duration
         const want = data.source.kind === 'image' ? Math.min(l.offset, Math.max(0, dur - 0.05)) : ft !== undefined ? clamp(ft, 0, Math.max(0, dur - 0.02)) : layerSourceTime(l, T, dur) + SEEK_SLACK
         await loaded(lv)
-        isNew = firstUse(lv) || isNew
+        if (firstUse(lv)) fresh.push(lv)
         await seekTo(lv, want)
       }
       // During a dissolve, the other clip's still is loaded and on its frame first.
@@ -1459,7 +1459,7 @@ export function Preview({
           gv.src = src
         }
         await loaded(gv)
-        isNew = firstUse(gv) || isNew
+        if (firstUse(gv)) fresh.push(gv)
         await seekTo(gv, stillTime(gc.edit, g.end))
         if (ghostIdxRef.current !== g.clip) {
           ghostIdxRef.current = g.clip
@@ -1478,7 +1478,11 @@ export function Preview({
         paintRef.current(f.c, subTime(f, sub), T + sub / fps)
       }
       await nextFrame()
-      return isNew
+      if (!fresh.length) return false
+      await Promise.all(fresh.map((v) => putUp(v, v.currentTime)))
+      paintRef.current(f.c, subTime(f, sub), T + sub / fps)
+      await nextFrame()
+      return true
     }
     return () => {
       delete window.__studio

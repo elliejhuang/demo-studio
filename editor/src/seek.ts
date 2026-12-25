@@ -48,3 +48,24 @@ export async function seekTo(el: HTMLVideoElement, t: number) {
     if (!there()) el.currentTime = t
   })
 }
+
+// Puts a visible, paused video's picture of moment t on screen for certain. One that was seeked while hidden could go on
+// showing its opening picture once it appeared: a dissolve then had the wrong still from start to end. Chrome says which
+// picture it last put up; it can be well before t where a recording stood still, so an early one is accepted in the end.
+export async function putUp(el: HTMLVideoElement, t: number) {
+  for (let k = 0; k < 3; k++) {
+    let timer = 0
+    let asked = 0
+    const up = new Promise<number | null>((resolve) => {
+      timer = window.setTimeout(() => resolve(null), 1500)
+      const see = () => (asked = el.requestVideoFrameCallback((_, m) => (el.seeking || Math.abs(el.currentTime - t) > 1e-4 ? see() : resolve(m.mediaTime))))
+      see()
+    })
+    await seekTo(el, t > 0.2 ? t - 0.1 : t + 0.1)
+    await seekTo(el, t)
+    const at = await up
+    window.clearTimeout(timer)
+    el.cancelVideoFrameCallback(asked)
+    if (at !== null && at <= t + 0.01 && at > t - 0.2) return
+  }
+}

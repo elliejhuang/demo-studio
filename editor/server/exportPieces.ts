@@ -20,7 +20,7 @@ export interface Piece {
 }
 
 // The whole video in order as pieces. `runs` are the untouched stretches, in order.
-export function planPieces(runs: PlainRun[], total: number, fps: number, most = { drawn: DRAWN_FRAMES, plain: PLAIN_FRAMES }): Piece[] {
+export function planPieces(runs: PlainRun[], total: number, fps: number, drawn = DRAWN_FRAMES, plain = PLAIN_FRAMES): Piece[] {
   const out: Piece[] = []
   const split = (from: number, to: number, size: number, run?: PlainRun) => {
     // Untouched footage is cut every `size` frames from its start, so a longer or shorter stretch keeps its first pieces.
@@ -34,11 +34,11 @@ export function planPieces(runs: PlainRun[], total: number, fps: number, most = 
   let at = 0
   for (const run of runs) {
     if (run.to - run.from < MIN_RUN) continue
-    if (run.from > at) split(at, run.from, most.drawn)
-    split(run.from, run.to, most.plain, run)
+    if (run.from > at) split(at, run.from, drawn)
+    split(run.from, run.to, plain, run)
     at = run.to
   }
-  if (at < total) split(at, total, most.drawn)
+  if (at < total) split(at, total, drawn)
   return out
 }
 
