@@ -462,10 +462,12 @@ main {
   top: 3px;
   bottom: 0;
   z-index: 4;
+  left: 0;
   width: 2px;
   margin-left: -1px;
   background: #5b5bf0;
   pointer-events: none;
+  will-change: transform; /* its own layer: moving it never redraws the clips under it */
 }
 /* A small purple circle at the top end, no outline. */
 .tl-playhead::before {
@@ -934,6 +936,7 @@ aside li .name-input {
 .tl-ph-grip {
   position: absolute;
   top: 0;
+  left: 0;
   height: var(--strip-top);
   width: 22px;
   margin-left: -11px;
@@ -1308,6 +1311,8 @@ aside li .confirm-row button.danger {
   position: absolute;
   top: 0;
   bottom: 0;
+  left: 0;
+  will-change: transform;
   width: 1px;
   margin-left: -0.5px;
   background: rgba(91, 91, 240, 0.35);
@@ -4271,16 +4276,16 @@ body.box-dragging * {
   left: 50%;
   top: 50%;
   width: 3px;
-  height: 22px;
-  margin: -11px 0 0 -1.5px;
+  height: 34px;
+  margin: -17px 0 0 -1.5px;
   border-radius: 2px;
   background: #6f6f6f;
-  transition: background 0.15s, height 0.15s, margin 0.15s;
+  transform: scaleY(0.647); /* 22px tall; scaling it doesn't lay the timeline out again */
+  transition: background 0.15s, transform 0.15s;
 }
 .ptl-cut:hover::before,
 .ptl-cut.on::before {
-  height: 34px;
-  margin-top: -17px;
+  transform: none;
   background: #fff;
 }
 .ptl-cut:focus-visible {
