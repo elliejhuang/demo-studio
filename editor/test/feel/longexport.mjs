@@ -46,7 +46,7 @@ async function run(env, query, during = async () => {}, want = 'done', layers = 
   const free = (p) => new Promise((r) => { const s = net.createServer(); s.once('error', () => r(false)); s.once('listening', () => s.close(() => r(true))); s.listen(p, '127.0.0.1') })
   let mine = port++
   while (!(await free(mine))) mine = port++
-  const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(mine), '--strictPort', '--bypass-lock'], { cwd: EDITOR, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, EXPORT_WORKERS: '2', EXPORT_PICTURES: '100000', ...env } })
+  const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(mine), '--strictPort', '--bypass-lock'], { cwd: EDITOR, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, EXPORT_WORKERS: '2', EXPORT_PICTURES: '100000', EXPORT_NO_KEPT: '1', EXPORT_PIECE: '30', ...env } })
   servers.add(vite)
   let log = ''
   for (const s of [vite.stdout, vite.stderr]) s.on('data', (d) => (log += d))

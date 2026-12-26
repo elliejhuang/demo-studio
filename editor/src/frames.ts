@@ -1,6 +1,8 @@
 import { savedFrame, saveFrame } from './frameCache'
+import { recordingOf, stripFrame, type Span } from './stripFrames'
 
-// Frames for the timeline's filmstrips. Each is made once, at the height it's drawn in device
+// Frames for the timeline's filmstrips. The server makes most of them in bulk (stripFrames.ts); one it has no good match
+// for (zoomed far in, say) is made here. Each is made once, at the height it's drawn in device
 // pixels, from one reusable hidden <video> per recording, and kept (frameCache.ts). Requests are
 // served newest first (what just scrolled into view), and ones nobody waits for any more are
 // skipped, so a fast scroll or zoom never leaves a long queue behind it.
@@ -47,7 +49,7 @@ export function frameHeight(cssH: number, dpr = typeof window === 'undefined' ? 
 
 // ---- Making them ------------------------------------------------------------------------------
 
-type Job = { src: string; t: number; px: number; key: string; wait: Set<(url: string | null) => void> }
+type Job = { src: string; t: number; px: number; key: string; wait: Set<(url: string | null) => void>; make: boolean }
 
 const made = new Map<string, string | null>()
 const bySrc = new Map<string, { t: number; px: number; url: string }[]>()
@@ -78,7 +80,8 @@ export function nearestFrame(src: string, t: number, px: number): string | null 
 }
 
 // Asks for a frame; `got` is called once it's made. Returns a function that stops waiting.
-export function requestFrame(src: string, t: number, px: number, got: (url: string | null) => void): () => void {
+// It can be called before that too, with one close by to show meanwhile (only with `span`).
+export function requestFrame(src: string, t: number, px: number, got: (url: string | null) => void, span?: Span): () => void {
   const key = keyOf(src, t, px)
   if (made.has(key)) {
     got(made.get(key) ?? null)
@@ -86,16 +89,56 @@ export function requestFrame(src: string, t: number, px: number, got: (url: stri
   }
   let job = jobs.get(key)
   if (!job) {
-    job = { src, t, px, key, wait: new Set() }
+    job = { src, t, px, key, wait: new Set(), make: false }
+    void find(job, span)
   } else jobs.delete(key) // asked again: to the front
   jobs.set(key, job)
   job.wait.add(got)
-  void work()
   const j = job
   return () => {
     j.wait.delete(got)
   }
 }
+
+// One kept from an earlier visit, or the server's; failing both, it joins the line to be made.
+async function find(job: Job, span?: Span) {
+  const kept = await savedFrame(job.src, job.t, job.px)
+  if (kept) return finish(job, await warm(URL.createObjectURL(kept)))
+  const strip = span ? await stripFrame(job.src, job.t, job.px, span).catch(() => null) : null
+  if (strip) await warm(strip.url)
+  if (strip?.final) return finish(job, strip.url)
+  if (strip) hand(job, strip.url)
+  job.make = true
+  void work()
+}
+
+function finish(job: Job, url: string | null) {
+  jobs.delete(job.key)
+  made.set(job.key, url)
+  if (url) {
+    const list = bySrc.get(job.src) ?? []
+    list.push({ t: job.t, px: job.px, url })
+    bySrc.set(job.src, list)
+  }
+  hand(job, url)
+}
+
+// Loaded and held on to before it's shown: swapped in cold, a tile went blank for a moment.
+const held = new Map<string, HTMLImageElement>()
+async function warm(url: string): Promise<string> {
+  if (held.has(url)) return url
+  const img = new Image()
+  img.src = url
+  held.set(url, img)
+  await img.decode().catch(() => {})
+  return url
+}
+
+// While the video plays it gets the Mac's video decoder: new pictures are made one at a time with a
+// rest between (ones kept from before still come at once).
+let easy = false
+export const framesWhilePlaying = (on: boolean) => void (easy = on)
+const EASY_MS = 400
 
 async function work() {
   if (working) return
@@ -105,6 +148,7 @@ async function work() {
       // Newest first; drop the ones nobody is waiting for.
       let job: Job | undefined
       for (const j of [...jobs.values()].reverse()) {
+        if (!j.make) continue
         if (j.wait.size) {
           job = j
           break
@@ -113,35 +157,19 @@ async function work() {
       }
       if (!job) break
       jobs.delete(job.key)
-      const url = await frameFor(job)
-      made.set(job.key, url)
-      if (url) {
-        const list = bySrc.get(job.src) ?? []
-        list.push({ t: job.t, px: job.px, url })
-        bySrc.set(job.src, list)
-      }
-      hand(job, url)
+      finish(job, await frameFor(job))
     }
   } finally {
     working = false
   }
 }
 
-// The one kept from an earlier visit, or a new one.
 async function frameFor({ src, t, px }: Job): Promise<string | null> {
-  const kept = await savedFrame(src, t, px)
-  const blob = kept ?? (await grab(src, t, px))
-  if (blob && !kept) void saveFrame(src, t, px, blob)
-  if (!blob) return null
-  const url = URL.createObjectURL(blob)
-  // Loaded and held on to before it's shown: swapped in cold, a tile went blank for a moment.
-  const img = new Image()
-  img.src = url
-  await img.decode().catch(() => {})
-  held.push(img)
-  return url
+  if (easy) await new Promise((r) => setTimeout(r, EASY_MS))
+  const blob = await grab(src, t, px)
+  if (blob) void saveFrame(src, t, px, blob)
+  return blob ? warm(URL.createObjectURL(blob)) : null
 }
-const held: HTMLImageElement[] = []
 
 // Finished frames go to the timeline a few at a time: each delivery redraws it, and one redraw
 // for every single frame was most of the work of opening a long project.
@@ -201,7 +229,15 @@ const aspects = new Map<string, Promise<number | null>>()
 export function aspectOf(src: string): Promise<number | null> {
   let p = aspects.get(src)
   if (!p) {
-    p = decoderFor(src).then((v) => (v && v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : null))
+    // The recording's own notes say its size; opening the video for it is the slow way.
+    const name = recordingOf(src)
+    const noted = name
+      ? fetch(`/recordings/${name}/events.json`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((e) => (e?.video?.width > 0 && e.video.height > 0 ? e.video.width / e.video.height : null))
+          .catch(() => null)
+      : Promise.resolve(null)
+    p = noted.then((a: number | null) => a ?? decoderFor(src).then((v) => (v && v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : null)))
     aspects.set(src, p)
   }
   return p

@@ -277,7 +277,7 @@ const presetColor = (o: TextOverlay) => (o.preset === 'light' ? '#1a1a1f' : '#ff
 // put; Add key here pins where it is at the playhead, and after that moving it on the video
 // changes (or adds) the key at the playhead, so it can follow a face.
 export const MASK_POP_W = 300
-export function MaskPopover(props: { mask: MaskBox; time: number; style: React.CSSProperties; onChange: (f: (m: MaskBox) => MaskBox) => void }) {
+export function MaskPopover(props: { mask: MaskBox; time: number; now: () => number; style: React.CSSProperties; onChange: (f: (m: MaskBox) => MaskBox) => void }) {
   const { mask: m, time, onChange } = props
   const ref = useReveal(props.style)
   const keys = m.keys ?? []
@@ -301,11 +301,11 @@ export function MaskPopover(props: { mask: MaskBox; time: number; style: React.C
       <div className="pop-actions mask-keys">
         <span className="muted small">{keys.length ? `${keys.length} ${keys.length === 1 ? 'key' : 'keys'}` : 'Stays put'}</span>
         {here ? (
-          <button onClick={() => onChange((b) => removeKey(b, time))} title="Take away the key at the playhead">
+          <button onClick={() => onChange((b) => removeKey(b, props.now()))} title="Take away the key at the playhead">
             Remove key
           </button>
         ) : (
-          <button onClick={() => onChange((b) => addKey(b, time))} title="Pin where the blur is at the playhead. Then move the playhead, and move the blur on the video to make it follow">
+          <button onClick={() => onChange((b) => addKey(b, props.now()))} title="Pin where the blur is at the playhead. Then move the playhead, and move the blur on the video to make it follow">
             Add key here
           </button>
         )}

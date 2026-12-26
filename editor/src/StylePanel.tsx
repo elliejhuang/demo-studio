@@ -58,6 +58,8 @@ export interface StyleProps {
   canvasIsDefault: boolean
   resetCanvas: () => void
   windowIsDefault: boolean
+  frameEvery: boolean
+  setFrameEvery: (on: boolean) => void
   resetWindow: () => void
 }
 
@@ -114,8 +116,8 @@ export function StylePanel(p: StyleProps) {
         <Slider label="Shadow" value={look.shadow} min={0} max={1} step={0.1} unit="" onChange={(v) => setL('shadow', v)} />
       </AccSection>
 
-      <AccSection title="Frame" {...open('frame')} onReset={p.resetFrame} resetDisabled={p.frameIsDefault} resetTitle={p.clipLabel ? `Back to how ${p.clipLabel.toLowerCase()} started` : undefined}>
-        <FrameControls {...{ frameKind: p.frameKind, setFrame: p.setFrame, device: p.device, cover: p.cover, setC: p.setC, avatar: p.avatar, setAvatar: p.setAvatar, pickAvatar: p.pickAvatar, videoH: p.videoH, videoW: p.videoW, cutting: p.cutting, setCut: p.setCut, setCutting: p.setCutting }} />
+      <AccSection title="Frame" {...open('frame')} onReset={p.resetFrame} resetDisabled={p.frameIsDefault} resetTitle={p.clipLabel ? `Back to how ${p.frameEvery ? 'every clip' : p.clipLabel.toLowerCase()} started` : undefined}>
+        <FrameControls {...{ every: p.frameEvery, setEvery: p.clipLabel ? p.setFrameEvery : undefined, frameKind: p.frameKind, setFrame: p.setFrame, device: p.device, cover: p.cover, setC: p.setC, avatar: p.avatar, setAvatar: p.setAvatar, pickAvatar: p.pickAvatar, videoH: p.videoH, videoW: p.videoW, cutting: p.cutting, setCut: p.setCut, setCutting: p.setCutting }} />
       </AccSection>
 
       {(p.hasCursor || p.hasKeys) && (

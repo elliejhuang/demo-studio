@@ -5,7 +5,6 @@ import path from 'node:path'
 import type { PlainRun } from '../src/plainRun.ts'
 
 export const MIN_RUN = 15 // shorter stretches aren't worth starting a program for: they are drawn
-export const MIN_SHARE = 0.1 // of the video: under this, everything is drawn, as before
 
 // Whether a recording's own pictures can go into a W x H export untouched: the same size, and ordinary HD video labelled as such.
 export function usable(file: string, W: number, H: number): Promise<boolean> {
@@ -34,26 +33,11 @@ export function videoFile(recordings: string, media: string): string | null {
   }
 }
 
-// ffmpeg's arguments for a stretch as raw pictures: for each moment, the frame on screen then. It starts half a second early, so the
+// ffmpeg's arguments for a stretch, encoded with `enc` into `out`: for each moment, the frame on screen then. It starts half a second early, so the
 // frame already showing at the first moment is among them. Half a millisecond of slack for a moment that falls exactly on a frame.
-export function footageArgs(file: string, run: PlainRun, fps: number): string[] {
+export function footageArgs(file: string, run: PlainRun, fps: number, enc: string[], out: string): string[] {
   const pre = Math.min(0.5, run.t)
-  return ['-nostdin', '-loglevel', 'error', '-ss', (run.t - pre).toFixed(6), '-i', file, '-an',
-    '-vf', `setpts=(PTS-${(pre + 0.0005).toFixed(6)}/TB)/${run.rate},fps=${fps}:round=up:start_time=0,tpad=stop_mode=clone:stop_duration=1`,
-    '-frames:v', String(run.to - run.from), '-pix_fmt', 'yuv420p', '-f', 'rawvideo', '-']
-}
-
-// The video in order, as stretches to take from the footage (`run`) and stretches to draw.
-export type Piece = { from: number; to: number; run?: PlainRun }
-export function pieces(runs: PlainRun[], total: number): Piece[] {
-  const out: Piece[] = []
-  let at = 0
-  for (const run of runs) {
-    if (run.to - run.from < MIN_RUN) continue
-    if (run.from > at) out.push({ from: at, to: run.from })
-    out.push({ from: run.from, to: run.to, run })
-    at = run.to
-  }
-  if (at < total) out.push({ from: at, to: total })
-  return out
+  return ['-nostdin', '-y', '-loglevel', 'error', '-ss', (run.t - pre).toFixed(6), '-i', file, '-an',
+    '-vf', `setpts=(PTS-${(pre + 0.0005).toFixed(6)}/TB)/${run.rate},fps=${fps}:round=up:start_time=0,tpad=stop_mode=clone:stop_duration=1,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709`,
+    '-frames:v', String(run.to - run.from), ...enc, out]
 }

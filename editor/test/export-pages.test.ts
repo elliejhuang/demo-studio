@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { exportPages, steady, withStallCheck } from '../server/exportPages.ts'
-import { renderInOrder } from '../server/exportPool.ts'
+import { pool } from '../server/exportPieces.ts'
 
 const later = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const never = () => new Promise<never>(() => {})
@@ -44,23 +44,21 @@ test('a Chrome is replaced after its pictures, and never in the middle of a fram
 
 test('a dead Chrome is replaced and its frame drawn again, so every frame is written once and in order', async () => {
   const c = chromes({ pictures: 10 })
-  const written: number[] = []
+  const written: number[][] = []
   let died = 0
-  await renderInOrder({
-    total: 100, workers: 3, block: 5, ahead: 30, cancelled: () => false,
-    render: (w, i) => c.use(w, async (_, drew) => {
-      await later(i % 3)
-      if (i === 47 && !died++) throw new Error('Target crashed')
-      drew()
-      return i
-    }),
-    write: async (i, v) => {
-      assert.equal(v, i)
-      written.push(i)
-    },
+  await pool(Array.from({ length: 10 }, (_, k) => k * 10), 3, async (from, w) => {
+    const piece: number[] = []
+    for (let i = from; i < from + 10; i++)
+      piece.push(await c.use(w, async (_, drew) => {
+        await later(i % 3)
+        if (i === 47 && !died++) throw new Error('Target crashed')
+        drew()
+        return i
+      }))
+    written[from / 10] = piece
   })
   assert.equal(died, 2)
-  assert.deepEqual(written, Array.from({ length: 100 }, (_, i) => i))
+  assert.deepEqual(written.flat(), Array.from({ length: 100 }, (_, i) => i))
   await c.close()
   assert.equal(c.open.size, 0)
 })

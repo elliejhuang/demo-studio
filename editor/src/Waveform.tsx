@@ -40,11 +40,12 @@ export function usePeaks(media: string, on: boolean) {
 export function Waveform(props: { media: string; on: boolean; a: number; b: number; speeds?: SpeedSection[]; rate?: number; widthPx: number }) {
   const { a, b, widthPx } = props
   const peaks = usePeaks(props.media, props.on)
-  const ref = useRef<HTMLCanvasElement>(null)
+  const ref = useRef<HTMLImageElement>(null)
   const speedsKey = JSON.stringify(props.speeds ?? [])
   useEffect(() => {
-    const canvas = ref.current
-    if (!canvas || !peaks) return
+    const img = ref.current
+    if (!img || !peaks) return
+    const canvas = document.createElement('canvas')
     const dpr = window.devicePixelRatio || 1
     const W = Math.max(1, Math.round(widthPx * dpr))
     const H = Math.round(18 * dpr)
@@ -72,8 +73,20 @@ export function Waveform(props: { media: string; on: boolean; a: number; b: numb
       const h = Math.max(dpr * 0.5, Math.sqrt(m) * (H - dpr))
       ctx.fillRect(x, mid - h / 2, Math.max(1, step - dpr * 0.5), h)
     }
+    // Shown as a picture: Chrome gives every <canvas> a layer of its own, and a long project has hundreds of these,
+    // all put together again for each frame while it plays (45 frames a second instead of 60).
+    let dead = false
+    canvas.toBlob((blob) => {
+      if (dead || !blob) return
+      const url = URL.createObjectURL(blob)
+      img.onload = img.onerror = () => URL.revokeObjectURL(url)
+      img.src = url
+    })
+    return () => {
+      dead = true
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [peaks, a, b, widthPx, speedsKey, props.rate])
   if (!peaks) return null
-  return <canvas ref={ref} className="ptl-wave" aria-hidden />
+  return <img ref={ref} className="ptl-wave" alt="" aria-hidden />
 }
