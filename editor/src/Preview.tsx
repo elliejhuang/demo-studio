@@ -176,6 +176,8 @@ import './stylepanel.css'
 import './tall.css'
 
 const RIPPLE_SECONDS = 0.6
+
+const NO_MASKS: MaskBox[] = [] // one list, so a project with no boxes never redraws them
 // Video elements kept loaded at once: the clip playing, the next one, and one more.
 const POOL = 3
 
@@ -1325,7 +1327,7 @@ export function Preview({
         pos.current = { i: j, r: at }
         const T = projectTimeOf(j, at)
         clock.current.set(T)
-        if (beat.due(performance.now(), playingRef.current, j)) {
+        if (beat.due(performance.now(), playingRef.current || !!hoverAt.current, j)) {
           setClipTime(at)
           setTime(T)
         }
@@ -1502,6 +1504,8 @@ export function Preview({
       else el.currentTime = t
       pos.current = { i, r: t }
     }
+    // While you skim, the rest of the editor hears the time a couple of times a second (the draw loop), as when it plays.
+    if (hoverAt.current && !free) return
     setClipTime(t)
     setTime(projectTimeOf(i, t))
     clock.current.set(projectTimeOf(i, t))
@@ -1527,7 +1531,11 @@ export function Preview({
     if (h) seekClip(h.i, h.r, true)
   }
   const hoverCommit = () => {
+    if (!hoverAt.current) return
     hoverAt.current = null
+    const { i, r } = pos.current
+    setClipTime(r)
+    setTime(projectTimeOf(i, r))
   }
 
   const toggle = () => {
@@ -3346,6 +3354,9 @@ export function Preview({
     const sel = maskSel(m)
     if (sel) startBoxDrag(e, { box: sel.box, mode: 'move', others: [], onChange: sel.onChange })
   }
+  const pressMaskRef = useRef(pressMask)
+  pressMaskRef.current = pressMask
+  const onMask = useCallback((m: MaskBox, e: React.PointerEvent) => pressMaskRef.current(m, e), [])
 
   // Speed up quiet parts: in the selected clips (or every clip), the stretches over 2 s with no
   // clicks, scrolls or cursor movement, little change on screen and no talking become 4× speed
@@ -3978,7 +3989,7 @@ export function Preview({
                 style={{ visibility: 'hidden' }}
               />
             ))}
-            <MaskLayer masks={doc.edit.boxes ?? []} aspect={aspectOf(active)} selectedId={selected?.kind === 'mask' ? selected.id : null} register={maskRef} onPress={exportMode || commenting ? undefined : pressMask} />
+            <MaskLayer masks={doc.edit.boxes ?? NO_MASKS} aspect={aspectOf(active)} selectedId={selected?.kind === 'mask' ? selected.id : null} register={maskRef} onPress={exportMode || commenting ? undefined : onMask} />
             <canvas ref={canvasRef} width={1600} height={900} />
             {cutting === active.id && framed && <CutLine cut={cover.cut ?? 0} videoH={infoOf(active.media).data.video.height} onChange={setCut} onDone={() => setCutting(null)} />}
           </div>
@@ -3998,7 +4009,7 @@ export function Preview({
           <canvas ref={ghostFillRef} className="fill" width={fillW} height={Math.max(1, Math.round(fillW / screenAspect))} style={{ display: 'none' }} />
           <div className="content" ref={ghostContentRef}>
             <video ref={ghostVidRef} preload="auto" playsInline muted />
-            <MaskLayer masks={doc.edit.boxes ?? []} aspect={ghostClip ? aspectOf(ghostClip) : 1} selectedId={null} register={ghostMaskRef} />
+            <MaskLayer masks={doc.edit.boxes ?? NO_MASKS} aspect={ghostClip ? aspectOf(ghostClip) : 1} selectedId={null} register={ghostMaskRef} />
           </div>
           {ghostClip?.cover.enabled && !ghostClip.device && <BrowserHeader cover={ghostClip.cover} barRef={ghostBarRef} />}
           {ghostClip?.device && <DeviceBezel device={ghostClip.device} areaAspect={screenAspect} aspect={aspectOf(ghostClip)} />}

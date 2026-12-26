@@ -102,11 +102,21 @@ export function requestFrame(src: string, t: number, px: number, got: (url: stri
 
 // One kept from an earlier visit, or the server's; failing both, it joins the line to be made.
 async function find(job: Job, span?: Span) {
-  const kept = await savedFrame(job.src, job.t, job.px)
-  if (kept) return finish(job, await warm(URL.createObjectURL(kept)))
-  const strip = span ? await stripFrame(job.src, job.t, job.px, span).catch(() => null) : null
-  if (strip) await warm(strip.url)
-  if (strip?.final) return finish(job, strip.url)
+  // Both asked at once, and the first with a good one wins.
+  const strips = span ? stripFrame(job.src, job.t, job.px, span).then(async (s) => (s && (await warm(s.url)), s)).catch(() => null) : Promise.resolve(null)
+  const saved = savedFrame(job.src, job.t, job.px)
+  const good = await new Promise<string | null>((resolve) => {
+    let left = 2
+    const none = () => void (--left || resolve(null))
+    void strips.then((s) => {
+      if (!s?.final) return none()
+      left = 0
+      resolve(s.url)
+    })
+    void saved.then((b) => (b && left ? void warm(URL.createObjectURL(b)).then(resolve) : none()))
+  })
+  if (good) return finish(job, good)
+  const strip = await strips
   if (strip) hand(job, strip.url)
   job.make = true
   void work()
@@ -172,16 +182,18 @@ async function frameFor({ src, t, px }: Job): Promise<string | null> {
 }
 
 // Finished frames go to the timeline a few at a time: each delivery redraws it, and one redraw
-// for every single frame was most of the work of opening a long project.
-const HAND_MS = 250
+// for every single frame was most of the work of opening a long project. The first ones don't wait.
+const HAND_MS = 150
+let handed = -Infinity
 let ready: [Job, string | null][] = []
 function hand(job: Job, url: string | null) {
   if (ready.push([job, url]) > 1) return
   setTimeout(() => {
+    handed = performance.now()
     const now = ready
     ready = []
     for (const [j, u] of now) for (const w of j.wait) w(u)
-  }, HAND_MS)
+  }, Math.max(16, handed + HAND_MS - performance.now()))
 }
 
 // One hidden video per recording (the last few), kept loaded so a frame is just a seek.

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useRowHeights } from './tallLayout'
 import { createPortal, flushSync } from 'react-dom'
 import { musicEnd, soundTitle, type LibraryItem, type MusicItem, type SoundCue } from './audio'
@@ -210,7 +210,15 @@ export function ProjectTimeline(p: Props) {
   const addInput = useRef<HTMLInputElement>(null)
   // A speed block being dragged: where its outline is drawn until release.
   const [speedGhost, setSpeedGhost] = useState<{ key: string; pa: number; pb: number; label: string } | null>(null)
-  const [hoverT, setHoverT] = useState<number | null>(null)
+  // Where the hover line is. While you skim it's moved straight on the page (slideHover): drawing the whole timeline again
+  // for each step of the mouse is what made skimming a long project drag. Anything else about it goes through React.
+  const hoverNow = useRef<number | null>(null)
+  const hoverEl = useRef<HTMLDivElement>(null)
+  const [, redrawHover] = useState<number | null>(null)
+  const setHoverT = (t: number | null) => {
+    hoverNow.current = t
+    redrawHover(t)
+  }
   // Where the playhead was when skimming began: it stays drawn there (the shadow playhead follows
   // the pointer) until you click, which moves it.
   const [heldT, setHeldT] = useState<number | null>(null)
@@ -258,9 +266,11 @@ export function ProjectTimeline(p: Props) {
   // so it can travel into the card. A click pins it open until you press elsewhere.
   const [cutCard, setCutCard] = useState<{ key: string; pinned: boolean } | null>(null)
   const cutTimer = useRef<number | undefined>(undefined)
-  const openCut = (key: string) => {
+  // Like the transition card, after a short wait, so skimming past cuts doesn't flash a card for each; with one open, the
+  // next opens at once. From the keyboard there's no wait.
+  const openCut = (key: string, wait = 0) => {
     window.clearTimeout(cutTimer.current)
-    setCutCard((c) => (c?.key === key ? c : { key, pinned: false }))
+    cutTimer.current = window.setTimeout(() => setCutCard((c) => (c?.key === key ? c : { key, pinned: false })), cutCard ? 0 : wait)
   }
   const leaveCut = () => {
     window.clearTimeout(cutTimer.current)
@@ -294,6 +304,7 @@ export function ProjectTimeline(p: Props) {
       window.removeEventListener('keydown', key)
     }
   }, [cutCard?.pinned])
+  const hoverT = hoverNow.current // for drawing; what a press or key does reads hoverNow itself
   // The playhead for drawing and for what a click or key does: exact while it plays too.
   const phT = p.playing ? p.clock.t : p.time
   const live = useRef(p)
@@ -329,7 +340,7 @@ export function ProjectTimeline(p: Props) {
   }, [])
 
   // ---- Where things are ---------------------------------------------------------------
-  const tiles = tilesOf(clips, lay)
+  const tiles = useMemo(() => tilesOf(clips, lay), [clips, lay])
   const selKeys = selIds(selected, 'clip')
   const selLayerIds = selIds(selected, 'layer')
   const slotStart = (i: number) => lay.slots[i]?.start ?? 0
@@ -609,10 +620,20 @@ export function ProjectTimeline(p: Props) {
       snapAt.current = null
       setHeldT(phT)
       p.hoverSave()
-    }
-    setHoverT(t)
+      setHoverT(t)
+    } else slideHover(t)
     skimTo(t)
   }
+  const slideHover = (t: number) => {
+    const el = hoverEl.current
+    if (!el || el.classList.contains('line') || !inV(t)) return setHoverT(t)
+    hoverNow.current = t
+    el.style.transform = hoverFree.current ? moved(t) : headAt(t)
+  }
+  // A redraw for some other reason leaves it where the pointer is.
+  useLayoutEffect(() => {
+    if (hovering.current && hoverNow.current !== null && hoverEl.current) hoverEl.current.style.transform = hoverFree.current ? moved(hoverNow.current) : headAt(hoverNow.current)
+  })
   const endHover = () => {
     window.removeEventListener('pointermove', sideAway.current)
     skimT.current = null
@@ -679,7 +700,7 @@ export function ProjectTimeline(p: Props) {
     return t
   }
   const commitHover = (e?: React.PointerEvent) => {
-    const t = e ? atEnds(Math.min(playTimeAt(e.clientX), total)) : hovering.current && hoverT !== null ? atEnds(skimT.current ?? hoverT) : skimT.current
+    const t = e ? atEnds(Math.min(playTimeAt(e.clientX), total)) : hovering.current && hoverNow.current !== null ? atEnds(skimT.current ?? hoverNow.current) : skimT.current
     if (t !== null && (hovering.current || e)) p.onSeek(t)
     skimT.current = null
     if (hovering.current) {
@@ -866,9 +887,9 @@ export function ProjectTimeline(p: Props) {
   // While it plays, only the playhead moves on every frame (and the view, zoomed in): the rest of
   // the timeline is left as it is.
   const placeHead = (t: number) => {
-    const left = phLeft(t)
+    const transform = headAt(t)
     const visibility = inV(t) ? '' : 'hidden'
-    for (const el of [phLine.current, phGrip.current]) if (el) Object.assign(el.style, { left, visibility })
+    for (const el of [phLine.current, phGrip.current]) if (el) Object.assign(el.style, { transform, visibility })
   }
   const onTick = (t: number) => {
     if (!p.playing) return
@@ -1292,11 +1313,18 @@ export function ProjectTimeline(p: Props) {
     return null
   }
   // Where a time is drawn: a time in a gap is held at the edge of the clip it belongs to.
-  const phLeft = (T: number) => {
+  const phTime = (T: number) => {
     const j = joinAt(T)
-    if (!j) return lp(T)
-    return T < j.cut ? lp(j.cut - j.ga) : lp(j.cut + j.gb)
+    if (!j) return T
+    return T < j.cut ? j.cut - j.ga : j.cut + j.gb
   }
+  // The playhead and the hover line are moved, not placed (a transform, on layers of their own in App.css): with `left`,
+  // the browser drew the clips under them again for every pixel they moved. To whole screen pixels, as `left` was.
+  const moved = (T: number) => {
+    const dpr = window.devicePixelRatio || 1
+    return `translateX(${Math.round(frac(T) * w * dpr) / dpr}px)`
+  }
+  const headAt = (T: number) => moved(phTime(T))
   // The time under the pointer: in a gap, the end of the clip before it or the start of the one after.
   // The first half of the gap holds the previous clip's last frame, the second half is the next clip's first.
   const onClips = (x: number) => {
@@ -2716,7 +2744,7 @@ export function ProjectTimeline(p: Props) {
                       style={{ left: lp(t.start) }}
                       aria-label={`Cut, ${(t.a - prev.b).toFixed(1)}s taken out`}
                       aria-expanded={cutCard?.key === t.key}
-                      onPointerEnter={() => openCut(t.key)}
+                      onPointerEnter={() => openCut(t.key, 120)}
                       onPointerLeave={leaveCut}
                       onFocus={() => openCut(t.key)}
                       onBlur={leaveCut}
@@ -3039,7 +3067,7 @@ export function ProjectTimeline(p: Props) {
           </div>
         )}
         {hoverT !== null && !dragging && inV(hoverT) && (
-          <div className={`tl-hover ${hovering.current ? '' : 'line'}`} style={{ left: hoverFree.current ? lp(hoverT) : phLeft(hoverT) }}>
+          <div ref={hoverEl} className={`tl-hover ${hovering.current ? '' : 'line'}`} style={{ transform: hoverFree.current ? moved(hoverT) : headAt(hoverT) }}>
             {!hovering.current && <span className="tl-hover-time">{fmt(hoverT)}</span>}
           </div>
         )}
@@ -3047,11 +3075,11 @@ export function ProjectTimeline(p: Props) {
         {snap && inV(snap.t) && <div className={`tl-snap ${snap.hit ? 'hit' : ''}`} style={{ left: lp(snap.t) }} />}
         {(p.playing || inV(heldT ?? phT)) && (
           <>
-            <div className="tl-playhead" ref={phLine} style={{ left: phLeft(heldT ?? phT), visibility: inV(heldT ?? phT) ? undefined : 'hidden' }} />
+            <div className="tl-playhead" ref={phLine} style={{ transform: headAt(heldT ?? phT), visibility: inV(heldT ?? phT) ? undefined : 'hidden' }} />
             <div
               className="tl-ph-grip"
               ref={phGrip}
-              style={{ left: phLeft(heldT ?? phT), visibility: inV(heldT ?? phT) ? undefined : 'hidden' }}
+              style={{ transform: headAt(heldT ?? phT), visibility: inV(heldT ?? phT) ? undefined : 'hidden' }}
               title="Drag to move the playhead"
               onPointerDown={(e) => {
                 let at = playTimeAt(e.clientX)

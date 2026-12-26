@@ -4,7 +4,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import react from '@vitejs/plugin-react'
-import { chromium } from 'playwright-core'
 import { defineConfig, type Plugin } from 'vite'
 import { extrasPlugin, makeGif } from './extras.server.ts'
 import { headerPlugin } from './header.server.ts'
@@ -33,6 +32,8 @@ const AUDIO_TYPES: Record<string, string> = {
   '.oga': 'audio/ogg', '.flac': 'audio/flac', '.aif': 'audio/aiff', '.aiff': 'audio/aiff', '.webm': 'audio/webm',
 }
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+// Loaded by the first export, not at the start: it's a third of the time the server took to come up.
+const chrome = async () => (await import('playwright-core')).chromium
 const MAX_PROJECT_BYTES = 25 * 1024 * 1024
 
 const VIDEO_EXT = ['.mp4', '.mov', '.m4v', '.webm', '.mkv', '.avi']
@@ -1333,7 +1334,7 @@ async function runExport(j: ExportJob, origin: string, width: number, fps: numbe
   let plan = ''
   const pages = exportPages({
     // Frames are only drawn when asked for, so there's no reason to wait for a screen's refresh.
-    launch: () => chromium.launch({ executablePath: CHROME, headless: true, args: ['--disable-frame-rate-limit', '--disable-gpu-vsync'] }),
+    launch: async () => (await chrome()).launch({ executablePath: CHROME, headless: true, args: ['--disable-frame-rate-limit', '--disable-gpu-vsync'] }),
     load: async (browser) => {
       const page = await browser.newPage({ viewport: { width, height: 400 }, deviceScaleFactor: 1 })
       await page.addInitScript(keepData(kept))
@@ -1549,7 +1550,7 @@ function clipSources(plan: AudioPlan) {
 // over a tiny blank picture that is then left out, so the two can't come out different.
 async function exportSound(name: string, origin: string) {
   if (!fs.existsSync(CHROME)) throw new Error('Google Chrome was not found in /Applications.')
-  const browser = await chromium.launch({ executablePath: CHROME, headless: true })
+  const browser = await (await chrome()).launch({ executablePath: CHROME, headless: true })
   let info: { frames: number; audio: AudioPlan }
   try {
     const page = await browser.newPage({ viewport: { width: 640, height: 400 }, deviceScaleFactor: 1 })
@@ -1584,7 +1585,7 @@ async function exportSound(name: string, origin: string) {
 // renderer: the editor page in headless Chrome, at the export size.
 async function exportFrame(name: string, origin: string, width: number, t: number, dest?: string) {
   if (!fs.existsSync(CHROME)) throw new Error('Google Chrome was not found in /Applications.')
-  const browser = await chromium.launch({ executablePath: CHROME, headless: true })
+  const browser = await (await chrome()).launch({ executablePath: CHROME, headless: true })
   try {
     const page = await browser.newPage({ viewport: { width, height: 400 }, deviceScaleFactor: 1 })
     await page.goto(`${origin}/?export=${encodeURIComponent(name)}`)
@@ -1704,5 +1705,7 @@ process.env.NODE_ENV = DEBUG ? 'development' : 'production' // Vite has already 
 
 export default defineConfig({
   cacheDir: `node_modules/.vite${process.env.NODE_ENV === 'production' ? '-fast' : ''}`,
+  // The editor's files are got ready as the server starts, not one after another once the page asks for them.
+  server: { warmup: { clientFiles: ['./src/main.tsx', './src/*.tsx', './src/*.ts', './src/sequence.js'] } },
   plugins: [react(), stripsPlugin({ recordings: RECORDINGS }), recordingsPlugin(), audioPlugin(), exportPlugin(), captionsPlugin({ recordings: RECORDINGS }), extrasPlugin(), projectListPlugin(), headerPlugin()],
 })

@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { memo, useRef } from 'react'
 import { blurLook, boxAt, maskOpacity, MASK_TITLES, type MaskBox } from './masks'
 
 // Blur and spotlight boxes, drawn inside the clip's picture (so the zoom camera moves them with
@@ -7,7 +7,8 @@ import { blurLook, boxAt, maskOpacity, MASK_TITLES, type MaskBox } from './masks
 // with a soft edge just outside the box (mask-image), so the whole box stays fully blurred; it
 // moves between its keys in the paint loop. A spotlight is a clear box with the rest of the
 // picture dimmed around it.
-export function MaskLayer(props: {
+// Drawn again only when something it's given changes: a long vlog has hundreds of boxes, twice over (the dissolve's still).
+export const MaskLayer = memo(function MaskLayer(props: {
   masks: MaskBox[]
   aspect: number // the picture's width / height, so a spotlight's corners stay round
   selectedId: string | null
@@ -21,7 +22,7 @@ export function MaskLayer(props: {
           key={m.id}
           ref={props.register(m.id)}
           className={`mask ${m.kind}${props.selectedId === m.id ? ' on' : ''}`}
-          style={{ visibility: 'hidden', ...(m.kind === 'blur' ? place(m) : { inset: 0 }) }}
+          style={{ visibility: 'hidden', display: 'none', ...(m.kind === 'blur' ? place(m) : { inset: 0 }) }}
         >
           {m.kind === 'spotlight' && <SpotDim m={m} aspect={props.aspect} />}
           {m.kind === 'blur' && <div className="mask-glass" />}
@@ -35,7 +36,7 @@ export function MaskLayer(props: {
       ))}
     </>
   )
-}
+})
 
 const place = (m: MaskBox) => ({ left: `${m.x * 100}%`, top: `${m.y * 100}%`, width: `${m.w * 100}%`, height: `${m.h * 100}%` })
 
@@ -67,7 +68,12 @@ export function paintMasks(els: Map<string, HTMLElement>, masks: MaskBox[], T: n
     if (keep === m.id && a === 0) a = 0.6
     const s = a > 0.001 ? String(Math.round(a * 1000) / 1000) : '0'
     const v = a > 0.001 ? 'visible' : 'hidden'
-    if (el.style.visibility !== v) el.style.visibility = v
+    if (el.style.visibility !== v) {
+      el.style.visibility = v
+      // Out of the page altogether while hidden: a long vlog has hundreds of blurs, and each one only made invisible still
+      // took part in every layout and every frame put together.
+      el.style.display = v === 'hidden' ? 'none' : ''
+    }
     if (m.kind !== 'blur') {
       if (el.style.opacity !== s) el.style.opacity = s
       continue
@@ -123,10 +129,16 @@ function setStyle(el: HTMLElement, k: string, v: string) {
 // The boxes' elements by id, for the paint loop, and the ref callback that fills it.
 export function useMaskEls() {
   const els = useRef(new Map<string, HTMLElement>())
-  const register = (id: string) => (el: HTMLElement | null) => {
-    if (el) els.current.set(id, el)
-    else els.current.delete(id)
-  }
+  // One callback for each box, kept: a new one each time would take every box out of the list and put it back on every redraw.
+  const kept = useRef(new Map<string, (el: HTMLElement | null) => void>())
+  const register = useRef((id: string) => {
+    let f = kept.current.get(id)
+    if (!f) {
+      f = (el) => void (el ? els.current.set(id, el) : els.current.delete(id))
+      kept.current.set(id, f)
+    }
+    return f
+  }).current
   return [els, register] as const
 }
 
