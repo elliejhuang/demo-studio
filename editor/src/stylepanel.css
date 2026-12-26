@@ -160,6 +160,7 @@
   grid-template-columns: 320px minmax(0, 1fr) 48px;
   column-gap: 16px;
   align-items: start;
+  min-height: 300px; /* the tool list's height (COLUMN_H in tallLayout.ts) */
 }
 .preview.sides .side-col.left,
 .preview.sides .side-col.right {

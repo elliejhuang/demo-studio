@@ -6,6 +6,10 @@ export const TALL_FROM = 900
 export const tallBy = (vh: number) => Math.max(0, vh - TALL_FROM)
 
 const BAR_H = 48 // the bar that goes above the video when the columns beside it move up
+// The tool list beside the video is about this tall. In a window too narrow for a video this tall
+// between the columns, the controls go above it instead, so the list never runs under the timeline.
+// (.preview.sides > .stage-row has the same floor, for a short window or a line dragged up.)
+export const COLUMN_H = 300
 const MOVE_GAIN = 12 // they only move up if that makes the video at least this much taller
 
 // The video's width, and whether the columns sit beside it. `set` is the share of the window you
@@ -19,14 +23,18 @@ export function videoSize(p: {
   set: number | null
   auto: number // the video's share of the window when nothing was dragged
   max: number
-}): { sides: boolean; stageW: number; share: number } {
-  const { room, beside, sideMin, vh, aspect, set, auto } = p
+  busy?: boolean // an export is running or just ended: its message needs room too
+}): { sides: boolean; slim: boolean; stageW: number; share: number } {
+  const { room, beside, vh, aspect, set, auto } = p
+  const sideMin = beside / aspect < COLUMN_H ? Infinity : p.sideMin
+  // Icons instead of words for the save and export controls: beside the video, or in a bar too short for the words.
+  const slim = (s: boolean) => s || room < (p.busy ? 860 : 580)
   const grow = tallBy(vh)
   if (!grow) {
     const share = set ?? auto
     const ideal = share * vh * aspect
     const sides = room > 0 && Math.min(ideal, beside) >= sideMin
-    return { sides, stageW: sides ? Math.min(ideal, beside) : Math.min(room, ideal), share }
+    return { sides, slim: slim(sides), stageW: sides ? Math.min(ideal, beside) : Math.min(room, ideal), share }
   }
   // Automatic: the height the video has at 900, plus half of what the window has beyond that.
   const at900 = auto * TALL_FROM * aspect
@@ -39,7 +47,7 @@ export function videoSize(p: {
   const narrow = Math.min(next, beside)
   const sides = room > 0 && narrow >= sideMin && up / aspect <= narrow / aspect + MOVE_GAIN
   const stageW = sides ? narrow : up
-  return { sides, stageW, share: stageW / aspect / vh }
+  return { sides, slim: slim(sides), stageW, share: stageW / aspect / vh }
 }
 
 // The timeline's clips row and lanes: taller in a tall window, up to a limit.

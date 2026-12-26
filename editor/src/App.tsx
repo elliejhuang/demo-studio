@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { FirstRun } from './FirstRun'
 import { importFile, MEDIA_ACCEPT, MEDIA_HINT, pickMedia } from './importing'
 import { HelpGlyph, HelpPopover } from './HelpPopover'
@@ -8,6 +8,7 @@ import type { ProjectEntry } from './ProjectThumb'
 import { Tooltips } from './Tooltip'
 import { readEvents } from './cover'
 import { fetchDefaultLook } from './defaultLook'
+import { useAway, useNarrow } from './useNarrow'
 import { migrateProject, type EventsFile, type ProjectFile } from './types'
 import './App.css'
 
@@ -109,8 +110,15 @@ function Studio() {
       return true
     }
   })
+  // In a narrow window the list starts folded and opens over the video, whatever you chose for a wide one.
+  const narrow = useNarrow()
+  const [peek, setPeek] = useState(false)
+  if (!narrow && peek) setPeek(false)
+  const folded = narrow && projects.length > 0
+  const listOpen = folded ? peek : sideOpen
+  useAway(folded && peek, useCallback(() => setPeek(false), []))
   const toggleSide = () =>
-    setSideOpen((o) => {
+    folded ? setPeek((o) => !o) : setSideOpen((o) => {
       try {
         localStorage.setItem(SIDEBAR_KEY, o ? 'closed' : 'open')
       } catch {
@@ -257,8 +265,8 @@ function Studio() {
   }, [selected])
 
   return (
-    <div className={`app ${sideOpen ? '' : 'side-closed'}`}>
-      {!sideOpen && (
+    <div className={`app ${listOpen && !folded ? '' : 'side-closed'}${folded && listOpen ? ' side-over' : ''}`}>
+      {(!listOpen || folded) && (
         <div className="side-rail">
           <button className="side-toggle" onClick={toggleSide} aria-label="Show the project list" aria-expanded={false} title="Show projects">
             <SidebarIcon />
@@ -270,7 +278,7 @@ function Studio() {
       )}
       <aside
         className={dropping ? 'dropping' : ''}
-        hidden={!sideOpen}
+        hidden={!listOpen}
         onDragOver={(e) => {
           if (![...e.dataTransfer.types].includes('Files')) return
           e.preventDefault()
@@ -310,7 +318,7 @@ function Studio() {
             e.target.value = ''
           }}
         />
-        <ProjectList projects={projects} selected={selected} onSelect={setSelected} onRename={rename} onRemove={(n) => void remove(n)} onError={setRenameError} />
+        <ProjectList projects={projects} selected={selected} onSelect={(n) => (setSelected(n), setPeek(false))} onRename={rename} onRemove={(n) => void remove(n)} onError={setRenameError} />
         {renameError && <p className="side-error">{renameError}</p>}
         <div className="side-foot">
           <button className="help-link" onClick={toggleHelp} aria-haspopup="dialog" aria-expanded={!!help}>

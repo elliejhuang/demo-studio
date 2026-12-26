@@ -4166,7 +4166,7 @@ export function Preview({
   }, [])
   // Beside the video: a fixed left column, free space, the video, then the icon column (tallLayout.ts).
   const rowRoom = room.w - LEFT_W - RIGHT_W - 2 * SIDE_GAP
-  const { sides, stageW, share } = videoSize({ room: room.w, beside: rowRoom, sideMin: SIDE_VIDEO_MIN, vh: room.vh, aspect: layoutFrame.aspect, set: viewH, auto: VIEW_DEFAULT, max: VIEW_MAX })
+  const { sides, slim, stageW, share } = videoSize({ busy: exp.state !== 'idle', room: room.w, beside: rowRoom, sideMin: SIDE_VIDEO_MIN, vh: room.vh, aspect: layoutFrame.aspect, set: viewH, auto: VIEW_DEFAULT, max: VIEW_MAX })
   // With the columns above the video, the transcript opens in the room beside it: the video gives up some width for that.
   const wordsCol = !sides && mode === 'edit' && editView === 'words'
   const wordsBeside = room.w >= WORDS_W + SIDE_GAP + 240
@@ -4386,7 +4386,7 @@ export function Preview({
     <div className="top-actions">
       <div className="controls-right">
         <Versions
-          compact={sides}
+          compact={slim}
           name={name}
           status={status}
           onStatus={setStatus}
@@ -4412,7 +4412,7 @@ export function Preview({
         />
         {/* A quiet label: edits save by themselves a few seconds after you stop (⌘S saves now).
             Beside the video it's only a mark: a tick when saved, a dot while not yet. */}
-        {sides ? (
+        {slim ? (
           saveState === 'error' ? (
             <button className="side-icon quiet save-mark bad" onClick={() => void saveNow()} aria-label="Not saved. Retry" title="Couldn't save. Click to try again (⌘S)">
               <AlertGlyph />
@@ -4442,7 +4442,7 @@ export function Preview({
         )}
       </div>
       <div className="export-bar">
-        {exp.state === 'running' && sides ? (
+        {exp.state === 'running' && slim ? (
           <ExportRun exp={exp} />
         ) : exp.state === 'running' ? (
           <>
@@ -4462,7 +4462,7 @@ export function Preview({
           </>
         ) : (
           <>
-            {exp.state === 'done' && exp.file && !sides && (
+            {exp.state === 'done' && exp.file && !slim && (
               <>
                 <button className="btn" onClick={() => fetch(`/api/export/reveal?file=${encodeURIComponent(exp.file!)}`, { method: 'POST' })}>
                   Show in Finder
@@ -4478,16 +4478,16 @@ export function Preview({
               </>
             )}
             {exp.state === 'error' &&
-              (sides ? (
+              (slim ? (
                 <span className="side-icon quiet bad" role="img" aria-label={`Export failed: ${exp.error}`} title={`Export failed: ${exp.error}`}>
                   <AlertGlyph />
                 </span>
               ) : (
                 <span className="small bad">{exp.error}</span>
               ))}
-            {exp.state === 'cancelled' && !sides && <span className="muted small">Export cancelled</span>}
+            {exp.state === 'cancelled' && !slim && <span className="muted small">Export cancelled</span>}
               <span className="export-anchor">
-                {sides ? (
+                {slim ? (
                   <button
                     className="side-icon primary export-btn"
                     onClick={() => setExportOpen((o) => !o)}
