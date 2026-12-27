@@ -45,9 +45,12 @@ const LANE_GAP = 6
 const OV_H = 28 // a Clips 2+ block (a layer) is a title-label strip, about a third of a clip's height
 const OV_ROW = OV_H + LANE_GAP // one overlay track: a block, and a gap
 const OV_EMPTY = OV_H // the empty overlay track shown before there are any layers
+const BLUR_ROW = 18 // a blur or spotlight's row, under the text
+const BLUR_GAP = 2
 const TEXT_GAP = 4 // between stacked text rows (Text 1, Text 2 …)
 const AUDIO_H = 40 // the Clip audio row (detached sound)
-const SOUND_H = 40 // sound effects as tags, with the music bar under them
+const CUE_ROW = 22 // sound effects as tags
+const MUSIC_H = 40 // the music bars, tall enough to grab an end, the volume or a fade
 const FOCUS_H = 72 // the zoom lane with one zoom opened up
 const POP_W = 340
 const END_ROOM = 120 // px kept free after the last clip (fitted view): where files can be dropped
@@ -394,6 +397,14 @@ export function ProjectTimeline(p: Props) {
   const frac = (t: number) => (t - vs) / vlen
   const lp = (t: number) => `${frac(t) * 100}%`
   const lw = (a: number, b: number) => `${((b - a) / vlen) * 100}%`
+  // Whether a stretch is on screen, or close enough to be a moment away: the rest isn't drawn.
+  const near = (a: number, b: number) => b >= vs - vlen * 0.1 && a <= vs + vlen * 1.1
+  // Zooming and scrolling place everything at once: blocks only glide when they themselves move.
+  const lastView = useRef({ vs, vlen })
+  const viewMoved = lastView.current.vs !== vs || lastView.current.vlen !== vlen
+  useLayoutEffect(() => {
+    lastView.current = { vs, vlen }
+  })
   const inV = (t: number) => t >= vs - 1e-6 && t <= vs + vlen + 1e-6
   // A block from a to b: where it sits, and how wide its edge handles are. On a narrow block
   // the handles shrink (to a quarter of it each, at least 4px), so its middle is always there
@@ -603,7 +614,9 @@ export function ProjectTimeline(p: Props) {
     })
   }
   useEffect(() => () => cancelAnimationFrame(skimRaf.current), [])
+  const lastX = useRef<number | null>(null)
   const onHover = (e: React.PointerEvent) => {
+    lastX.current = e.clientX
     if (dragging || e.buttons !== 0) return
     if ((e.target as Element).closest('.tl-pop, .cut-card, .ptl-more')) return endHover()
     // Over a block in its own row (a layer, text, a zoom) the time is exactly under the pointer,
@@ -613,16 +626,26 @@ export function ProjectTimeline(p: Props) {
     if (p.playing || !prefOn('skimming')) {
       if (hovering.current) endHover()
       if (!p.playing) snapAt.current = null // so a drag snaps to the playhead where it is
-      return setHoverT(t)
+      // A nudge of the mouse while it plays isn't a new spot: pause and Play carry on from there.
+      if (p.playing && playFrom.current !== null && Math.abs(e.clientX - playFrom.current) < 6) return
+      playFrom.current = null
+      aimed.current = null
+      setHoverT(t)
+      rested(e.timeStamp)
+      lastMove.current = { t, at: e.timeStamp }
+      return
     }
     if (!hovering.current) {
       hovering.current = true
+      rest.current = lastMove.current = null
       snapAt.current = null
       setHeldT(phT)
       p.hoverSave()
       setHoverT(t)
     } else slideHover(t)
     skimTo(t)
+    rested(e.timeStamp)
+    lastMove.current = { t, at: e.timeStamp }
   }
   const slideHover = (t: number) => {
     const el = hoverEl.current
@@ -634,11 +657,29 @@ export function ProjectTimeline(p: Props) {
   useLayoutEffect(() => {
     if (hovering.current && hoverNow.current !== null && hoverEl.current) hoverEl.current.style.transform = hoverFree.current ? moved(hoverNow.current) : headAt(hoverNow.current)
   })
+  const restored = useRef<number | null>(null)
+  // With the thin line (skimming off, or hovered while it played), Space and Play start at the line
+  // too. `aimed` is the line's spot while the pointer goes up to Play; `playFrom` is where the
+  // pointer was when it started playing.
+  const aimed = useRef<number | null>(null)
+  const playFrom = useRef<number | null>(null)
+  // The spot the pointer last stopped at, and when it left it. On the way up to Play the pointer
+  // crosses other moments; the one you stopped on is the one Play means.
+  const rest = useRef<{ t: number; at: number } | null>(null)
+  const lastMove = useRef<{ t: number; at: number } | null>(null)
+  const rested = (at: number) => {
+    const m = lastMove.current
+    if (m && at - m.at > 120) rest.current = { t: m.t, at }
+  }
   const endHover = () => {
     window.removeEventListener('pointermove', sideAway.current)
     skimT.current = null
-    if (hovering.current) p.hoverRestore()
+    if (hovering.current) {
+      if (heldT !== null && Math.abs(heldT - p.time) > 1e-6) restored.current = heldT
+      p.hoverRestore()
+    }
     hovering.current = false
+    aimed.current = null
     setHoverT(null)
     setHeldT(null)
   }
@@ -651,44 +692,119 @@ export function ProjectTimeline(p: Props) {
     const r = ref.current?.getBoundingClientRect()
     const box = rootRef.current?.getBoundingClientRect()
     const side = r && (e.clientX <= r.left || e.clientX >= r.right) && e.clientY >= r.top && e.clientY <= r.bottom
-    if (!hovering.current || !r || !box || !side) return endHover()
-    const t = e.clientX <= r.left ? Math.max(0, vs) : Math.min(total, vs + vlen)
-    setHoverT(t)
-    p.onSeek(t)
+    // Going up to Play or the zoom buttons keeps the skimmed spot, so Play starts there.
+    const bar = p.hosts?.transport?.getBoundingClientRect()
+    const zone = box && new DOMRect(box.left, Math.min(box.top, bar?.top ?? box.top), box.width, box.bottom - Math.min(box.top, bar?.top ?? box.top))
+    const up = zone && r && e.clientY <= r.top && e.clientY >= zone.top && e.clientX >= zone.left && e.clientX <= zone.right
+    if (!hovering.current && up && !p.playing && hoverNow.current !== null) {
+      rested(e.timeStamp)
+      const was = rest.current
+      aimed.current = was && e.timeStamp - was.at < 3000 ? was.t : hoverNow.current
+      setHoverT(aimed.current)
+    } else if (!hovering.current || !r || !zone || !(side || up)) return endHover()
+    if (side && hovering.current) {
+      const t = e.clientX <= r.left ? Math.max(0, vs) : Math.min(total, vs + vlen)
+      setHoverT(t)
+      p.onSeek(t)
+    }
+    if (up && hovering.current) {
+      rested(e.timeStamp)
+      const was = rest.current
+      if (was && e.timeStamp - was.at < 3000) {
+        skimT.current = null
+        setHoverT(was.t)
+        p.onSeek(was.t)
+      }
+    }
     const inside = (b: DOMRect, ev: PointerEvent) => ev.clientX >= b.left && ev.clientX <= b.right && ev.clientY >= b.top && ev.clientY <= b.bottom
     window.removeEventListener('pointermove', sideAway.current)
     sideAway.current = (ev: PointerEvent) => {
       if (inside(r, ev)) return window.removeEventListener('pointermove', sideAway.current)
-      if (!inside(box, ev)) endHover()
+      if (!inside(zone, ev)) endHoverRef.current()
     }
     window.addEventListener('pointermove', sideAway.current)
   }
-  // A key that acts at the playhead (Space, arrows, ⌘B, M, T, Delete…) acts at the real
-  // playhead, not the shadow one: skimming ends first and the viewer goes back to the playhead.
-  // S and N (skimming, snapping) and the modifier keys alone leave it be.
+  // Space plays from the shadow playhead: the playhead moves there first. Any other key that acts
+  // at the playhead (arrows, ⌘B, M, T, Delete…) acts at the real one: skimming ends first and the
+  // viewer goes back to it. S and N (skimming, snapping), + - 0 (zooming the timeline, around the
+  // pointer) and the modifier keys alone leave it be.
+  const seekRef = useRef(p.onSeek)
+  seekRef.current = p.onSeek
   const heldRef = useRef<number | null>(null)
   heldRef.current = heldT
   const endHoverRef = useRef(endHover)
   endHoverRef.current = endHover
+  const playHover = () => {
+    const t = skimT.current ?? hoverNow.current
+    window.removeEventListener('pointermove', sideAway.current)
+    skimT.current = null
+    if (t !== null) p.onSeek(t)
+    p.hoverCommit()
+    hovering.current = false
+    setHoverT(null)
+    setHeldT(null)
+  }
+  const playHoverRef = useRef(playHover)
+  playHoverRef.current = playHover
+  // The line's spot while it isn't playing and the playhead is somewhere else.
+  const lineT = useRef<number | null>(null)
+  lineT.current = p.playing || hovering.current ? null : hoverNow.current
   useEffect(() => {
+    // A button you tabbed to is pressed by Space; one you clicked isn't (see Preview).
+    // Moving the mouse over the timeline since then means Space is for the timeline, whatever button
+    // still has the focus (the project you just opened, say).
+    let clicked: Element | null = null
+    let tabbed = false
+    const onMove = () => {
+      tabbed = false
+    }
+    const onPress = (e: PointerEvent) => {
+      tabbed = false
+      clicked = (e.target as Element).closest?.('button') ?? null
+      const at = aimed.current
+      if (at !== null && lineT.current !== null && clicked && /^play/i.test(clicked.getAttribute('aria-label') ?? '')) seekRef.current(at)
+    }
     const onKey = (e: KeyboardEvent) => {
-      if (!hovering.current || typingIn(e.target)) return
+      if (e.key === 'Tab') {
+        clicked = null
+        tabbed = true
+      }
+      if ((!hovering.current && lineT.current === null) || typingIn(e.target)) return
+      if (!hovering.current && e.code !== 'Space') return
       if (['Shift', 'Meta', 'Control', 'Alt', 'CapsLock'].includes(e.key)) return
-      if (!e.metaKey && !e.ctrlKey && (e.key === 's' || e.key === 'S' || e.key === 'n' || e.key === 'N')) return
+      if (!e.metaKey && !e.ctrlKey && ['s', 'S', 'n', 'N', '+', '=', '-', '_', '0'].includes(e.key)) return
+      if (e.code === 'Space' && !e.metaKey && !e.ctrlKey && !e.altKey && !((e.target as Element).tagName === 'BUTTON' && e.target !== clicked && tabbed)) {
+        // The button must not be pressed as well.
+        if ((e.target as Element).tagName === 'BUTTON') (e.target as HTMLElement).blur()
+        return playHoverRef.current()
+      }
       // The keys below read the time from here before the next render: the playhead's.
       if (heldRef.current !== null) live.current = { ...live.current, time: heldRef.current }
       endHoverRef.current()
     }
     window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
+    window.addEventListener('pointerdown', onPress, true)
+    window.addEventListener('pointermove', onMove, true)
+    return () => {
+      window.removeEventListener('pointermove', onMove, true)
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('pointerdown', onPress, true)
+    }
   }, [])
-  // Playing from a skimmed spot keeps it (Space plays from the skimmer, as in Final Cut). Keys
-  // now end skimming first (above), so this only catches playing started some other way.
+  // Playing from a skimmed spot keeps it, as in Final Cut (Space: above; the Play button: here).
   useEffect(() => {
+    if (p.playing) {
+      playFrom.current = lastX.current
+      aimed.current = null
+      if (!hovering.current) setHoverT(null)
+    }
     if (!p.playing || !hovering.current) return
     hovering.current = false
+    window.removeEventListener('pointermove', sideAway.current)
     skimT.current = null
     p.hoverCommit()
+    setHoverT(null)
+    setHeldT(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.playing])
   // A press on the timeline puts the playhead where you pressed, and it stays there. Within 8px
@@ -789,29 +905,50 @@ export function ProjectTimeline(p: Props) {
   // ---- Zooming the timeline -------------------------------------------------------------
   // The closest zoom: a second, or an eighth of a short video (a 1-second video still zooms in
   // to an eighth of a second, instead of not zooming at all).
+  const fitLen = len + room
+  // The furthest a view this long scrolls: the same room after the last clip as fitted.
+  const lastVs = (n: number) => Math.max(0, len + (w > 200 ? (n * END_ROOM) / w : 0) - n)
   const minWin = Math.min(MIN_WIN, Math.max(0.1, len / 8))
   const zoomBy = (factor: number, anchor = 0.5) => {
     if (focusView) return
-    const cur = win ?? { vs: 0, len }
-    const n = clamp(cur.len / factor, minWin, len)
-    if (n >= len - 1e-6) return setWin(null)
+    // From what's on screen, the room at the end included, so the anchor stays put from Fit too.
+    const cur = win ?? { vs: 0, len: fitLen }
+    const n = clamp(cur.len / factor, minWin, fitLen)
+    if (n >= fitLen - 1e-6) return setWin(null)
     const at = cur.vs + anchor * cur.len
-    setWin({ vs: clamp(at - anchor * n, 0, Math.max(0, len - n)), len: n })
+    setWin({ vs: clamp(at - anchor * n, 0, lastVs(n)), len: n })
   }
   const playAnchor = () => {
-    const f = frac(live.current.time)
+    // Where the pointer is on the timeline, else the playhead, else the middle.
+    const f = frac(hoverNow.current ?? live.current.time)
     return f >= 0 && f <= 1 ? f : 0.5
   }
   const scrolled = () => {
     userScroll.current = performance.now()
   }
-  const api = useRef({ zoomBy, playAnchor, win, focus: false, vlen, len, scrolled })
-  api.current = { zoomBy, playAnchor, win, focus: !!focusView, vlen, len, scrolled }
+  const api = useRef({ zoomBy, playAnchor, win, focus: false, vlen, lastVs, scrolled })
+  api.current = { zoomBy, playAnchor, win, focus: !!focusView, vlen, lastVs, scrolled }
   // Pinch and ⌘-scroll anywhere over the timeline (its top row and row names too, not just the
   // rows) zoom it; elsewhere a pinch would zoom the whole page instead.
   useEffect(() => {
     const box = rootRef.current
     if (!box) return
+    // A trackpad sends several steps a frame: they add up and are drawn once.
+    let zoom = 0
+    let pan = 0
+    let at = 0.5
+    let raf = 0
+    const draw = () => {
+      raf = 0
+      const a = api.current
+      const el = ref.current
+      if (zoom) a.zoomBy(Math.exp(zoom), at)
+      else if (pan && a.win && el) {
+        a.scrolled()
+        setWin({ vs: clamp(a.win.vs + (pan / el.getBoundingClientRect().width) * a.vlen, 0, a.lastVs(a.win.len)), len: a.win.len })
+      }
+      zoom = pan = 0
+    }
     const onWheel = (e: WheelEvent) => {
       const a = api.current
       const el = ref.current
@@ -820,17 +957,20 @@ export function ProjectTimeline(p: Props) {
       const rect = el.getBoundingClientRect()
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault()
-        a.zoomBy(Math.exp(clamp(-e.deltaY * 0.02, -0.25, 0.25)), clamp((e.clientX - rect.left) / rect.width, 0, 1))
+        zoom += clamp(-e.deltaY * 0.02, -0.25, 0.25)
+        at = clamp((e.clientX - rect.left) / rect.width, 0, 1)
+        raf ||= requestAnimationFrame(draw)
       } else if (a.win && (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey)) {
         e.preventDefault()
-        const d = e.shiftKey && Math.abs(e.deltaX) < Math.abs(e.deltaY) ? e.deltaY : e.deltaX
-        const wv = a.win
-        a.scrolled()
-        setWin({ vs: clamp(wv.vs + (d / rect.width) * a.vlen, 0, Math.max(0, a.len - wv.len)), len: wv.len })
+        pan += e.shiftKey && Math.abs(e.deltaX) < Math.abs(e.deltaY) ? e.deltaY : e.deltaX
+        raf ||= requestAnimationFrame(draw)
       }
     }
     box.addEventListener('wheel', onWheel, { passive: false })
-    return () => box.removeEventListener('wheel', onWheel)
+    return () => {
+      cancelAnimationFrame(raf)
+      box.removeEventListener('wheel', onWheel)
+    }
   }, [])
   // While playing, a zoomed timeline follows the playhead, like Final Cut: the playhead moves to
   // the middle of the view and stays there while the clips slide under it. It never scrolls back
@@ -845,7 +985,7 @@ export function ProjectTimeline(p: Props) {
   const phGrip = useRef<HTMLDivElement>(null)
   const follow = (t: number) => {
     if (!win || focusView || dragging) return
-    const max = Math.max(0, len - win.len)
+    const max = lastVs(win.len)
     const vs = win.vs
     if (!p.playing) {
       behind.current = 0
@@ -881,7 +1021,11 @@ export function ProjectTimeline(p: Props) {
   useLayoutEffect(() => {
     if (p.playing) return
     if (heldT === null) placeHead(p.time) // React doesn't know how far onTick moved it
-    follow(p.time)
+    // The pointer leaving puts the playhead back where it was: that isn't a jump to go and see,
+    // so the stretch you zoomed into stays.
+    const back = restored.current !== null && Math.abs(p.time - restored.current) < 1e-3
+    restored.current = null
+    if (!back) follow(p.time)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.time, p.playing])
   // While it plays, only the playhead moves on every frame (and the view, zoomed in): the rest of
@@ -911,26 +1055,30 @@ export function ProjectTimeline(p: Props) {
   const ovH = tracks ? tracks * OV_ROW : liftingTile ? OV_ROW : ovShown ? OV_EMPTY : 0
   const zoomLaneH = focusView ? FOCUS_H : LANE_H
   // Text that overlaps in time gets a row each (Text 1, Text 2 …), packed first-fit by start time, so
-  // two labels over the same stretch never sit on top of each other. Blur and spotlight boxes pack in too.
-  const textRow = new Map<string, number>()
-  const textRowCount = (() => {
-    const items = [
-      ...project.overlays.map((o) => ({ k: `t:${o.id}`, a: o.start, b: o.end })),
-      ...(project.boxes ?? []).map((m) => ({ k: `m:${m.id}`, a: m.start, b: m.end })),
-    ].sort((x, y) => x.a - y.a || x.b - y.b || (x.k < y.k ? -1 : 1))
+  // two labels over the same stretch never sit on top of each other. Blur and spotlight boxes pack
+  // the same way into thin rows of their own under the text: moving a text never moves a blur.
+  const packRows = (items: { id: string; start: number; end: number }[]) => {
+    const at = new Map<string, number>()
     const ends: number[] = []
-    for (const it of items) {
-      let r = ends.findIndex((e) => e <= it.a + 1e-6)
-      if (r < 0) {
-        r = ends.length
-        ends.push(0)
-      }
-      ends[r] = it.b
-      textRow.set(it.k, r)
+    for (const it of [...items].sort((x, y) => x.start - y.start || x.end - y.end || (x.id < y.id ? -1 : 1))) {
+      let k = ends.findIndex((e) => e <= it.start + 1e-6)
+      if (k < 0) k = ends.push(0) - 1
+      ends[k] = it.end
+      at.set(it.id, k)
     }
-    return Math.max(1, ends.length)
-  })()
-  const textH = textRowCount * LANE_H + (textRowCount - 1) * TEXT_GAP
+    return { at, count: ends.length }
+  }
+  const { at: textRow, count: textRows } = useMemo(() => packRows(project.overlays), [project.overlays])
+  const { at: blurRow, count: blurRows } = useMemo(() => packRows(project.boxes ?? []), [project.boxes])
+  // Never fewer rows while the project is open, so moving a text doesn't shift the rows under it.
+  const mostRows = useRef(1)
+  mostRows.current = Math.max(mostRows.current, textRows)
+  const textRowCount = mostRows.current
+  const textOnlyH = textRowCount * LANE_H + (textRowCount - 1) * TEXT_GAP
+  const blurTop = (k: number) => textOnlyH + TEXT_GAP + k * (BLUR_ROW + BLUR_GAP)
+  const textH = textOnlyH + (blurRows ? TEXT_GAP + blurRows * (BLUR_ROW + BLUR_GAP) : 0)
+  const cueRow = project.sounds.length || clips.some((c) => c.edit.clickSound.on) ? CUE_ROW : 0
+  const SOUND_H = project.music.length ? cueRow + MUSIC_H : Math.max(LANE_H, MUSIC_H)
   const clipAudio = project.audio ?? []
   const rowH: Record<RowId, number> = { layers: ovH, clips: MAIN_H, audio: clipAudio.length ? AUDIO_H : 0, zoom: zoomLaneH, speed: LANE_H, text: textH, sound: SOUND_H }
   const tops = rowTops(rowOrder, rowH)
@@ -986,7 +1134,11 @@ export function ProjectTimeline(p: Props) {
         return { key: `l${t}`, text: `Clips ${t + 2}`, dy: k * OV_ROW + 3, h: OV_H }
       })
     }
-    if (id === 'text' && textRowCount > 1) return Array.from({ length: textRowCount }, (_, r) => ({ key: `t${r}`, text: `Text ${r + 1}`, dy: r * (LANE_H + TEXT_GAP), h: LANE_H }))
+    if (id === 'text')
+      return [
+        ...Array.from({ length: textRowCount }, (_, r) => ({ key: `t${r}`, text: textRowCount > 1 ? `Text ${r + 1}` : ROW_NAMES.text, dy: r * (LANE_H + TEXT_GAP), h: LANE_H })),
+        ...(blurRows ? [{ key: 'blur', text: 'Blurs', dy: blurTop(0), h: Math.min(LANE_H, blurRows * (BLUR_ROW + BLUR_GAP)) }] : []),
+      ]
     return [{ key: id, text: ROW_NAMES[id], dy: 0, h: rowH[id] }]
   }
   const rowStyle = (id: RowId): React.CSSProperties => ({
@@ -1852,6 +2004,23 @@ export function ProjectTimeline(p: Props) {
     )
   }
 
+  // The dots at the top of a music bar set how long it fades in and out: drag one along the bar.
+  const [fading, setFading] = useState<{ id: string; which: 'in' | 'out' } | null>(null)
+  const dragFade = (m: MusicItem, which: 'in' | 'out') => (e: React.PointerEvent) => {
+    if (e.button !== 0) return
+    setSelected({ kind: 'music', id: m.id })
+    const span = musicEnd(m, len) - m.start
+    const key = which === 'in' ? 'fadeIn' : 'fadeOut'
+    const v0 = Math.min(m[key], span)
+    const most = Math.max(0, span - Math.min(span, which === 'in' ? m.fadeOut : m.fadeIn))
+    setFading({ id: m.id, which })
+    startDrag(
+      e,
+      (dt) => patchMusic(m.id, { [key]: Math.round(clamp(v0 + (which === 'in' ? dt : -dt), 0, most) * 20) / 20 }),
+      () => setFading(null),
+    )
+  }
+
   // ---- Markers -------------------------------------------------------------------------------
   // Press a marker to go there; drag it to move it (the playhead follows).
   const pressMarker = (m: Marker) => (e: React.PointerEvent) => {
@@ -2238,6 +2407,17 @@ export function ProjectTimeline(p: Props) {
   for (let t = Math.ceil(vs / labelStep - 1e-9) * labelStep; t <= vs + vlen + 1e-6; t += labelStep) labels.push(round(t))
 
   const joins = tiles.slice(1).map((t) => t.start)
+  // One drawing with every join in it, the same in each lane: a long video has hundreds of joins,
+  // and a line of its own for each, in each lane, was most of the work of a zoom.
+  const joinsKey = joins.join()
+  const joinLines = useMemo(
+    () => {
+      const d = joins.filter(inV).map((t) => `M${Math.round(frac(t) * w) + 0.5} 0V600`).join('')
+      return d ? <svg className="ptl-joins" aria-hidden><path d={d} /></svg> : null
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [joinsKey, vs, vlen, w],
+  )
   // Auto zooms you removed, as small dotted buttons at their click to add them back (for clicks
   // you didn't hide). Small, so they don't get in the way of adding other zooms around them; ones
   // close together are nudged apart so each can still be clicked.
@@ -2314,6 +2494,41 @@ export function ProjectTimeline(p: Props) {
     return { zone: 'clips', to, at: to < tiles.length ? tiles[to].start : total }
   }
 
+  // In a window tall and narrow enough that the tools share the Play row, a whole bar would add a row
+  // and push the timeline down: there it is just − and +, in the empty corner by the ruler.
+  const zoomCorner = !!p.hosts?.icons?.closest('.transport')
+  const zoomBar = (
+    <div className={`tl-zoombar keeps-sel ${zoomCorner ? 'corner' : ''}`} role="group" aria-label="Timeline zoom">
+      <button type="button" onClick={() => zoomBy(1 / 1.6, playAnchor())} disabled={!!focusView || !win} aria-label="Zoom timeline out" title="Zoom the timeline out (−)">
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round">
+          <path d="M3.5 8h9" />
+        </svg>
+      </button>
+      {!zoomCorner && (
+        <input
+          type="range"
+          min={0}
+          max={1000}
+          value={Math.round((Math.log(fitLen / (win?.len ?? fitLen)) / Math.log(fitLen / minWin)) * 1000)}
+          disabled={!!focusView}
+          aria-label="Timeline zoom"
+          title="Zoom the timeline (pinch, or ⌘ and scroll, over it)"
+          onChange={(e) => zoomBy((win?.len ?? fitLen) / (fitLen * (minWin / fitLen) ** (Number(e.target.value) / 1000)), playAnchor())}
+          onPointerUp={(e) => e.currentTarget.blur()}
+        />
+      )}
+      <button type="button" onClick={() => zoomBy(1.6, playAnchor())} disabled={!!focusView || (win?.len ?? fitLen) <= minWin + 1e-6} aria-label="Zoom timeline in" title="Zoom the timeline in (+)">
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round">
+          <path d="M3.5 8h9M8 3.5v9" />
+        </svg>
+      </button>
+      {!zoomCorner && (
+        <button type="button" className="fit" onClick={() => setWin(null)} disabled={!!focusView || !win} title="Show the whole video (0)">
+          Fit
+        </button>
+      )}
+    </div>
+  )
   return (
     <div
       ref={rootRef}
@@ -2338,6 +2553,8 @@ export function ProjectTimeline(p: Props) {
       }}
     >
       {p.hosts?.transport && p.transport && createPortal(p.transport, p.hosts.transport)}
+      {/* At the right of the Play row. */}
+      {!zoomCorner && p.hosts?.transport && createPortal(zoomBar, p.hosts.transport)}
       {p.hosts?.tools && p.toolbar && createPortal(p.toolbar, p.hosts.tools)}
       {p.hosts?.icons && createPortal(
         <div className="ptl-icons">
@@ -2379,7 +2596,7 @@ export function ProjectTimeline(p: Props) {
         p.hosts.icons,
       )}
       <div
-        className={`tl ${dragging ? 'dragging' : ''}`}
+        className={`tl ${dragging ? 'dragging' : ''} ${viewMoved ? 'view-moving' : ''}`}
         ref={ref}
         style={{ '--strip-top': `${RULER_H}px`, '--strip-h': `${MAIN_H}px` } as React.CSSProperties}
         onPointerMove={onHover}
@@ -2435,6 +2652,7 @@ export function ProjectTimeline(p: Props) {
         {/* Each row's name, in a gutter to the left of the rows (which clip what runs past
             their ends when the timeline is zoomed in), so a name never sits on a block. */}
         <div className="tl-gutter">
+          {zoomCorner && zoomBar}
           {ROW_IDS.map((id) =>
             !rowH[id] ? null : id === 'zoom' && focusView ? (
               <button key={id} className="tl-back" style={{ top: zoomTop + zoomLaneH / 2 }} onPointerDown={(e) => e.stopPropagation()} onClick={() => setSelected(null)}>
@@ -2525,7 +2743,7 @@ export function ProjectTimeline(p: Props) {
             return (
               <div
                 key={l.id}
-                className={`tl-block layer ${on ? 'on' : ''} ${moving ? 'moving' : ''} ${moving && drag.zone === 'main' ? 'leaving' : ''}`}
+                className={`tl-block glides layer ${on ? 'on' : ''} ${moving ? 'moving' : ''} ${moving && drag.zone === 'main' ? 'leaving' : ''}`}
                 data-id={l.id}
                 style={{ ...blockAt(l.start, l.end), top, height: OV_H, bottom: 'auto' }}
                 onPointerDown={dragLayer(l, 'move')}
@@ -2571,7 +2789,7 @@ export function ProjectTimeline(p: Props) {
           })}
           {ghostTile && drag?.kind === 'tile' && drag.zone === 'track' && (
             <div
-              className="tl-block layer ghost"
+              className="tl-block glides layer ghost"
               style={{ left: lp(drag.start), width: lw(drag.start, Math.min(drag.start + ghostTile.end - ghostTile.start, total - (ghostTile.end - ghostTile.start))), top: (tracks ? trackTop(drag.track) - ovTop : 0) + 3, height: OV_H, bottom: 'auto' }}
             />
           )}
@@ -2590,6 +2808,8 @@ export function ProjectTimeline(p: Props) {
           }}>
           {tiles.map((t, k) => {
             const on = selKeys.includes(t.key)
+            // Out of sight, and nothing being dragged that could bring it in: not drawn.
+            if (!on && !dragging && !drag && !trim && !settling && !near(t.start, t.end)) return null
             const box = tileBox(t, k)
             const m = p.meta(t.clip)
             const moving = movingKeys.includes(t.key)
@@ -2611,7 +2831,7 @@ export function ProjectTimeline(p: Props) {
                 title="Drag to move. Double-click for settings."
               >
                 <Filmstrip src={m.src} a={t.a} b={t.b} widthPx={tilePx} leftPx={((t.start - vs) / vlen) * w} viewPx={w} />
-                <Waveform media={t.clip.media} on={(m.hasSound && t.clip.edit.videoSound.on) || (!!m.tracks?.includes('mic') && trackSound(t.clip.edit, 'mic').on)} a={t.a} b={t.b} speeds={t.clip.edit.speeds} widthPx={((t.end - t.start) / vlen) * w} />
+                <Waveform media={t.clip.media} on={near(t.start, t.end) && ((m.hasSound && t.clip.edit.videoSound.on) || (!!m.tracks?.includes('mic') && trackSound(t.clip.edit, 'mic').on))} a={t.a} b={t.b} speeds={t.clip.edit.speeds} widthPx={((t.end - t.start) / vlen) * w} />
                 {/* Its sound's volume (the video's own, or a take's mic), one move away. */}
                 {(m.hasSound || m.tracks?.includes('mic')) && !t.clip.edit.soundDetached && !drag && tilePx >= 24 && (
                   <VolumeLine
@@ -2836,9 +3056,7 @@ export function ProjectTimeline(p: Props) {
 
         {clipAudio.length > 0 && (
           <div className={`tl-lane clip-audio ${focusView ? 'dim' : ''}${rowCls('audio')}`} style={{ height: AUDIO_H, ...rowStyle('audio') }} onPointerDown={() => setSelected(null)}>
-            {joins.map((t, i) => (
-              <span key={`j${i}`} className="ptl-join" style={{ left: lp(t) }} />
-            ))}
+            {joinLines}
             {clipAudio.map((a) => {
               if (a.start >= len) return null
               const on = selected?.kind === 'audio' && selected.id === a.id
@@ -2846,7 +3064,7 @@ export function ProjectTimeline(p: Props) {
               return (
                 <div
                   key={a.id}
-                  className={`tl-block caudio ${on ? 'on' : ''} ${a.muted ? 'muted' : ''}`}
+                  className={`tl-block glides caudio ${on ? 'on' : ''} ${a.muted ? 'muted' : ''}`}
                   data-id={a.id}
                   style={blockAt(a.start, Math.min(a.end, len))}
                   onPointerDown={dragAudio(a, 'move')}
@@ -2862,9 +3080,7 @@ export function ProjectTimeline(p: Props) {
           </div>
         )}
         <div className={`tl-lane zoom-lane ${focusView ? 'focus' : ''}${rowCls('zoom')}`} style={{ height: zoomLaneH, ...rowStyle('zoom') }} onPointerDown={(e) => (focusView ? scrub(e) : setSelected(null))}>
-          {joins.map((t, i) => (
-            <span key={`j${i}`} className="ptl-join" style={{ left: lp(t) }} />
-          ))}
+          {joinLines}
           {/* Auto zooms you removed, drawn where they'd be with a dotted outline: click to add one back. */}
           {!focusView &&
             w > 0 &&
@@ -2914,7 +3130,7 @@ export function ProjectTimeline(p: Props) {
               return (
                 <div
                   key={`${c.id}:${z.id}`}
-                  className={`tl-block zoom ${on ? 'on' : ''} ${focusView && !on ? 'hidden' : ''}`}
+                  className={`tl-block glides zoom ${on ? 'on' : ''} ${focusView && !on ? 'hidden' : ''}`}
                   style={blockAt(pos.pa, pos.pb)}
                   onPointerDown={pressZoom(i, z)}
                 >
@@ -2961,9 +3177,7 @@ export function ProjectTimeline(p: Props) {
           )}
         </div>
         <div className={`tl-lane speed-lane ${focusView ? 'dim' : ''}${rowCls('speed')}`} style={{ height: LANE_H, ...rowStyle('speed') }} onPointerDown={() => setSelected(null)}>
-          {joins.map((t, i) => (
-            <span key={`j${i}`} className="ptl-join" style={{ left: lp(t) }} />
-          ))}
+          {joinLines}
           {clips.map((c, i) =>
             c.edit.speeds.map((s) => {
               const pos = speedPos(i, s)
@@ -2973,7 +3187,7 @@ export function ProjectTimeline(p: Props) {
               return (
                 <div
                   key={`${c.id}:${s.id}`}
-                  className={`tl-block speed ${s.rate < 1 ? 'slow' : ''} ${on ? 'on' : ''} ${g ? 'pending' : ''}`}
+                  className={`tl-block glides speed ${s.rate < 1 ? 'slow' : ''} ${on ? 'on' : ''} ${g ? 'pending' : ''}`}
                   style={blockAt(g ? g.pa : pos.pa, g ? g.pb : pos.pb)}
                   onPointerDown={dragSpeed(i, s, 'move')}
                 >
@@ -2990,14 +3204,12 @@ export function ProjectTimeline(p: Props) {
           {Array.from({ length: textRowCount }, (_, r) => (
             <div key={`s${r}`} className="tl-stripe" style={{ top: r * (LANE_H + TEXT_GAP), height: LANE_H }} />
           ))}
-          {joins.map((t, i) => (
-            <span key={`j${i}`} className="ptl-join" style={{ left: lp(t) }} />
-          ))}
+          {joinLines}
           {project.overlays.map((o) => {
             const on = selected?.kind === 'text' && selected.id === o.id
-            if (o.start >= len) return null
+            if (o.start >= len || (!on && !near(o.start, o.end))) return null
             return (
-              <div key={o.id} className={`tl-block text ${on ? 'on' : ''}`} style={{ ...blockAt(o.start, o.end), top: (textRow.get(`t:${o.id}`) ?? 0) * (LANE_H + TEXT_GAP) + 4, bottom: 'auto', height: LANE_H - 8 }} onPointerDown={dragText(o, 'move')} title="Drag to move it. Click to change the text and look.">
+              <div key={o.id} className={`tl-block glides text ${on ? 'on' : ''}`} style={{ ...blockAt(o.start, o.end), top: (textRow.get(o.id) ?? 0) * (LANE_H + TEXT_GAP) + 4, bottom: 'auto', height: LANE_H - 8 }} onPointerDown={dragText(o, 'move')} title="Drag to move it. Click to change the text and look.">
                 <span className={`edge l ${on ? 'bar' : ''}`} title="Drag to change when the text appears" onPointerDown={dragText(o, 'l')} />
                 <span className="tl-text">{o.text}</span>
                 <span className={`edge r ${on ? 'bar' : ''}`} title="Drag to change when the text goes" onPointerDown={dragText(o, 'r')} />
@@ -3006,12 +3218,14 @@ export function ProjectTimeline(p: Props) {
           })}
           {(project.boxes ?? []).map((m) => {
             const on = selected?.kind === 'mask' && selected.id === m.id
-            if (m.start >= len) return null
+            if (m.start >= len || (!on && !near(m.start, m.end))) return null
+            // Its keys show once there's room to tell them apart.
+            const keyRoom = (((m.end - m.start) / vlen) * w) / Math.max(1, m.keys?.length ?? 1) >= 9
             return (
-              <div key={m.id} className={`tl-block text tl-mask ${m.kind} ${on ? 'on' : ''}`} style={{ ...blockAt(m.start, m.end), top: (textRow.get(`m:${m.id}`) ?? 0) * (LANE_H + TEXT_GAP) + 4, bottom: 'auto', height: LANE_H - 8 }} onPointerDown={dragMask(m, 'move')} title="Drag to move it. Move and resize the box on the video.">
+              <div key={m.id} className={`tl-block text tl-mask ${m.kind} ${on ? 'on' : ''}`} style={{ ...blockAt(m.start, m.end), top: blurTop(blurRow.get(m.id) ?? 0), bottom: 'auto', height: BLUR_ROW }} onPointerDown={dragMask(m, 'move')} title="Drag to move it. Move and resize the box on the video.">
                 <span className={`edge l ${on ? 'bar' : ''}`} onPointerDown={dragMask(m, 'l')} />
                 <span className="tl-text">{MASK_TITLES[m.kind]}</span>
-                {m.keys?.map((k) => (k.t >= m.start && k.t <= m.end ? <span key={k.t} className="mask-key" style={{ left: `${((k.t - m.start) / (m.end - m.start)) * 100}%` }} /> : null))}
+                {keyRoom && m.keys?.map((k) => (k.t >= m.start && k.t <= m.end ? <span key={k.t} className="mask-key" style={{ left: `${((k.t - m.start) / (m.end - m.start)) * 100}%` }} /> : null))}
                 <span className={`edge r ${on ? 'bar' : ''}`} onPointerDown={dragMask(m, 'r')} />
               </div>
             )
@@ -3019,24 +3233,43 @@ export function ProjectTimeline(p: Props) {
         </div>
 
         <div className={`tl-lane sound ${focusView ? 'dim' : ''}${rowCls('sound')}`} style={{ height: SOUND_H, ...rowStyle('sound') }} onPointerDown={() => setSelected(null)}>
-          {joins.map((t, i) => (
-            <span key={`j${i}`} className="ptl-join" style={{ left: lp(t) }} />
-          ))}
+          {joinLines}
           {project.music.map((m) => {
-            if (m.start >= len) return null
+            const end = musicEnd(m, len)
             const on = selected?.kind === 'music' && selected.id === m.id
+            if (m.start >= len || (!on && !near(m.start, end))) return null
+            const px = ((end - m.start) / vlen) * w
+            const fi = clamp(m.fadeIn / (end - m.start), 0, 1) * px
+            const fo = clamp(m.fadeOut / (end - m.start), 0, 1) * px
             return (
               <div
                 key={m.id}
-                className={`tl-block music ${on ? 'on' : ''}`}
-                style={blockAt(m.start, musicEnd(m, len))}
-                title="Music. Drag to move it, or its ends to change where it plays. Click for volume and fades."
+                className={`tl-block glides music ${on ? 'on' : ''} ${fading?.id === m.id ? 'fading' : ''}`}
+                style={{ ...blockAt(m.start, end), top: cueRow + 4 }}
+                title="Music. Drag to move it, its ends to make it longer or shorter, the line for volume, the dots to fade."
                 onPointerDown={dragMusic(m, 'move')}
               >
-                <span className={`edge l ${on ? 'bar' : ''}`} title="Drag to start it later or sooner" onPointerDown={dragMusic(m, 'l')} />
+                {(fi > 1 || fo > 1) && (
+                  <svg className="fade-shape" width={px} height="100%" viewBox={`0 0 ${px} 36`} preserveAspectRatio="none" aria-hidden>
+                    <path d={`M0 0H${fi}L0 36ZM${px} 0H${px - fo}L${px} 36Z`} />
+                  </svg>
+                )}
                 <span className="tl-text">♪ {soundTitle(m.sound, p.library)}</span>
                 <VolumeLine value={m.volume} max={1.5} onChange={(v) => patchMusic(m.id, { volume: v })} onGesture={p.onGesture} />
+                <span className={`edge l ${on ? 'bar' : ''}`} title="Drag to start it later or sooner" onPointerDown={dragMusic(m, 'l')} />
                 <span className={`edge r ${on ? 'bar' : ''}`} title="Drag to stop it sooner or later" onPointerDown={dragMusic(m, 'r')} />
+                {px >= 72 &&
+                  (['in', 'out'] as const).map((k) => (
+                    <span
+                      key={k}
+                      className={`fade-dot ${k}`}
+                      style={{ [k === 'in' ? 'left' : 'right']: clamp(k === 'in' ? fi : fo, 20, px - 20) - 12 }}
+                      title={`Fade ${k} ${(k === 'in' ? m.fadeIn : m.fadeOut).toFixed(1)}s. Drag to change it`}
+                      onPointerDown={dragFade(m, k)}
+                    >
+                      {fading?.id === m.id && fading.which === k && <span className="vol-readout">{(k === 'in' ? m.fadeIn : m.fadeOut).toFixed(1)}s</span>}
+                    </span>
+                  ))}
               </div>
             )
           })}
@@ -3051,7 +3284,7 @@ export function ProjectTimeline(p: Props) {
             if (c.t < 0 || c.t >= len) return null
             const on = selected?.kind === 'sound' && selected.id === c.id
             return (
-              <div key={c.id} className={`tl-block cue ${on ? 'on' : ''}`} style={{ left: lp(c.t) }} onPointerDown={dragSound(c)} title="Drag to move it">
+              <div key={c.id} className={`tl-block glides cue ${on ? 'on' : ''}`} style={{ left: lp(c.t) }} onPointerDown={dragSound(c)} title="Drag to move it">
                 <span className="tl-text">{soundTitle(c.sound, p.library)}</span>
               </div>
             )
@@ -3830,7 +4063,15 @@ function FilmFrame({ src, t, h, a, b, step, style }: { src: string; t: number; h
     if (ready) return setUrl(ready)
     const near = nearestFrame(src, t, px)
     if (near) setUrl(near)
-    return requestFrame(src, t, px, setUrl, { a, b, step })
+    // One with nothing to show yet (the project just opened) is asked for at once.
+    if (!near) return requestFrame(src, t, px, setUrl, { a, b, step })
+    // Zooming passes through many sizes on the way: only one it stops at gets new pictures made.
+    let undo: (() => void) | undefined
+    const id = window.setTimeout(() => (undo = requestFrame(src, t, px, setUrl, { a, b, step })), 120)
+    return () => {
+      window.clearTimeout(id)
+      undo?.()
+    }
     // A trim changes a and b with every move; the frame asked for is what matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src, t, px])

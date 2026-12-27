@@ -14,8 +14,10 @@ export interface TextOverlay {
   y: number // the vertical centre of the text
   size: number // text height, as a percent of the recording area's width
   weight: TextWeight
-  // Letter spacing in em, 0 to TRACKING_MAX (left out: 0, the usual slightly tight setting).
+  // Letter spacing in em, TRACKING_MIN to TRACKING_MAX (left out: 0, the usual slightly tight setting).
   tracking?: number
+  // Line height, 0.9 to 1.6 times the text size (left out: 1.2).
+  leading?: number
   // The font's family name, as installed on this Mac or bundled (left out: the system font).
   font?: string
   preset: TextPreset
@@ -92,6 +94,7 @@ export const TEXT_TEMPLATES: { id: TextTemplate | 'plain'; title: string; note: 
 
 export type TextPreset = 'plain' | 'dark' | 'light'
 export type TextWeight = 'light' | 'regular' | 'bold'
+export const TRACKING_MIN = -0.05
 export const TRACKING_MAX = 0.5
 const WEIGHT_CSS: Record<TextWeight, number> = { light: 300, regular: 450, bold: 650 }
 export type TextAlign = 'left' | 'center' | 'right'
@@ -128,7 +131,8 @@ export function normalizeOverlay(o: Partial<TextOverlay> & { id: string; start: 
     align: pick(o.align, ['left', 'center', 'right'] as const, TEXT_DEFAULTS.align),
     fadeIn: Math.max(0, num(o.fadeIn, TEXT_DEFAULTS.fadeIn)),
     fadeOut: Math.max(0, num(o.fadeOut, TEXT_DEFAULTS.fadeOut)),
-    ...(num(o.tracking, 0) > 0 ? { tracking: Math.min(TRACKING_MAX, o.tracking!) } : {}),
+    ...(num(o.tracking, 0) !== 0 ? { tracking: Math.max(TRACKING_MIN, Math.min(TRACKING_MAX, o.tracking!)) } : {}),
+    ...(num(o.leading, 0) > 0 ? { leading: Math.max(0.9, Math.min(1.6, o.leading!)) } : {}),
     ...(isTextFont(o.font) ? { font: o.font } : {}),
     ...(TEXT_TEMPLATE_IDS.includes(o.template as TextTemplate) ? { template: o.template } : {}),
     ...(isTextColor(o.color) ? { color: o.color.toLowerCase() } : {}),
@@ -186,7 +190,8 @@ export function overlayCss(o: TextOverlay): CSSProperties {
     ...(o.weight === 'light' ? { '--ov-sub-weight': WEIGHT_CSS.light } : {}),
     ...(t ? { letterSpacing: `${t}em` } : {}),
     // As much room before a centred line as the spacing leaves after it.
-    ...(t && plain && o.align === 'center' ? { paddingLeft: `${t}em` } : {}),
+    ...(t > 0 && plain && o.align === 'center' ? { paddingLeft: `${t}em` } : {}),
+    ...(o.leading ? { lineHeight: o.leading } : {}),
     textAlign: o.align,
     ...(o.lowercase ? { textTransform: 'lowercase' as const } : {}),
   }

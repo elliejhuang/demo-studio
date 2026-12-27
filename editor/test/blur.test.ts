@@ -194,6 +194,14 @@ test('keys follow their footage: a later clip moved, a front trim, a cut in the 
   assert.deepEqual(follow(cut, cut, c[0]), c)
 })
 
+test('a cut that leaves only a still part of a keyed blur keeps it in place (it used to crash the editor)', () => {
+  // The face holds still until 2 s, so 1 to 1.5 s has no key of its own and nothing moves in it.
+  const left = follow([clip('a', 'A', 0, 10)], [clip('a', 'A', 0, 1.5)])
+  assert.equal(left.length, 1)
+  assert.equal(left[0].keys?.length, 1)
+  nearBox(boxAt(left[0], 1.2), { x: 0.1, y: 0.2, w: 0.1, h: 0.2 })
+})
+
 test('keys follow their footage: a speed change, a split, clips reordered', () => {
   const A = [clip('a', 'A', 0, 10)]
   // 2x from 0 to 4 s: the walk's first half plays in half the time.
@@ -288,4 +296,22 @@ test('review.mjs apply: checks a blur’s shape, amount, feather and keys, and r
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
+})
+
+// 25 Dec 2026, moving a text used to push the blurs off their faces.
+test('a blur goes with the clip it covers, and never lands on other footage', () => {
+  const m = (id: string, start: number, end: number, more: Partial<MaskBox> = {}): MaskBox => ({ id, kind: 'blur', start, end, x: 0.1, y: 0.1, w: 0.2, h: 0.2, ...more })
+  const run = (from: Clip[], to: Clip[], boxes: MaskBox[]) => (followFootage(doc(from, boxes) as never, doc(to, boxes) as never).edit.boxes as MaskBox[]).map((b) => [b.id, b.start, b.end])
+  const abc = [clip('a', 'A', 0, 4), clip('b', 'B', 0, 2), clip('c', 'C', 0, 3)]
+  const bac = [abc[1], abc[0], abc[2]]
+  // Starts a frame before b: moves with b, not with the end of a.
+  assert.deepEqual(run(abc, bac, [m('x', 3.983, 6)]), [['x', 0, 2]])
+  // Really covers both a and b: each clip keeps its part.
+  assert.deepEqual(run(abc, bac, [m('x', 3, 6)]), [['x', 0, 2], ['x-2', 5, 6]].sort((p, q) => Number(q[1]) - Number(p[1])))
+  // Its footage trimmed away or its clip deleted: it goes too, instead of piling up at a start.
+  const trimmed = [clip('a', 'A', 2, 4), abc[1], abc[2]]
+  assert.deepEqual(run(abc, trimmed, [m('gone', 0.5, 1.5), m('part', 1, 3), m('later', 4.5, 5)]), [['part', 0, 1], ['later', 2.5, 3]])
+  assert.deepEqual(run(abc, [abc[0], abc[2]], [m('x', 4.2, 5.8)]), [])
+  // Nothing changed: exactly as it was, tiny ones too.
+  assert.deepEqual(run(abc, abc, [m('x', 1.234567, 1.27), m('y', 3.983, 6)]), [['x', 1.234567, 1.27], ['y', 3.983, 6]])
 })

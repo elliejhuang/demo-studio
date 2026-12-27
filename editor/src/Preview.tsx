@@ -54,6 +54,7 @@ import { pickedOf, selIds, toggleSel, togglePick, zoomOfSel, type Sel } from './
 import { anchorShift, normalizeOverlay, overlayOpacity, TEXT_TEMPLATES, type TextOverlay } from './overlay'
 import { TextLayer } from './TextLayer'
 import { usePickKey } from './pickAt'
+import { useSpacePlays } from './useSpacePlays'
 import {
   CUSTOM_MAX,
   CUSTOM_MIN,
@@ -489,7 +490,10 @@ export function Preview({
       let n: Doc
       if (sameTiming(d.clips, next)) n = { ...d, clips: next }
       else {
-        const moved = followFootage(anchor.current, { clips: next, edit: d.edit, comments: d.comments, markers: d.markers, layers: d.layers })
+        // Boxes start from the pinned ones too: one whose footage was trimmed away comes back if
+        // the same drag brings the footage back.
+        const boxes = anchor.current.edit.boxes ?? d.edit.boxes
+        const moved = followFootage(anchor.current, { clips: next, edit: boxes ? { ...d.edit, boxes } : d.edit, comments: d.comments, markers: d.markers, layers: d.layers })
         n = { ...d, clips: next, edit: moved.edit, comments: moved.comments, markers: moved.markers ?? d.markers, layers: moved.layers ?? d.layers }
       }
       if (opts.layers) n = { ...n, layers: opts.layers(n.layers) }
@@ -1558,38 +1562,7 @@ export function Preview({
     }
     activate(i, r, true)
   }
-  const toggleRef = useRef(toggle)
-  toggleRef.current = toggle
-  useEffect(() => {
-    // A button you tabbed to still presses with Space. One you clicked with the mouse keeps
-    // focus too, but there Space should play, not press "Zoom" again.
-    let clicked: Element | null = null
-    const onPointer = (e: PointerEvent) => {
-      clicked = (e.target as Element).closest?.('button') ?? null
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Tab') clicked = null
-      if (e.code !== 'Space') return
-      const el = e.target as HTMLElement
-      const tag = el.tagName
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || el.isContentEditable) return
-      if (tag === 'BUTTON' && el !== clicked) return
-      e.preventDefault()
-      toggleRef.current()
-    }
-    // The button would still click on key-up, so that is held back too.
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && (e.target as HTMLElement).tagName === 'BUTTON' && e.target === clicked) e.preventDefault()
-    }
-    window.addEventListener('pointerdown', onPointer, true)
-    window.addEventListener('keydown', onKey)
-    window.addEventListener('keyup', onKeyUp)
-    return () => {
-      window.removeEventListener('pointerdown', onPointer, true)
-      window.removeEventListener('keydown', onKey)
-      window.removeEventListener('keyup', onKeyUp)
-    }
-  }, [])
+  useSpacePlays(toggle)
 
   // ---- Comments -----------------------------------------------------------------------
   // Pinned comments: pause, click a spot in the video, type a note.

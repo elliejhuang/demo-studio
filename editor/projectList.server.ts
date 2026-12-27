@@ -238,3 +238,11 @@ export function projectListPlugin(): Plugin {
     },
   }
 }
+
+/** The recordings a project only plays the sound of (edit.audio). Without these, trashing such a
+    recording from the sidebar silenced that part of the project. */
+export function soundMediaOf(spec: unknown): string[] {
+  const audio = (spec as { edit?: { audio?: unknown } } | null)?.edit?.audio
+  if (!Array.isArray(audio)) return []
+  return [...new Set(audio.map((a) => (a as { media?: unknown } | null)?.media).filter((m): m is string => typeof m === 'string'))]
+}

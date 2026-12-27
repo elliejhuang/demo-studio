@@ -7,7 +7,7 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 import { extrasPlugin, makeGif } from './extras.server.ts'
 import { headerPlugin } from './header.server.ts'
-import { folderFollows, projectListPlugin, thumbInfo, type ThumbInfo } from './projectList.server.ts'
+import { folderFollows, projectListPlugin, thumbInfo, type ThumbInfo, soundMediaOf } from './projectList.server.ts'
 import { GIF_FPS, gifWidth } from './src/gif.ts'
 import { cameraRecording, takeFile, voiceOf } from './server/takes.ts'
 import { captionsPlugin, writeCaptionsSrt } from './server/captions.ts'
@@ -252,8 +252,8 @@ function layerMediaOf(spec: Spec | null): string[] {
   if (!isV3(spec) || !Array.isArray(spec.layers)) return []
   return [...new Set((spec.layers as { media?: unknown }[]).filter((l) => l && typeof l.media === 'string').map((l) => String(l.media)))]
 }
-// Everything a project needs: its clips' recordings and its layers'.
-const allMediaOf = (name: string, spec = readSpec(name)) => [...new Set([...mediaOf(name, spec), ...layerMediaOf(spec)])]
+// Everything a project needs: its clips' recordings, its layers' and its detached sound's.
+const allMediaOf = (name: string, spec = readSpec(name)) => [...new Set([...mediaOf(name, spec), ...layerMediaOf(spec), ...soundMediaOf(spec)])]
 function projectFiles(): string[] {
   return fs.existsSync(PROJECTS) ? fs.readdirSync(PROJECTS).filter((f) => f.endsWith('.json') && !f.startsWith('.')).map((f) => f.slice(0, -5)) : []
 }
@@ -712,7 +712,11 @@ function recordingsPlugin(): Plugin {
           const own = [...new Set([...mediaOf(name, spec), ...layerMediaOf(spec).filter(importedAsClip)])]
           const media = own.filter((m) => !badName(m) && fs.existsSync(path.join(RECORDINGS, m)) && !usersOf(m, name).length)
           const vers = path.join(PROJECTS, `${name}.versions`)
-          if (!fs.existsSync(file) && !media.length) return sendJson(404, { error: 'Project not found' })
+          if (!fs.existsSync(file) && !media.length) {
+            const users = usersOf(name, name)
+            if (users.length) return sendJson(409, { error: `"${name}" is used in "${users[0]}", so it can't be deleted.` })
+            return sendJson(404, { error: 'Project not found' })
+          }
           // A project's own recording (same name) becomes the folder in the Trash, as it always
           // has; otherwise a new folder holds the edit and any clips that go with it.
           let dest: string
@@ -762,7 +766,7 @@ function recordingsPlugin(): Plugin {
             } else {
               if (!fs.existsSync(path.join(RECORDINGS, from))) return sendJson(404, { error: 'Project not found' })
               const users = usersOf(from, from)
-              if (users.length) return sendJson(409, { error: `"${from}" is also a clip in "${users[0]}", so it can't be renamed.` })
+              if (users.length) return sendJson(409, { error: `"${from}" is also used in "${users[0]}", so it can't be renamed.` })
               fs.renameSync(path.join(RECORDINGS, from), path.join(RECORDINGS, to))
               if (fs.existsSync(fromFile)) fs.renameSync(fromFile, toFile)
               moveVersions()

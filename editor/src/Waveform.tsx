@@ -38,11 +38,28 @@ export function usePeaks(media: string, on: boolean) {
 // The waveform along a tile: recording time a to b, played at the speeds of `speeds` (a tile
 // has no cuts inside it), drawn across `widthPx`. For a layer, pass its one `rate`.
 export function Waveform(props: { media: string; on: boolean; a: number; b: number; speeds?: SpeedSection[]; rate?: number; widthPx: number }) {
-  const { a, b, widthPx } = props
+  const { a, b } = props
+  // To half a pixel: while something is dragged, rounding alone changes every clip's width a hair.
+  const widthPx = Math.round(props.widthPx * 2) / 2
   const peaks = usePeaks(props.media, props.on)
   const ref = useRef<HTMLImageElement>(null)
   const speedsKey = JSON.stringify(props.speeds ?? [])
+  // Drawing and encoding a wave is slow (a worker does it, see waves.ts), and zooming or trimming asks for every clip's again at
+  // each step: the one that's there stretches until the change settles, then it's drawn once.
+  const drawn = useRef(false)
   useEffect(() => {
+    let undo: (() => void) | void
+    const id = window.setTimeout(() => {
+      undo = draw()
+      drawn.current = true
+    }, drawn.current ? 140 : 0)
+    return () => {
+      window.clearTimeout(id)
+      undo?.()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [peaks, a, b, widthPx, speedsKey, props.rate])
+  const draw = () => {
     const img = ref.current
     if (!img || !peaks) return
     const dpr = window.devicePixelRatio || 1
@@ -54,8 +71,7 @@ export function Waveform(props: { media: string; on: boolean; a: number; b: numb
       img.onload = img.onerror = () => URL.revokeObjectURL(url)
       img.src = url
     })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [peaks, a, b, widthPx, speedsKey, props.rate])
+  }
   if (!peaks) return null
   return <img ref={ref} className="ptl-wave" alt="" aria-hidden />
 }

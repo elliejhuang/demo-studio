@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { cleanFolders, folderOf, freeName, groupProjects, moveProject, renameInFolders } from '../src/folders.ts'
-import { thumbClip } from '../projectList.server.ts'
+import { soundMediaOf, thumbClip } from '../projectList.server.ts'
 
 const F = () => [
   { id: 'b', name: 'Work', projects: ['P1', 'P2'] },
@@ -51,4 +51,10 @@ test('the thumbnail comes from the longest clip, a quarter in', () => {
   assert.equal(r?.t, 15)
   assert.equal(thumbClip([{ media: 'whole' }], () => 8)?.t, 2)
   assert.equal(thumbClip([], () => 8), null)
+})
+
+test('a recording used only for its sound counts as used', () => {
+  const spec = { version: 3, clips: [{ media: 'Picture' }], edit: { audio: [{ media: 'Voice' }, { media: 'Voice' }, { from: 'c1' }, null, { media: 4 }] } }
+  assert.deepEqual(soundMediaOf(spec), ['Voice'])
+  for (const none of [null, {}, { edit: {} }, { edit: { audio: 'x' } }]) assert.deepEqual(soundMediaOf(none), [])
 })

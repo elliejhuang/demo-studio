@@ -14,7 +14,18 @@ test('normalizeOverlay keeps light, and clamps or drops tracking', () => {
   assert.equal(make({ weight: 'light' }).weight, 'light')
   assert.equal(make({ tracking: 0.3 }).tracking, 0.3)
   assert.equal(make({ tracking: 2 }).tracking, 0.5)
-  for (const t of [0, -0.2, NaN, '0.2' as never, undefined]) assert.ok(!('tracking' in make({ tracking: t })), String(t))
+  // tighter than usual is allowed since 26 Dec 2026 (titles read as too spaced out), down to -0.05
+  assert.equal(make({ tracking: -0.02 }).tracking, -0.02)
+  assert.equal(make({ tracking: -0.2 }).tracking, -0.05)
+  for (const t of [0, NaN, '0.2' as never, undefined]) assert.ok(!('tracking' in make({ tracking: t })), String(t))
+})
+
+test('leading: kept from 0.9 to 1.6, sets the line height, and is left out otherwise', () => {
+  assert.equal(make({ leading: 1.04 }).leading, 1.04)
+  assert.equal(make({ leading: 3 }).leading, 1.6)
+  assert.ok(!('leading' in make({})))
+  assert.equal(overlayCss(make({ leading: 1.04 })).lineHeight, 1.04)
+  assert.equal(overlayCss(make({})).lineHeight, undefined)
 })
 
 test('overlayCss: light is 300, and text without tracking is as before', () => {
@@ -80,7 +91,7 @@ test('review.mjs apply: takes light and tracking 0 to 0.5, refuses anything else
       fs.writeFileSync(path.join(root, 'projects/.review/P.json'), JSON.stringify({ ...proj, edit: { ...proj.edit, overlays } }))
       return run('apply')
     }
-    for (const bad of [{ weight: 'thin' }, { tracking: -0.1 }, { tracking: 0.6 }, { tracking: '0.2' }]) {
+    for (const bad of [{ weight: 'thin' }, { tracking: -0.1 }, { leading: 0.5 }, { leading: '1' }, { tracking: 0.6 }, { tracking: '0.2' }]) {
       const r = apply(bad)
       assert.notEqual(r.status, 0, JSON.stringify(bad))
       assert.match(r.stderr, new RegExp(`\\.${Object.keys(bad)[0]} must be`))

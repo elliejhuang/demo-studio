@@ -677,13 +677,19 @@ main {
   height: 66px;
 }
 .tl-block {
+  transition: opacity 0.2s, background 0.2s;
+}
+/* Every block but the blur and spotlight boxes slides to its new place. A long vlog has hundreds of boxes: sliding them
+   laid the timeline out again on every frame of it, and each press on the timeline had to look at every one. The two rules
+   that stop the slide name only this class, so a box is never looked at. */
+.glides {
   transition:
     left 0.3s cubic-bezier(0.2, 0.8, 0.2, 1),
     width 0.3s cubic-bezier(0.2, 0.8, 0.2, 1),
     opacity 0.2s,
     background 0.2s;
 }
-.tl.dragging .tl-block {
+.tl.dragging .glides {
   transition: opacity 0.2s;
 }
 .tl-block.hidden,
@@ -7507,12 +7513,201 @@ aside li.active {
   }
 }
 
-/* Font shares Spacing's row in the text pop-up and fills the space beside it. */
+/* Font shares a row with Spacing and Line height in the text pop-up. */
 .text-pop .text-font {
-  grid-column: 2 / -1;
+  grid-column: 3;
 }
 .text-pop .text-font select.select {
   width: 100%;
   max-width: none;
   margin-top: 0;
+}
+
+/* ---- 25 Dec: zoom control, taller sound, blurs in their own rows ----
+   feedback: zooming the timeline should be easier; sound was too thin to grab, and fades hard to set;
+   moving text shuffled the blurs. */
+.transport {
+  position: relative;
+}
+.tl-zoombar {
+  position: absolute;
+  right: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+}
+.tl-zoombar button {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #4a4a4a;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 0.12s ease-out;
+}
+.tl-zoombar button.fit {
+  padding: 0 8px;
+}
+.tl-zoombar button:hover:not(:disabled) {
+  background: #e5e5e5;
+}
+.tl-zoombar button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.tl-zoombar input {
+  width: 120px;
+  height: 24px;
+  margin: 0;
+  accent-color: #5b5bf0;
+  cursor: pointer;
+}
+.transport .icons-host {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.tl-zoombar.corner {
+  right: auto;
+  left: 0;
+  height: 28px;
+  pointer-events: auto;
+}
+.timeline.ptl:not(.light) .tl-zoombar.corner button {
+  color: #cfcfcf;
+}
+.timeline.ptl:not(.light) .tl-zoombar.corner button:hover:not(:disabled) {
+  background: #444;
+}
+.tl.view-moving .glides,
+.tl.view-moving .ptl-clip {
+  transition: none;
+}
+.ptl .tl-lane .tl-block.tl-mask {
+  min-width: 4px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 4px;
+  font-size: 11px;
+}
+.ptl .tl-lane.sound .tl-block.music {
+  bottom: 4px;
+  min-width: 8px;
+  border-radius: 8px;
+  padding: 0;
+  overflow: visible;
+  align-items: flex-end;
+}
+.ptl .tl-lane.sound .tl-block.music.on {
+  z-index: 3;
+}
+.ptl .tl-lane.sound .tl-block.music .tl-text {
+  margin: 0 18px 4px 20px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The ends win over the volume line, and reach a little past a short bar. */
+.timeline.ptl .tl-lane.sound .tl-block.music .edge,
+.timeline.ptl .tl-lane.clip-audio .tl-block.caudio .edge {
+  z-index: 4;
+  width: var(--edge, 14px);
+}
+.timeline.ptl .tl-lane.sound .tl-block.music .edge::after,
+.timeline.ptl .tl-lane.clip-audio .tl-block.caudio .edge::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 3px;
+  height: 16px;
+  margin: -8px 0 0 -1.5px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0;
+  transition: opacity 0.12s ease-out;
+}
+.timeline.ptl .tl-lane.sound .tl-block.music:hover .edge::after,
+.timeline.ptl .tl-lane.clip-audio .tl-block.caudio:hover .edge::after {
+  opacity: 0.6;
+}
+.timeline.ptl .tl-lane.sound .tl-block.music .edge:hover::after,
+.timeline.ptl .tl-lane.clip-audio .tl-block.caudio .edge:hover::after {
+  opacity: 1;
+}
+.timeline.ptl .tl-lane.sound .tl-block.music .edge::before {
+  content: '';
+  position: absolute;
+  inset: 0 -5px;
+  width: auto;
+  height: auto;
+  border: 0;
+}
+.fade-shape {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.fade-shape path {
+  fill: rgba(0, 0, 0, 0.34);
+}
+.timeline.ptl.light .fade-shape path {
+  fill: rgba(255, 255, 255, 0.66);
+}
+.fade-dot {
+  position: absolute;
+  top: -8px;
+  z-index: 5;
+  width: 24px;
+  height: 24px;
+  cursor: ew-resize;
+  touch-action: none;
+  opacity: 0;
+  transition: opacity 0.12s ease-out;
+}
+.fade-dot::before {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1.5px #1f9a68;
+}
+.tl-block.music:hover .fade-dot,
+.tl-block.music.on .fade-dot {
+  opacity: 1;
+}
+.ptl-joins {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.ptl-joins path {
+  fill: none;
+  stroke: #4d4d4d;
+  stroke-dasharray: 3 3;
+}
+.timeline.ptl.light .ptl-joins path {
+  stroke: #c6c6c6;
+}
+/* Each sound block keeps its handles to itself, and the selected one is on top where two overlap. */
+.ptl .tl-lane.sound .tl-block.music,
+.ptl .tl-lane.clip-audio .tl-block.caudio {
+  z-index: 1;
+}
+.ptl .tl-lane.sound .tl-block.music.on,
+.ptl .tl-lane.clip-audio .tl-block.caudio.on {
+  z-index: 3;
 }
