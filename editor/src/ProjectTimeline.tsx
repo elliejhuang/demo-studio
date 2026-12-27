@@ -875,7 +875,36 @@ export function ProjectTimeline(p: Props) {
     p.onSeek(clamp(t, a, Math.max(a, b - 0.02)))
   }
 
-  // Light snapping for a block moved along (a layer, or a clip going up onto a track): its start
+  // Lining a layer up with the clips under it. An edge of the layer (`edges`: how far each one is
+  // from the time being dragged) lands exactly on a cut when it comes within 10px, and lets go
+  // 14px away, so it's as easy to run it past the cut. Cuts packed closer together than that pull
+  // from only a third of the way to the next one, so there is always room to rest in between. The
+  // playhead and other layers pull too (8px), but only where no cut does. Hold Option to skip it.
+  // `ok` leaves out times the edge can't get to. Returns the time, and what it landed on.
+  type Caught = { t: number; edge: number }
+  const cutSnapper = (cuts: number[], others: number[], edges: number[] = [0], ok: (c: Caught) => boolean = () => true) => {
+    const spp = vlen / Math.max(w, 1) // seconds per pixel
+    // One clip's end is the next one's start, give or take a rounding error: that's one cut.
+    const uniq = [...cuts].sort((a, b) => a - b).filter((t, i, all) => i === 0 || t - all[i - 1] > 0.002)
+    const reach = (i: number, px: number, share: number) =>
+      Math.min(px * spp, share * Math.min(i > 0 ? uniq[i] - uniq[i - 1] : Infinity, i < uniq.length - 1 ? uniq[i + 1] - uniq[i] : Infinity))
+    const pulls = [
+      ...uniq.map((t, i) => ({ t, cut: true, hold: reach(i, 14, 0.45), catch: reach(i, 10, 1 / 3) })),
+      ...others.filter((t) => !uniq.some((c) => Math.abs(c - t) < 0.05)).map((t) => ({ t, cut: false, hold: 12 * spp, catch: 8 * spp })),
+    ].flatMap((x) => edges.map((edge) => ({ ...x, edge })))
+    let held: (typeof pulls)[number] | null = null
+    return (t: number, skip = false): { t: number; on: Caught | null } => {
+      const far = (x: Caught) => Math.abs(x.t - x.edge - t)
+      const open = prefOn('snapping') && !skip ? pulls.filter((x) => ok(x) && far(x) <= (x === held ? x.hold : x.catch)) : []
+      // What holds it keeps it, unless that is only the playhead or a layer and a cut is in reach.
+      const best = (xs: typeof pulls) => xs.reduce<(typeof pulls)[number] | null>((b, x) => (!b || far(x) < far(b) ? x : b), null)
+      held = (held?.cut && open.includes(held) ? held : null) ?? best(open.filter((x) => x.cut)) ?? (held && open.includes(held) ? held : best(open))
+      setSnap(held ? { t: held.t, hit: true } : null)
+      return held ? { t: held.t - held.edge, on: held } : { t, on: null }
+    }
+  }
+
+  // Light snapping for a block moved along (a clip or a sound going along the tracks): its start
   // or end lands on one of `targets` (the playhead where the drag began, clip edges, other
   // layers' edges) within about 8px, and stays there until pulled 12px away, so it doesn't
   // flick between two targets close together. Returns the snapped start.
@@ -2061,8 +2090,11 @@ export function ProjectTimeline(p: Props) {
     const orig = { start: l.start, end: l.end, offset: l.offset, track: l.track ?? 0 }
     const span = orig.end - orig.start
     if (mode === 'move') p.onSeek(clamp(timeAt(e.clientX), l.start, Math.max(l.start, l.end - 0.02)))
-    const snapTo = mode === 'move' ? (t: number) => t : snapper()
     const end0 = Math.max(p.total, 0.01)
+    // It snaps to the cuts between the clips, then the playhead (where it was before the drag)
+    // and the other layers' edges.
+    const cuts = [0, end0, ...tiles.flatMap((x) => [x.start, x.end])]
+    const others = [snapAt.current ?? live.current.time, ...p.layers.filter((x) => x.id !== l.id).flatMap((x) => [x.start, x.end])]
     // A still picture at the end of the clips row can be held longer to make room (see below).
     const tail = tiles[tiles.length - 1]
     const lastMeta = tail ? p.meta(tail.clip) : undefined
@@ -2071,12 +2103,19 @@ export function ProjectTimeline(p: Props) {
     const stillRoom = mode === 'r' && lastMeta?.image && plain ? Math.max(0, lastMeta.duration - lastEnd) : 0
     let told = false
     if (mode !== 'move') {
+      const lo = mode === 'l' ? Math.max(0, orig.start - orig.offset / l.rate) : orig.start + MIN_LEN
+      const hi = mode === 'l' ? orig.end - MIN_LEN : Math.min(end0 + stillRoom, orig.start + maxLen(l))
+      const snapEdge = cutSnapper(cuts, others, [0], (c) => c.t >= lo - 1e-6 && c.t <= hi + 1e-6)
+      // On a cut it is exactly on it, not a hundredth to the side: that could show a frame of the clip below.
+      const edgeAt = (t: number, skip?: boolean) => {
+        const s = snapEdge(clamp(t, lo, hi), skip)
+        return s.on ? s.t : round(s.t)
+      }
       startDrag(
         e,
-        (dt) => {
+        (dt, ev) => {
           if (mode === 'l') {
-            const earliest = Math.max(0, orig.start - orig.offset / l.rate)
-            const start = round(clamp(snapTo(orig.start + dt), earliest, orig.end - MIN_LEN))
+            const start = edgeAt(orig.start + dt, ev?.altKey)
             const offset = Math.max(0, Math.round((orig.offset + (start - orig.start) * l.rate) * 1000) / 1000)
             patchLayer(l.id, { start, offset })
             p.onSeek(start)
@@ -2085,7 +2124,7 @@ export function ProjectTimeline(p: Props) {
             // last clip is a still picture, pulling past the end holds the picture longer, so the
             // video grows with the layer (up to the still's own length).
             const room = stillRoom
-            const end = round(clamp(snapTo(orig.end + dt), orig.start + MIN_LEN, Math.min(end0 + room, orig.start + maxLen(l))))
+            const end = edgeAt(orig.end + dt, ev?.altKey)
             patchLayer(l.id, { end })
             if (tail && room > 0) {
               const grow = round(Math.max(0, end - end0))
@@ -2106,10 +2145,9 @@ export function ProjectTimeline(p: Props) {
     const x0 = e.clientX
     const y0 = e.clientY
     // It can start anywhere in the video; past the end it's cut short (and grows back if it's
-    // brought back). Its start or end snaps to the playhead (where it was before the drag),
-    // the clips' edges and the other layers' edges.
-    const playhead = snapAt.current ?? live.current.time
-    const snapMove = moveSnapper([0, end0, playhead, ...tiles.flatMap((x) => [x.start, x.end]), ...p.layers.filter((x) => x.id !== l.id).flatMap((x) => [x.start, x.end])])
+    // brought back). Its start or its end snaps (see cutSnapper).
+    const latest = Math.max(0, end0 - MIN_LEN)
+    const snapMove = cutSnapper(cuts, others, [0, span], (c) => c.t - c.edge >= -1e-6 && c.t - c.edge <= latest + 1e-6)
     const box = (e.currentTarget as HTMLElement).getBoundingClientRect()
     const info = p.layerMedia(l.media)
     let moved = false
@@ -2117,7 +2155,7 @@ export function ProjectTimeline(p: Props) {
     let last: Drag | null = null
     track(
       e,
-      (x, y) => {
+      (x, y, ev) => {
         if (!moved && Math.hypot(x - x0, y - y0) < 4) return
         if (!moved) liftGhost(box, x0, y0, { label: info?.name ?? l.media, src: info?.src, t: l.offset + 0.05, count: 1, layer: true })
         moved = true
@@ -2139,10 +2177,10 @@ export function ProjectTimeline(p: Props) {
           last = { kind: 'layer', id: l.id, zone: 'main', to }
           setSnap(null)
         } else {
-          const latest = Math.max(0, end0 - MIN_LEN)
-          const start = round(clamp(snapMove(clamp(orig.start + dt, 0, latest), span), 0, latest))
+          const s = snapMove(clamp(orig.start + dt, 0, latest), ev.altKey)
+          const start = Math.max(0, s.on ? s.t : round(s.t))
           last = { kind: 'layer', id: l.id, zone: 'track', track: zone, start }
-          patchLayer(l.id, { start, end: round(Math.min(start + span, end0)) })
+          patchLayer(l.id, { start, end: s.on?.edge ? s.on.t : Math.min(s.on ? start + span : round(start + span), end0) })
           p.onSeek(start)
         }
         setDrag(last)
