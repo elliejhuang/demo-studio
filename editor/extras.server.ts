@@ -8,12 +8,12 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Plugin } from 'vite'
+import { HOME } from './server/home.ts'
 import { gifArgs } from './src/gif.ts'
 
-const HERE = import.meta.dirname
-const RECORDINGS = path.resolve(HERE, '../recordings')
-const PROJECTS = path.resolve(HERE, '../projects')
-const OUTPUTS = path.resolve(HERE, '../outputs')
+const RECORDINGS = path.join(HOME, 'recordings')
+const PROJECTS = path.join(HOME, 'projects')
+const OUTPUTS = path.join(HOME, 'outputs')
 const DEFAULT_LOOK = path.join(PROJECTS, '.default-look.json')
 const MAX_LOOK_BYTES = 8 * 1024 * 1024
 

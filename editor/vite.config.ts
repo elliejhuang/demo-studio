@@ -9,6 +9,7 @@ import { extrasPlugin, makeGif } from './extras.server.ts'
 import { headerPlugin } from './header.server.ts'
 import { folderFollows, projectListPlugin, thumbInfo, type ThumbInfo, soundMediaOf } from './projectList.server.ts'
 import { GIF_FPS, gifWidth } from './src/gif.ts'
+import { HOME } from './server/home.ts'
 import { cameraRecording, takeFile, voiceOf } from './server/takes.ts'
 import { captionsPlugin, writeCaptionsSrt } from './server/captions.ts'
 import { grabFrame, writeDescription, writeThumbnail } from './server/youtube.ts'
@@ -20,10 +21,10 @@ import { stripsPlugin } from './server/strips.ts'
 import type { PlainRun } from './src/plainRun.ts'
 
 const HERE = import.meta.dirname
-const RECORDINGS = path.resolve(HERE, '../recordings')
-const PROJECTS = path.resolve(HERE, '../projects')
-const OUTPUTS = path.resolve(HERE, '../outputs')
-const AUDIO = path.resolve(HERE, '../audio')
+const RECORDINGS = path.join(HOME, 'recordings')
+const PROJECTS = path.join(HOME, 'projects')
+const OUTPUTS = path.join(HOME, 'outputs')
+const AUDIO = path.join(HOME, 'audio')
 const BUILTIN_SOUNDS = path.resolve(HERE, 'public/sounds')
 const MAX_AUDIO_BYTES = 60 * 1024 * 1024
 const AUDIO_EXT = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.oga', '.flac', '.aif', '.aiff', '.webm']
@@ -31,7 +32,7 @@ const AUDIO_TYPES: Record<string, string> = {
   '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.ogg': 'audio/ogg',
   '.oga': 'audio/ogg', '.flac': 'audio/flac', '.aif': 'audio/aiff', '.aiff': 'audio/aiff', '.webm': 'audio/webm',
 }
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const CHROME = process.env.DEMO_STUDIO_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 // Loaded by the first export, not at the start: it's a third of the time the server took to come up.
 const chrome = async () => (await import('playwright-core')).chromium
 const MAX_PROJECT_BYTES = 25 * 1024 * 1024

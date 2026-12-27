@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { IN_APP } from './inApp'
 
 // "How it works": a small card that opens just above the link at the bottom of the sidebar (or
 // the ? on the folded rail). Everything it says is checked against README.md, scripts/ and the
@@ -14,6 +15,15 @@ const EXTRA: [string, string][] = [
   ['Let Claude apply comments', 'node scripts/watch-reviews.mjs'],
   ['If it asks for permission, once', './bin/demo-recorder doctor --fix'],
   ['No watcher? In Claude Code', '/apply-comments'],
+]
+// In the Mac app the menu bar does these.
+const APP_GET_GOING: [string, string][] = [
+  ['Record your screen', 'Record menu'],
+  ['Stop recording', '⌃⌘R'],
+]
+const APP_EXTRA: [string, string][] = [
+  ['Let Claude apply comments', 'Claude menu'],
+  ['Find your files', 'File menu'],
 ]
 const SHORTCUTS: [string, string][] = [
   ['Space', 'Play'],
@@ -146,12 +156,12 @@ export function HelpPopover({ from, onClose }: { from: DOMRect; onClose: () => v
       <p className="help-loop">Record or import → edit → Export.</p>
 
       <h3>Get going</h3>
-      <p className="help-muted">In Terminal, in the Demo Studio folder:</p>
+      <p className="help-muted">{IN_APP ? 'In the menu bar at the top:' : 'In Terminal, in the Demo Studio folder:'}</p>
       <ol className="help-steps">
-        {GET_GOING.map(([what, cmd]) => (
+        {(IN_APP ? APP_GET_GOING : GET_GOING).map(([what, cmd]) => (
           <li key={cmd}>
             <span>{what}</span>
-            <Cmd cmd={cmd} />
+            {IN_APP ? <span className="help-muted">{cmd}</span> : <Cmd cmd={cmd} />}
           </li>
         ))}
       </ol>
@@ -162,10 +172,10 @@ export function HelpPopover({ from, onClose }: { from: DOMRect; onClose: () => v
           <Chevron />
         </summary>
         <ul className="help-extra">
-          {EXTRA.map(([what, cmd]) => (
+          {(IN_APP ? APP_EXTRA : EXTRA).map(([what, cmd]) => (
             <li key={cmd}>
               <span>{what}</span>
-              <Cmd cmd={cmd} />
+              {IN_APP ? <span className="help-muted">{cmd}</span> : <Cmd cmd={cmd} />}
             </li>
           ))}
         </ul>

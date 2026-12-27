@@ -8,11 +8,11 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Plugin } from 'vite'
+import { HOME } from './server/home.ts'
 import { cleanFolders, renameInFolders, type Folder } from './src/folders.ts'
 
-const HERE = import.meta.dirname
-const RECORDINGS = path.resolve(HERE, '../recordings')
-const PROJECTS = path.resolve(HERE, '../projects')
+const RECORDINGS = path.join(HOME, 'recordings')
+const PROJECTS = path.join(HOME, 'projects')
 const FOLDERS = path.join(PROJECTS, '.folders.json')
 const THUMBS = path.join(PROJECTS, '.thumbs')
 const W = 192 // the tile is 64 px wide; enough for a sharp screen

@@ -65,6 +65,7 @@ curl -L --create-dirs -o models/ggml-base.en.bin https://huggingface.co/ggergano
 
 ## More
 
+- [The Mac app](docs/app.md): building Demo Studio as an app that needs no Terminal
 - [The editor, in detail](docs/editor.md): every tool, and the keyboard shortcuts
 - [The recorder](docs/recorder.md): permissions, options and fixes
 - [The edit file](docs/edit-spec.md) and [the click log](docs/recorder-events.md), if you want to read or write them yourself

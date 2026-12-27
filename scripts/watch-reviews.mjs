@@ -12,7 +12,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+// DEMO_STUDIO_HOME: where the Mac app keeps your files.
+const ROOT = process.env.DEMO_STUDIO_HOME || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PROJECTS = path.join(ROOT, 'projects')
 const args = new Set(process.argv.slice(2))
 const ONCE = args.has('--once')

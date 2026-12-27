@@ -1,0 +1,20 @@
+{
+  "name": "demo-studio-app",
+  "productName": "Demo Studio",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "bundle": "node build.mjs --bundle",
+    "start": "node build.mjs --bundle && electron .",
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.8.2",
+    "ffmpeg-static": "^5.3.0",
+    "ffprobe-static": "^3.1.0"
+  }
+}

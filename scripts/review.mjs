@@ -20,7 +20,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CLIP_FITS, LAYER_FITS, LAYOUTS, assignTracks, clipRect, followFootage, frameBounds, isHiddenClick, layout, layoutBoxes, locate, migrateProject, normalizeLayer, openClip } from '../editor/src/sequence.js'
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+// DEMO_STUDIO_HOME: where the Mac app keeps your files.
+const ROOT = process.env.DEMO_STUDIO_HOME || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PROJECTS = path.join(ROOT, 'projects')
 const RECORDINGS = path.join(ROOT, 'recordings')
 const DRAFTS = path.join(PROJECTS, '.review')
