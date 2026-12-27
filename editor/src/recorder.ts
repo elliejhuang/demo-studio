@@ -83,7 +83,7 @@ export class RecorderAudio {
         continue
       }
       const err = a.currentTime - want
-      if (a.paused || Math.abs(err) > 0.2) {
+      if (a.paused || Math.abs(err) > 0.2 * Math.max(1, rate)) {
         if (Math.abs(err) > 0.02) a.currentTime = want
         a.playbackRate = rate
         if (a.paused) a.play().catch(() => {})

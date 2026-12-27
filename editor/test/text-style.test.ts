@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { anchorShift, normalizeOverlay, overlayCss, realignedX, TEXT_FONTS, type TextOverlay } from '../src/overlay.ts'
+import { anchorShift, fontPx, normalizeOverlay, overlayCss, realignedX, sizeOfPx, TEXT_FONTS, type TextOverlay } from '../src/overlay.ts'
 
 const make = (more: Partial<TextOverlay>) => normalizeOverlay({ id: 'a', start: 0, end: 2, text: 'hi', size: 4, ...more })
 
@@ -116,4 +116,10 @@ test('font list: every font offered is a name the spec accepts, and none is list
   assert.ok(TEXT_FONTS.includes('Helvetica'))
   assert.equal(new Set(TEXT_FONTS).size, TEXT_FONTS.length)
   for (const f of TEXT_FONTS) assert.equal(make({ font: f }).font, f)
+})
+
+test('the size reads as a font size on a 1920-wide video, and a typed one comes back the same', () => {
+  assert.equal(fontPx(3), 58)
+  assert.equal(sizeOfPx(48), 2.5)
+  for (let px = 12; px <= 288; px++) assert.equal(fontPx(sizeOfPx(px)), px)
 })

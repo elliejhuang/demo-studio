@@ -226,3 +226,11 @@ export function overlayCss(o: TextOverlay): CSSProperties {
     boxShadow: shade ? '0 0.08em 0.5em rgba(0,0,0,0.2)' : 'none',
   }
 }
+
+// A text's size as the editor shows it: a font size in pixels on a 1920-wide video. It is saved
+// as a percent of the width (TextOverlay.size), so it still scales with every export size.
+const PX_PER_SIZE = 1920 / 100
+export const FONT_PX_MIN = 12
+export const FONT_PX_MAX = 288
+export const fontPx = (size: number) => Math.round(size * PX_PER_SIZE)
+export const sizeOfPx = (px: number) => Math.round((px / PX_PER_SIZE) * 1e4) / 1e4

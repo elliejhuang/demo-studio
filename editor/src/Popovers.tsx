@@ -5,7 +5,7 @@ import { CaptionPopover, type CaptionPopProps } from './CaptionsPanel'
 import { fmt } from './edit'
 import { FontField } from './FontField'
 import { addKey, BLUR_AMOUNT, BLUR_AMOUNT_RANGE, keyNear, removeKey, type MaskBox, type MaskShape } from './masks'
-import { NO_LIGHT, realignedX, TEXT_COLORS, TEXT_PRESETS, TRACKING_MAX, TRACKING_MIN, type TextAlign, type TextOverlay } from './overlay'
+import { FONT_PX_MAX, FONT_PX_MIN, fontPx, NO_LIGHT, realignedX, sizeOfPx, TEXT_COLORS, TEXT_PRESETS, TRACKING_MAX, TRACKING_MIN, type TextAlign, type TextOverlay } from './overlay'
 import { LAYOUT_LIST, LAYOUT_TITLES, LayoutIcon } from './Layers'
 import { useReveal } from './Timeline'
 import type { Layer, LayerLayout } from './types'
@@ -168,7 +168,7 @@ export function TextPopover(props: { overlay: TextOverlay; style: React.CSSPrope
         <Toggle on={o.shadow !== false} onChange={(on) => onChange({ shadow: on ? undefined : false })} label="Shadow" />
       </div>
       <div className="pop-trio">
-        <Slider label="Size" value={o.size} min={1} max={15} step={0.5} unit="" onChange={(size) => onChange({ size })} />
+        <Slider label="Size" value={fontPx(o.size)} min={FONT_PX_MIN} max={FONT_PX_MAX} step={1} unit="" onChange={(px) => onChange({ size: sizeOfPx(px) })} />
         <Slider label="Fade in" value={o.fadeIn} min={0} max={3} step={0.1} unit="s" onChange={(fadeIn) => onChange({ fadeIn })} />
         <Slider label="Fade out" value={o.fadeOut} min={0} max={3} step={0.1} unit="s" onChange={(fadeOut) => onChange({ fadeOut })} />
         <Slider label="Spacing" value={o.tracking ?? 0} min={TRACKING_MIN} max={TRACKING_MAX} step={0.01} unit="em" onChange={(v) => onChange({ tracking: v || undefined })} />

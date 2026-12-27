@@ -408,8 +408,9 @@ export function clipGainAt(plan: AudioPlan, clip: number, T: number, track?: Tra
 export class AudioEngine {
   private ctx: AudioContext | null = null
   private buffers = new Map<SoundId, Promise<AudioBuffer | null>>()
-  private live: AudioScheduledSourceNode[] = []
-  private anchor: { ctx: number; out: number } | null = null
+  private urls = new Map<SoundId, string>() // each loaded file, in memory (see fastMusic)
+  private live: { stop(): void }[] = []
+  private anchor: { ctx: number; out: number; speed: number } | null = null
   private audition: HTMLAudioElement | null = null
 
   private context() {
@@ -424,7 +425,10 @@ export class AudioEngine {
       const ctx = this.context()
       p = fetch(soundUrl(id))
         .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
-        .then((b) => ctx.decodeAudioData(b))
+        .then((b) => {
+          if (!this.urls.has(id)) this.urls.set(id, URL.createObjectURL(new Blob([b])))
+          return ctx.decodeAudioData(b)
+        })
         .catch(() => {
           this.buffers.delete(id)
           return null
@@ -437,10 +441,12 @@ export class AudioEngine {
   // Where the plan should be now, in output time, if it is playing.
   position() {
     if (!this.anchor || !this.ctx) return null
-    return this.anchor.out + (this.ctx.currentTime - this.anchor.ctx)
+    return this.anchor.out + (this.ctx.currentTime - this.anchor.ctx) * this.anchor.speed
   }
 
-  async start(plan: AudioPlan, from: number) {
+  // `speed` is how fast the preview plays (L again: 2×, 4×). Music keeps its pitch, like the clips'
+  // own sound, and sound effects play as they are, at their moments.
+  async start(plan: AudioPlan, from: number, speed = 1) {
     this.stop()
     if (!plan.tracks.length) return
     const ctx = this.context()
@@ -449,18 +455,19 @@ export class AudioEngine {
     const bufs = await Promise.all(plan.tracks.map((t) => this.load(t.sound)))
     if (this.token !== token) return // stopped or restarted while loading
     const now = ctx.currentTime + 0.02
-    this.anchor = { ctx: now, out: from }
+    this.anchor = { ctx: now, out: from, speed }
+    const when = (T: number) => now + (T - from) / speed
     // Fades from and to black take the music and sounds with them.
     const master = ctx.createGain()
     master.connect(ctx.destination)
     const fin = plan.fades?.in ?? 0
     const fout = plan.fades?.out ?? 0
     master.gain.setValueAtTime(masterGainAt(from, plan.fades, plan.total), now)
-    if (fin > 0 && from < fin) master.gain.linearRampToValueAtTime(masterGainAt(fin, plan.fades, plan.total), now + (fin - from))
+    if (fin > 0 && from < fin) master.gain.linearRampToValueAtTime(masterGainAt(fin, plan.fades, plan.total), when(fin))
     if (fout > 0) {
       const fs = plan.total - fout
-      if (from < fs) master.gain.setValueAtTime(masterGainAt(fs, plan.fades, plan.total), now + (fs - from))
-      master.gain.linearRampToValueAtTime(0, now + Math.max(0, plan.total - from))
+      if (from < fs) master.gain.setValueAtTime(masterGainAt(fs, plan.fades, plan.total), when(fs))
+      master.gain.linearRampToValueAtTime(0, when(Math.max(from, plan.total)))
     }
     this.master = master
     plan.tracks.forEach((t, i) => {
@@ -470,9 +477,6 @@ export class AudioEngine {
         // A music track: from t.at to its end, fading in and out at its own ends.
         const end = trackEnd(t, plan.total)
         if (from >= end - 0.01) return
-        const src = ctx.createBufferSource()
-        src.buffer = buf
-        src.loop = true
         const gain = ctx.createGain()
         const fi = Math.min(t.fadeIn ?? 0, end - t.at)
         const fo = Math.min(t.fadeOut ?? 0, end - t.at)
@@ -483,11 +487,19 @@ export class AudioEngine {
           return g
         }
         const startAt = Math.max(from, t.at)
-        const when = (T: number) => now + (T - from)
         gain.gain.setValueAtTime(level(startAt), when(startAt))
         for (const T of [t.at + fi, end - fo, end]) if (T > startAt) gain.gain.linearRampToValueAtTime(level(T), when(T))
-        src.connect(gain).connect(master)
-        src.start(when(startAt), ((t.offset ?? 0) + (startAt - t.at)) % buf.duration)
+        gain.connect(master)
+        const into = ((t.offset ?? 0) + (startAt - t.at)) % buf.duration
+        if (speed !== 1) {
+          this.live.push(this.fastMusic(ctx, t.sound, gain, speed, into, when(startAt), when(end)))
+          return
+        }
+        const src = ctx.createBufferSource()
+        src.buffer = buf
+        src.loop = true
+        src.connect(gain)
+        src.start(when(startAt), into)
         src.stop(when(end) + 0.05)
         this.live.push(src)
         return
@@ -499,9 +511,38 @@ export class AudioEngine {
       const gain = ctx.createGain()
       gain.gain.value = t.volume
       src.connect(gain).connect(master)
-      src.start(now + Math.max(0, -lateBy))
+      src.start(when(Math.max(from, t.at)))
       this.live.push(src)
     })
+  }
+
+  // A buffer played fast goes up in pitch; an audio element doesn't, so fast music plays from one.
+  // It reads the file already loaded, so it starts at the right spot and takes no connection from the
+  // videos, and it is only made just before it's due: a long video has dozens of tracks.
+  private fastMusic(ctx: AudioContext, sound: SoundId, out: AudioNode, speed: number, into: number, at: number, end: number) {
+    const ms = (t: number) => Math.max(0, (t - ctx.currentTime) * 1000)
+    let el: HTMLAudioElement | null = null
+    let node: AudioNode | null = null
+    const timers: number[] = []
+    const stop = () => {
+      timers.forEach((t) => window.clearTimeout(t))
+      node?.disconnect()
+      el?.pause()
+      el?.removeAttribute('src')
+      el = node = null
+    }
+    const make = () => {
+      const a = (el = new Audio(this.urls.get(sound) ?? soundUrl(sound)))
+      a.loop = true
+      a.preservesPitch = true
+      a.playbackRate = speed
+      a.currentTime = into
+      node = ctx.createMediaElementSource(a)
+      node.connect(out)
+      timers.push(window.setTimeout(() => void a.play().catch(() => {}), ms(at)))
+    }
+    timers.push(window.setTimeout(make, ms(at - 1)), window.setTimeout(stop, ms(end + 0.05)))
+    return { stop }
   }
 
   private token: object | null = null
@@ -542,14 +583,15 @@ export class AudioEngine {
 // Overhang) in the preview, from audio elements of their own kept on the project time: one per
 // overhang playing at once (a take's video, mic and computer sound can all be shifted). `srcOf`
 // gives an overhang's file URL and `gainAt` its level at T (volume, fades, the whole video's fades).
+// `speed` is how fast the preview plays.
 export class OverhangPlayer {
   private els = new Map<string, HTMLAudioElement>()
 
-  update(plan: Pick<AudioPlan, 'overhangs'>, T: number, playing: boolean, srcOf: (o: Overhang) => string, gainAt: (o: Overhang, T: number) => number) {
+  update(plan: Pick<AudioPlan, 'overhangs'>, T: number, playing: boolean, srcOf: (o: Overhang) => string, gainAt: (o: Overhang, T: number) => number, speed = 1) {
     const len = (o: Overhang) => (o.b - o.a) / o.rate
     const keyOf = (o: Overhang & { key?: string }) => o.key ?? `${o.media}|${o.file ?? ''}|${o.a}`
     // Load the next ones a moment early, so they start on time.
-    const near = playing ? (plan.overhangs ?? []).filter((o) => T > o.at - 1.5 && T < o.at + len(o)) : []
+    const near = playing ? (plan.overhangs ?? []).filter((o) => T > o.at - 1.5 * speed && T < o.at + len(o)) : []
     const keep = new Set(near.map(keyOf))
     for (const [key, el] of this.els) if (!keep.has(key)) {
       el.pause()
@@ -575,8 +617,8 @@ export class OverhangPlayer {
         el.volume = 0
         continue
       }
-      if (Math.abs(el.currentTime - want) > 0.15) el.currentTime = want
-      if (el.playbackRate !== o.rate) el.playbackRate = o.rate
+      if (Math.abs(el.currentTime - want) > 0.15 * speed) el.currentTime = want
+      if (el.playbackRate !== o.rate * speed) el.playbackRate = o.rate * speed
       el.volume = Math.min(1, Math.max(0, gainAt(o, T)))
       if (el.paused) void el.play().catch(() => {})
     }

@@ -652,7 +652,7 @@ export function Preview({
       const el = activeEl.current
       const c = live.current.doc.clips[pos.current.i]
       if (el && c) el.playbackRate = rateAt(c.edit, el.currentTime) * mul
-      if (mul !== 1) engine.current!.stop()
+      if (cur && mul !== cur.mul) restartAudio() // music and sounds change speed with it
     } else {
       if (playingRef.current) pause()
       shuttle.current = { dir, mul }
@@ -876,17 +876,16 @@ export function Preview({
   const planRef = useRef(plan)
   planRef.current = plan
   const restartAudio = () => {
-    if (playingRef.current && !exportMode && playMul() === 1) void engine.current!.start(planRef.current, projectTimeOf(pos.current.i, pos.current.r))
+    if (playingRef.current && !exportMode) void engine.current!.start(planRef.current, projectTimeOf(pos.current.i, pos.current.r), playMul())
   }
   useEffect(() => {
     const eng = engine.current!
     if (exportMode) return
-    // Played fast (L twice), music and sounds stay quiet; the clip's own sound still plays.
-    if (!playing || playMul() !== 1) {
+    if (!playing) {
       eng.stop()
       return
     }
-    void eng.start(plan, projectTimeOf(pos.current.i, pos.current.r))
+    void eng.start(plan, projectTimeOf(pos.current.i, pos.current.r), playMul())
     return () => eng.stop()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, plan, exportMode])
@@ -1005,14 +1004,14 @@ export function Preview({
       }
       const want = still ? Math.min(l.offset, Math.max(0, dur - 0.05)) : ft != null ? clamp(ft, 0, Math.max(0, dur - 0.02)) : layerSourceTime(l, T, dur)
       // A layer following the take plays at the take's speed.
-      const lrate = ft != null ? (activeEl.current?.playbackRate ?? 1) : l.rate
+      const lrate = ft != null ? (activeEl.current?.playbackRate ?? 1) : l.rate * playMul()
       if (playingRef.current && !still && want < dur - 0.05) {
         const err = el.currentTime - want
         if (el.paused) {
           if (Math.abs(err) > 0.04) el.currentTime = want
           el.playbackRate = lrate
           el.play().catch(() => {})
-        } else if (Math.abs(err) > 0.25) el.currentTime = want
+        } else if (Math.abs(err) > 0.25 * playMul()) el.currentTime = want
         else {
           // Up to a quarter faster or slower to catch up after starting (or a stall in the
           // main video); gentler once it's close.
@@ -1230,6 +1229,7 @@ export function Preview({
           const v = !e ? 1 : o.track ? trackSound(e, o.track).volume : e.videoSound.volume
           return v * clipGainAt(planRef.current, o.clip, t, o.track)
         },
+        playMul(),
       )
     if (!exportMode) {
       const plays = clipAudioPlays((planRef.current.sources ?? []).filter((x): x is typeof x & { id: string } => typeof (x as { id?: unknown }).id === 'string'))
@@ -1237,9 +1237,10 @@ export function Preview({
       detached.current!.update(
         { overhangs: plays },
         T,
-        playingRef.current && playMul() === 1,
+        playingRef.current,
         (o) => (o.file ? `/recordings/${encodeURIComponent(o.media)}/${encodeURIComponent(o.file)}` : mediaSrc(o.media, infoOf(o.media).data)),
         (o, t) => (vol.get((o as { key?: string }).key ?? '') ?? 1) * masterGainAt(t, doc.fades, lay.total),
+        playMul(),
       )
     }
 
@@ -1323,7 +1324,7 @@ export function Preview({
             checkAt = now + 500
             const want = engine.current!.position()
             const T = projectTimeOf(pos.current.i, activeEl.current?.currentTime ?? r)
-            if (want !== null && playMul() === 1 && Math.abs(want - T) > 0.3) restartAudio()
+            if (want !== null && Math.abs(want - T) > 0.3 * playMul()) restartAudio()
           }
         }
         el = activeEl.current!

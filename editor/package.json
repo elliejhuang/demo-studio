@@ -32,7 +32,8 @@
     "test:keys": "node test/feel/keys.mjs",
     "test:edge": "node test/feel/edge.mjs",
     "test:fast": "node test/feel/fastexport.mjs",
-    "test:long": "node test/feel/longexport.mjs"
+    "test:long": "node test/feel/longexport.mjs",
+    "test:speedsound": "node test/feel/speedsound.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",
