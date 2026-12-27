@@ -34,7 +34,7 @@ const servers = []
 let fail = 0
 const say = (ok, what) => { if (!ok) fail = 1; console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`) }
 async function exported(name, env, from) {
-  const free = (p) => new Promise((r) => { const s = net.createServer(); s.once('error', () => r(false)); s.once('listening', () => s.close(() => r(true))); s.listen(p, '127.0.0.1') })
+  const free = (p) => new Promise((r) => { const s = net.createServer(); s.once('error', () => r(false)); s.once('listening', () => s.close(() => r(true))); s.listen(p, 'localhost') })
   let port = from; while (!(await free(port))) port++
   servers.push(spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(port), '--strictPort', '--bypass-lock'], { cwd: EDITOR, stdio: 'ignore', env: { ...process.env, EXPORT_WORKERS: '2', ...env } }))
   const api = `http://localhost:${port}/api/export`; if (!(await until(async () => (await fetch(api)).ok, 90000))) throw new Error('Vite did not start')

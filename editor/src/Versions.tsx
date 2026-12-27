@@ -128,7 +128,7 @@ export function Versions({
 
   return (
     <span className="versions" ref={root}>
-      {/* The review status, quietly. Send to agent (in Comments) sets Changes requested and the
+      {/* The review status, quietly. Copy for Claude (in Comments) sets Changes requested and the
           agent sets In review; this is where you mark a video Approved. */}
       <span className="status-quiet" ref={statusRoot}>
         <button

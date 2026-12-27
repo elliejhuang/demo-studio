@@ -26,7 +26,7 @@ function setup() {
   const look = { kind: 'solid', colorA: '#7f7fd5', colorB: '#86a8e7', angle: 135, solid: '#1f1f28', image: null, blur: 0, ratio: '16:9', padding: 6, radius: 1.2, shadow: 0.5 }
   fs.writeFileSync(path.join(PRJ, `${NAME}.json`), JSON.stringify({ version: 3, status: 'draft', revision: 1, updatedAt: '2026-12-23T00:00:00Z', clips: [{ id: 'c1', media: NAME, edit: { trim: { start: 0, end: 8 }, splits: [], cuts: [], speeds: [], zooms: [], clickSound: { on: false, sound: 'builtin/click', volume: 0.6 }, videoSound: { on: false, volume: 1 } }, fit: 'blur', useTest: false }], edit: { overlays: [], sounds: [], music: [], boxes: [] }, zoom: { enabled: true, level: 1.8, easeIn: 0.6, hold: 1, easeOut: 0.7, easing: 'smooth', follow: false }, look, comments: [], markers: [], layers: [] }))
 }
-const portFree = (p) => new Promise((res) => { const s = net.createServer(); s.once('error', () => res(false)); s.once('listening', () => s.close(() => res(true))); s.listen(p, '127.0.0.1') })
+const portFree = (p) => new Promise((res) => { const s = net.createServer(); s.once('error', () => res(false)); s.once('listening', () => s.close(() => res(true))); s.listen(p, 'localhost') })
 let vite = null
 async function startVite() {
   let port = 5335

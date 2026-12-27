@@ -62,6 +62,20 @@ main {
 .error {
   color: #c00;
 }
+.project-broken {
+  max-width: 440px;
+  margin: 18vh auto 0;
+  text-align: center;
+}
+.project-broken p {
+  margin: 0 0 8px;
+}
+.project-broken .project-broken-why {
+  margin-bottom: 16px;
+  color: var(--sub);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
 .preview {
   display: flex;
   flex-direction: column;
@@ -4012,29 +4026,6 @@ body.box-dragging * {
   margin-top: 10px;
 }
 
-/* Send to agent: comments wait until you hand them over in one go. */
-.comments .agent-busy {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: #5b5bf0;
-}
-.comments .agent-busy .status-dot {
-  background: #5b5bf0;
-  animation: agent-pulse 1.2s ease-in-out infinite;
-}
-@keyframes agent-pulse {
-  50% {
-    opacity: 0.3;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .comments .agent-busy .status-dot {
-    animation: none;
-  }
-}
-
 /* ---- The timeline: a dark track area so the clips stand out, with room to breathe ---- */
 /* Row heights come from ProjectTimeline (inline), so drags and pop-ups always line up. Lane
    names sit in a gutter on the left, so they never sit on top of a block. */
@@ -4448,7 +4439,7 @@ body.box-dragging * {
   height: 36px;
 }
 
-/* ---- Comments: quiet numbers, and Send to agent is a normal button ---- */
+/* ---- Comments: quiet numbers, and Copy for Claude is a normal button ---- */
 .comment-list .comment-n {
   width: auto;
   height: auto;

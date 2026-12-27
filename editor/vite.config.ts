@@ -665,7 +665,8 @@ function recordingsPlugin(): Plugin {
           for (const n of files) {
             const spec = readSpec(n)
             if (isV3(spec)) {
-              for (const c of spec.clips) used.add(String(c.media))
+              // Its clips, and footage it only shows over them or plays the sound of.
+              for (const m of allMediaOf(n, spec)) used.add(m)
               list.push({ name: n, clips: spec.clips.length, created: createdAt(n, spec.clips.map((c) => String(c.media))), thumb: thumbInfo(n, spec) })
             } else if (hasRecording(n)) list.push({ name: n, clips: 1, created: createdAt(n, [n]), thumb: thumbInfo(n, spec) })
           }

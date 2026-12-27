@@ -80,6 +80,7 @@ import type { PlainRun } from './plainRun'
 import { Backdrop } from './Backdrop'
 import { EndScreenGuides } from './EndScreen'
 import { CommentText } from './CommentText'
+import { commentsText } from './commentsText'
 import { FloatingCard } from './FloatingCard'
 import { SafeGuides, liftedY } from './SafeArea'
 import { StylePanel, type StyleSection } from './StylePanel'
@@ -1574,13 +1575,20 @@ export function Preview({
   const [deleting, setDeleting] = useState<string | null>(null)
   const { comments } = doc
   const openComments = comments.filter((c) => !c.resolved)
-  // Comments wait here until you press Send to agent: that sets Changes requested and saves
-  // straight away, so the watcher runs once on the whole batch.
-  const agentBusy = status === 'changes_requested' && openComments.length > 0
-  const sendToAgent = () => {
+  // Nothing outside the editor listens for comments by itself, so they are handed over as text to
+  // paste. It also sets Changes requested and saves straight away, for the watcher if one is running.
+  const [handed, setHanded] = useState<{ text: string; ok: boolean } | null>(null)
+  const asText = commentsText(name, openComments)
+  const copyComments = async () => {
     if (!openComments.length) return
     saveSoon.current = true
     setStatus('changes_requested')
+    try {
+      await navigator.clipboard.writeText(asText)
+      setHanded({ text: asText, ok: true })
+    } catch {
+      setHanded({ text: asText, ok: false })
+    }
   }
   const startCommenting = () => {
     pause()
@@ -4981,22 +4989,22 @@ export function Preview({
                 Comments{openComments.length > 0 && ' '}
                 {openComments.length > 0 && <span className="count">{openComments.length} open</span>}
               </h3>
-              {openComments.length > 0 &&
-                (agentBusy ? (
-                  <span className="agent-busy" role="status">
-                    <span className="status-dot" aria-hidden />
-                    Agent working…
-                  </span>
-                ) : (
-                  <button className="btn primary send-agent" onClick={sendToAgent} title="Hand every open comment to the review agent in one go">
-                    Send to agent ({openComments.length})
-                  </button>
-                ))}
+              {openComments.length > 0 && (
+                <button className="btn primary send-agent" onClick={() => void copyComments()} title="Copy every open comment as text, with its time">
+                  Copy for Claude ({openComments.length})
+                </button>
+              )}
             </div>
-            {agentBusy && (
-              <p className="muted small waiting">
-                The agent picks this up within a few seconds. If nothing happens, start it with <code>node scripts/watch-reviews.mjs</code>, or run <code>/apply-comments</code> in Claude Code.
+            {handed?.ok && handed.text === asText && (
+              <p className="muted small waiting" role="status">
+                Copied. Paste them into your chat with Claude.
               </p>
+            )}
+            {handed?.ok === false && handed.text === asText && (
+              <div className="waiting" role="status">
+                <p className="muted small">The browser blocked copying. Copy this text instead:</p>
+                <textarea className="comment-edit" readOnly rows={5} aria-label="Comments as text" value={asText} onFocus={(e) => e.currentTarget.select()} onKeyDown={(e) => e.stopPropagation()} />
+              </div>
             )}
             {comments.length > 0 && (
               <ol className="comment-list">

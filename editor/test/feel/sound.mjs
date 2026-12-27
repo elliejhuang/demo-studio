@@ -23,7 +23,7 @@ const ok = (name, pass, got) => { console.log(`${pass ? 'PASS' : 'FAIL'}  ${name
 const level = (f) => { const e = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-nostdin', '-i', f, '-af', 'ebur128=peak=true:framelog=quiet', '-f', 'null', '-'], { encoding: 'utf8' }).stderr; const s = e.slice(e.lastIndexOf('Summary:')); return [+s.match(/I:\s+(-?[\d.]+) LUFS/)?.[1], +s.match(/Peak:\s+(-?[\d.]+) dBFS/)?.[1]] }
 const pcm = (f) => { const b = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-i', f, '-vn', '-ac', '1', '-ar', '8000', '-f', 's16le', '-'], { maxBuffer: 1 << 26 }).stdout; return new Int16Array(b.buffer, b.byteOffset, b.length >> 1) }
 try {
-  const free = (p) => new Promise((r) => { const s = net.createServer(); s.once('error', () => r(false)); s.once('listening', () => s.close(() => r(true))); s.listen(p, '127.0.0.1') })
+  const free = (p) => new Promise((r) => { const s = net.createServer(); s.once('error', () => r(false)); s.once('listening', () => s.close(() => r(true))); s.listen(p, 'localhost') })
   let port = 5440; while (!(await free(port))) port++
   vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(port), '--strictPort', '--bypass-lock'], { cwd: EDITOR, stdio: 'ignore' })
   const url = `http://localhost:${port}/`; if (!(await until(async () => (await fetch(`${url}api/projects`)).ok, 90000))) throw new Error('Vite did not start')

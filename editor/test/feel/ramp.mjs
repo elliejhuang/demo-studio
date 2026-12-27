@@ -91,7 +91,7 @@ function setup() {
 }
 
 // ---- Vite -----------------------------------------------------------------------------------
-const portFree = (p) => new Promise((res) => { const s = net.createServer(); s.once('error', () => res(false)); s.once('listening', () => s.close(() => res(true))); s.listen(p, '127.0.0.1') })
+const portFree = (p) => new Promise((res) => { const s = net.createServer(); s.once('error', () => res(false)); s.once('listening', () => s.close(() => res(true))); s.listen(p, 'localhost') })
 let vite = null
 async function startVite() {
   if (process.env.RAMP_URL) return process.env.RAMP_URL.replace(/\/$/, '')

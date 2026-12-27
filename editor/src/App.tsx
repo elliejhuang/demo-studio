@@ -8,6 +8,7 @@ import type { ProjectEntry } from './ProjectThumb'
 import { Tooltips } from './Tooltip'
 import { readEvents } from './cover'
 import { fetchDefaultLook } from './defaultLook'
+import { ProjectGuard } from './ProjectGuard'
 import { useAway, useNarrow } from './useNarrow'
 import { migrateProject, type EventsFile, type ProjectFile } from './types'
 import './App.css'
@@ -343,41 +344,42 @@ function Studio() {
         {listed && !projects.length && <FirstRun importing={importing} onPick={() => fileInput.current?.click()} onFiles={(f) => void importVideos(f)} />}
         {loaded && selected && loadedFor === selected && (
           <>
-            <Preview
-              key={selected}
-              name={selected}
-              media={loaded.media}
-              saved={loaded.saved}
-              onProjectsChanged={() => void refresh().catch(() => null)}
-              title={
-                titleEditing ? (
-                  <input
-                    className="title-input"
-                    autoFocus
-                    value={titleDraft}
-                    onChange={(e) => setTitleDraft(e.target.value)}
-                    onFocus={(e) => e.target.select()}
-                    onBlur={() => setTitleEditing(false)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') void rename(selected, titleDraft).then(() => setTitleEditing(false))
-                      if (e.key === 'Escape') setTitleEditing(false)
-                    }}
-                    aria-label="Project name"
-                  />
-                ) : (
-                  <button
-                    className="title-btn"
-                    title={`${selected}. Click to rename`}
-                    onClick={() => {
-                      setTitleDraft(selected)
-                      setTitleEditing(true)
-                    }}
-                  >
-                    <NameParts name={selected} />
-                  </button>
-                )
-              }
-            />
+            <ProjectGuard key={selected} name={selected}>
+              <Preview
+                name={selected}
+                media={loaded.media}
+                saved={loaded.saved}
+                onProjectsChanged={() => void refresh().catch(() => null)}
+                title={
+                  titleEditing ? (
+                    <input
+                      className="title-input"
+                      autoFocus
+                      value={titleDraft}
+                      onChange={(e) => setTitleDraft(e.target.value)}
+                      onFocus={(e) => e.target.select()}
+                      onBlur={() => setTitleEditing(false)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void rename(selected, titleDraft).then(() => setTitleEditing(false))
+                        if (e.key === 'Escape') setTitleEditing(false)
+                      }}
+                      aria-label="Project name"
+                    />
+                  ) : (
+                    <button
+                      className="title-btn"
+                      title={`${selected}. Click to rename`}
+                      onClick={() => {
+                        setTitleDraft(selected)
+                        setTitleEditing(true)
+                      }}
+                    >
+                      <NameParts name={selected} />
+                    </button>
+                  )
+                }
+              />
+            </ProjectGuard>
           </>
         )}
       </main>

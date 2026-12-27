@@ -61,13 +61,20 @@ export const TEXT_TEMPLATE_IDS: TextTemplate[] = ['title', 'lower-third', 'note'
 
 // The Text button's menu: plain text, then the ready-made titles. Each is an ordinary text
 // overlay with its style filled in, so everything about it can still be changed.
-export const TEXT_TEMPLATES: { id: TextTemplate | 'plain'; title: string; note: string; seconds: number; make: Omit<TextOverlay, 'id' | 'start' | 'end'> }[] = [
+export const TEXT_TEMPLATES: { id: TextTemplate | 'plain' | 'caption'; title: string; note: string; seconds: number; make: Omit<TextOverlay, 'id' | 'start' | 'end'> }[] = [
   {
     id: 'plain',
     title: 'Text',
     note: 'A label in the middle',
     seconds: 2,
     make: { text: 'Your text', x: 0.5, y: 0.5, size: 3, weight: 'bold', preset: 'dark', align: 'center', fadeIn: 0.3, fadeOut: 0.3 },
+  },
+  {
+    id: 'caption',
+    title: 'Vlog caption',
+    note: 'Small white Helvetica Neue in the middle, no label behind it',
+    seconds: 2,
+    make: { text: 'your caption', x: 0.5, y: 0.4723, size: 3, weight: 'regular', preset: 'plain', align: 'center', fadeIn: 0, fadeOut: 0, tracking: -0.02, leading: 1.04, font: 'Helvetica Neue', color: '#ffffff', shadow: false },
   },
   {
     id: 'title',
