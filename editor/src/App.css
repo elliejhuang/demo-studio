@@ -1868,8 +1868,24 @@ details.fold > summary h3 {
   transition: opacity 0.15s;
 }
 .comment-list li:hover .comment-actions,
-.comment-list li.on .comment-actions {
+.comment-list li.on .comment-actions,
+.comment-list li:focus-within .comment-actions,
+.comment-actions.editing {
   opacity: 1;
+}
+.comment-edit {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid #e5e5e5;
+  border-radius: 8px;
+  padding: 8px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  resize: vertical;
 }
 .comment-actions .reset-btn {
   height: 26px;

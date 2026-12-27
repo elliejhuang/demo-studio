@@ -79,6 +79,7 @@ import { plainRuns } from './plainFrames'
 import type { PlainRun } from './plainRun'
 import { Backdrop } from './Backdrop'
 import { EndScreenGuides } from './EndScreen'
+import { CommentText } from './CommentText'
 import { FloatingCard } from './FloatingCard'
 import { SafeGuides, liftedY } from './SafeArea'
 import { StylePanel, type StyleSection } from './StylePanel'
@@ -1619,9 +1620,9 @@ export function Preview({
     setDeleting(null)
     setActiveComment((a) => (a === id ? null : a))
   }
-  // Mark done / Reopen and Delete (pressed twice: Delete, then Delete?), the same in the
+  // Mark done / Reopen, Edit and Delete (pressed twice: Delete, then Delete?), the same in the
   // Comments panel and in a pin's note on the video.
-  const commentActions = (c: ReviewComment) =>
+  const commentActions = (c: ReviewComment, edit: () => void) =>
     deleting === c.id ? (
       <div className="comment-actions">
         <button className="reset-btn danger" autoFocus onClick={() => deleteComment(c.id)}>
@@ -1635,6 +1636,9 @@ export function Preview({
       <div className="comment-actions">
         <button className={`reset-btn ${c.resolved ? '' : 'primary'}`} onClick={() => toggleDone(c)}>
           {c.resolved ? 'Reopen' : 'Mark done'}
+        </button>
+        <button className="reset-btn" onClick={edit}>
+          Edit
         </button>
         <button className="reset-btn" onClick={() => setDeleting(c.id)}>
           Delete
@@ -4070,9 +4074,7 @@ export function Preview({
                     c && (
                       <FloatingCard anchor={() => pinEls.current.get(c.id)} deps={[c.x, c.y, time]}>
                         <div className={`pin-note ${c.resolved ? 'done' : ''}`}>
-                          <p>{c.text}</p>
-                          {c.reply && <em>Agent: {c.reply}</em>}
-                          {commentActions(c)}
+                          <CommentText key={c.id} c={c} inNote actions={(edit) => commentActions(c, edit)} onSave={(text) => patchComment(c.id, { text })} />
                         </div>
                       </FloatingCard>
                     )
@@ -5010,11 +5012,7 @@ export function Preview({
                     >
                       {fmt(c.t)}
                     </button>
-                    <div className="comment-body">
-                      <p>{c.text}</p>
-                      {c.reply && <p className="comment-reply">Agent: {c.reply}</p>}
-                    </div>
-                    {commentActions(c)}
+                    <CommentText c={c} actions={(edit) => commentActions(c, edit)} onSave={(text) => patchComment(c.id, { text })} />
                   </li>
                 ))}
               </ol>
