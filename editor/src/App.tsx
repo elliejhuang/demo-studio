@@ -204,6 +204,16 @@ function Studio() {
       .catch((e) => setError(String(e)))
   }, [])
 
+  // The address follows the open project, so a refresh comes back to it and the address can be
+  // kept as a link to it.
+  useEffect(() => {
+    if (!selected) return
+    const url = new URL(window.location.href)
+    if (url.searchParams.get('project') === selected) return
+    url.searchParams.set('project', selected)
+    window.history.replaceState(window.history.state, '', url)
+  }, [selected])
+
   const remove = async (name: string) => {
     const res = await fetch(`/api/projects/${encodeURIComponent(name)}/trash`, { method: 'POST' }).catch(() => null)
     if (!res || !res.ok) {
