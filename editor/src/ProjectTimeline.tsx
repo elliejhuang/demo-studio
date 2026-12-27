@@ -398,7 +398,7 @@ export function ProjectTimeline(p: Props) {
   const lp = (t: number) => `${frac(t) * 100}%`
   const lw = (a: number, b: number) => `${((b - a) / vlen) * 100}%`
   // Whether a stretch is on screen, or close enough to be a moment away: the rest isn't drawn.
-  const near = (a: number, b: number) => b >= vs - vlen * 0.1 && a <= vs + vlen * 1.1
+  const near = (a: number, b: number, beside = 0.1) => b >= vs - vlen * beside && a <= vs + vlen * (1 + beside)
   // Zooming and scrolling place everything at once: blocks only glide when they themselves move.
   const lastView = useRef({ vs, vlen })
   const viewMoved = lastView.current.vs !== vs || lastView.current.vlen !== vlen
@@ -2808,8 +2808,12 @@ export function ProjectTimeline(p: Props) {
           }}>
           {tiles.map((t, k) => {
             const on = selKeys.includes(t.key)
-            // Out of sight, and nothing being dragged that could bring it in: not drawn.
-            if (!on && !dragging && !drag && !trim && !settling && !near(t.start, t.end)) return null
+            // Out of sight: not drawn. While something is dragged, trimmed or sliding into place, a
+            // screen's width either side is drawn too, so clips slide in from the edges. (Not all of
+            // them: on a long video that made the first moment of a trim stick.)
+            const wide = dragging || !!drag || !!trim || settling ? 1 : 0.1
+            const lands = landing.get(t.key)
+            if (!on && !movingKeys.includes(t.key) && !near(t.start, t.end, wide) && !(lands !== undefined && near(lands, lands + t.end - t.start, wide))) return null
             const box = tileBox(t, k)
             const m = p.meta(t.clip)
             const moving = movingKeys.includes(t.key)

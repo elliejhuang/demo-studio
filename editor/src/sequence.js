@@ -84,7 +84,18 @@ export function layout(clips) {
 export function locate(lay, clips, T) {
   const { slots } = lay
   if (!slots.length) return { index: -1, r: 0 }
-  let i = slots.findIndex((s) => T < s.end && s.end > s.start)
+  // The first slot that ends after T (slots are in order; before the start, the first one with footage).
+  let i = 0
+  if (T < 0) i = slots.findIndex((s) => T < s.end && s.end > s.start)
+  else {
+    let n = slots.length
+    while (i < n) {
+      const mid = (i + n) >> 1
+      if (T < slots[mid].end) n = mid
+      else i = mid + 1
+    }
+    if (i === slots.length) i = -1
+  }
   if (i < 0) {
     i = slots.length - 1
     while (i > 0 && slots[i].end <= slots[i].start) i--
@@ -713,6 +724,17 @@ function follow(from, to, opts) {
   // with the clip it covers), and footage trimmed or cut away takes its part of the box with it,
   // so a blur never ends up over something else.
   const BOX_JOIN = 0.25 // seconds: runs this close together are one box
+  // Most boxes sit on clips nobody touched: when every clip from a to b is as it was, in the same
+  // order, the box only slides along with them, by this much. null when it needs the close look.
+  const slid = (a, b) => {
+    const i = locate(la, from.clips, a).index
+    const n = locate(la, from.clips, b).index
+    if (i < 0 || n < i || a < 0 || b > la.total) return null
+    const j = where.get(from.clips[i].id)
+    if (j === undefined) return null
+    for (let k = i; k <= n; k++) if (to.clips[j + k - i]?.id !== from.clips[k].id || to.clips[j + k - i].edit !== from.clips[k].edit) return null
+    return lb.slots[j].start - la.slots[i].start
+  }
   const followBox = (fromList) => {
     const taken = new Set([...(fromList ?? []), ...(to.edit.boxes ?? [])].map((x) => x.id))
     return (o) => {
@@ -721,6 +743,12 @@ function follow(from, to, opts) {
       const keys = Array.isArray(was.keys) && was.keys.length ? was.keys : null
       const STEP = 1 / 60
       const last = Math.max(was.start, was.end - 1e-6)
+      const by = slid(was.start, last)
+      if (by !== null && (!keys || keys.every((k, i) => k.t >= was.start && k.t <= was.end && (i === 0 || k.t > keys[i - 1].t + 1e-5)))) {
+        const t = (v) => (Math.abs(by) < 1e-6 ? v : round6(v + by))
+        const own = keys?.map((k) => ({ t: round6(t(k.t)), x: r4(k.x), y: r4(k.y), w: r4(k.w), h: r4(k.h) }))
+        return [{ ...o, start: t(was.start), end: t(was.end), ...(own ? { keys: own, x: own[0].x, y: own[0].y, w: own[0].w, h: own[0].h } : {}) }]
+      }
       // Each sample: s, the time whose place it keeps; at, where its footage is looked up (inside
       // the stretch); old, whether it's one of the box's own keys.
       const pts = [{ s: last, at: last, old: false }]

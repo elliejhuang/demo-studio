@@ -315,3 +315,24 @@ test('a blur goes with the clip it covers, and never lands on other footage', ()
   // Nothing changed: exactly as it was, tiny ones too.
   assert.deepEqual(run(abc, abc, [m('x', 1.234567, 1.27), m('y', 3.983, 6)]), [['x', 1.234567, 1.27], ['y', 3.983, 6]])
 })
+
+test('trimming one clip leaves the blurs on every other clip exactly as they were, only moved along', () => {
+  // A real case: 1.9 s into b there's a cut, and a blur has a key right on that join (736.53 s), where
+  // rounding puts the time a hair inside the cut. It used to be dropped.
+  const clips = [clip('a', 'one', 0, 734.63), clip('b', 'two', 4973.7, 4990.58, { cuts: [{ id: 'k', start: 4975.6, end: 4982.4 }] }), clip('c', 'three', 0, 10)]
+  const key = (t: number, x: number) => ({ t, x, y: 0.2, w: 0.1, h: 0.2 })
+  const box = (id: string, keys: MaskBox['keys']): MaskBox => ({ ...walker(), id, start: keys![0].t - 0.013, end: keys!.at(-1)!.t, keys, x: keys![0].x })
+  const boxes = [box('onJoin', [key(736.53, 0.1), key(736.863, 0.3), key(737.55, 0.5)]), box('far', [key(741, 0.4), key(742, 0.41), key(743.5, 0.8)]), box('overBoth', [key(744, 0.2), key(744.8, 0.6), key(745.5, 0.1)])]
+  for (const less of [1, 0.37, -0]) {
+    const to = [clip('a', 'one', 0, 734.63 - less), clips[1], clips[2]]
+    const out = followFootage(doc(clips, boxes) as never, doc(to, boxes) as never).edit.boxes as MaskBox[]
+    assert.equal(out.length, 3)
+    out.forEach((b, i) => {
+      assert.equal(b.keys!.length, 3, b.id)
+      near(b.start, boxes[i].start - less)
+      near(b.end, boxes[i].end - less)
+      b.keys!.forEach((k, n) => (near(k.t, boxes[i].keys![n].t - less), nearBox(k, boxes[i].keys![n])))
+      nearBox(b, boxes[i])
+    })
+  }
+})
