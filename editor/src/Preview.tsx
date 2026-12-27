@@ -54,6 +54,7 @@ import { pickedOf, selIds, toggleSel, togglePick, zoomOfSel, type Sel } from './
 import { anchorShift, normalizeOverlay, overlayOpacity, TEXT_TEMPLATES, type TextOverlay } from './overlay'
 import { TextLayer } from './TextLayer'
 import { usePickKey } from './pickAt'
+import { useSpacePlays } from './useSpacePlays'
 import {
   CUSTOM_MAX,
   CUSTOM_MIN,
@@ -78,6 +79,8 @@ import { plainRuns } from './plainFrames'
 import type { PlainRun } from './plainRun'
 import { Backdrop } from './Backdrop'
 import { EndScreenGuides } from './EndScreen'
+import { CommentText } from './CommentText'
+import { commentsText } from './commentsText'
 import { FloatingCard } from './FloatingCard'
 import { SafeGuides, liftedY } from './SafeArea'
 import { StylePanel, type StyleSection } from './StylePanel'
@@ -489,7 +492,10 @@ export function Preview({
       let n: Doc
       if (sameTiming(d.clips, next)) n = { ...d, clips: next }
       else {
-        const moved = followFootage(anchor.current, { clips: next, edit: d.edit, comments: d.comments, markers: d.markers, layers: d.layers })
+        // Boxes start from the pinned ones too: one whose footage was trimmed away comes back if
+        // the same drag brings the footage back.
+        const boxes = anchor.current.edit.boxes ?? d.edit.boxes
+        const moved = followFootage(anchor.current, { clips: next, edit: boxes ? { ...d.edit, boxes } : d.edit, comments: d.comments, markers: d.markers, layers: d.layers })
         n = { ...d, clips: next, edit: moved.edit, comments: moved.comments, markers: moved.markers ?? d.markers, layers: moved.layers ?? d.layers }
       }
       if (opts.layers) n = { ...n, layers: opts.layers(n.layers) }
@@ -1558,38 +1564,7 @@ export function Preview({
     }
     activate(i, r, true)
   }
-  const toggleRef = useRef(toggle)
-  toggleRef.current = toggle
-  useEffect(() => {
-    // A button you tabbed to still presses with Space. One you clicked with the mouse keeps
-    // focus too, but there Space should play, not press "Zoom" again.
-    let clicked: Element | null = null
-    const onPointer = (e: PointerEvent) => {
-      clicked = (e.target as Element).closest?.('button') ?? null
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Tab') clicked = null
-      if (e.code !== 'Space') return
-      const el = e.target as HTMLElement
-      const tag = el.tagName
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || el.isContentEditable) return
-      if (tag === 'BUTTON' && el !== clicked) return
-      e.preventDefault()
-      toggleRef.current()
-    }
-    // The button would still click on key-up, so that is held back too.
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && (e.target as HTMLElement).tagName === 'BUTTON' && e.target === clicked) e.preventDefault()
-    }
-    window.addEventListener('pointerdown', onPointer, true)
-    window.addEventListener('keydown', onKey)
-    window.addEventListener('keyup', onKeyUp)
-    return () => {
-      window.removeEventListener('pointerdown', onPointer, true)
-      window.removeEventListener('keydown', onKey)
-      window.removeEventListener('keyup', onKeyUp)
-    }
-  }, [])
+  useSpacePlays(toggle)
 
   // ---- Comments -----------------------------------------------------------------------
   // Pinned comments: pause, click a spot in the video, type a note.
@@ -1600,13 +1575,20 @@ export function Preview({
   const [deleting, setDeleting] = useState<string | null>(null)
   const { comments } = doc
   const openComments = comments.filter((c) => !c.resolved)
-  // Comments wait here until you press Send to agent: that sets Changes requested and saves
-  // straight away, so the watcher runs once on the whole batch.
-  const agentBusy = status === 'changes_requested' && openComments.length > 0
-  const sendToAgent = () => {
+  // Nothing outside the editor listens for comments by itself, so they are handed over as text to
+  // paste. It also sets Changes requested and saves straight away, for the watcher if one is running.
+  const [handed, setHanded] = useState<{ text: string; ok: boolean } | null>(null)
+  const asText = commentsText(name, openComments)
+  const copyComments = async () => {
     if (!openComments.length) return
     saveSoon.current = true
     setStatus('changes_requested')
+    try {
+      await navigator.clipboard.writeText(asText)
+      setHanded({ text: asText, ok: true })
+    } catch {
+      setHanded({ text: asText, ok: false })
+    }
   }
   const startCommenting = () => {
     pause()
@@ -1646,9 +1628,9 @@ export function Preview({
     setDeleting(null)
     setActiveComment((a) => (a === id ? null : a))
   }
-  // Mark done / Reopen and Delete (pressed twice: Delete, then Delete?), the same in the
+  // Mark done / Reopen, Edit and Delete (pressed twice: Delete, then Delete?), the same in the
   // Comments panel and in a pin's note on the video.
-  const commentActions = (c: ReviewComment) =>
+  const commentActions = (c: ReviewComment, edit: () => void) =>
     deleting === c.id ? (
       <div className="comment-actions">
         <button className="reset-btn danger" autoFocus onClick={() => deleteComment(c.id)}>
@@ -1662,6 +1644,9 @@ export function Preview({
       <div className="comment-actions">
         <button className={`reset-btn ${c.resolved ? '' : 'primary'}`} onClick={() => toggleDone(c)}>
           {c.resolved ? 'Reopen' : 'Mark done'}
+        </button>
+        <button className="reset-btn" onClick={edit}>
+          Edit
         </button>
         <button className="reset-btn" onClick={() => setDeleting(c.id)}>
           Delete
@@ -4097,9 +4082,7 @@ export function Preview({
                     c && (
                       <FloatingCard anchor={() => pinEls.current.get(c.id)} deps={[c.x, c.y, time]}>
                         <div className={`pin-note ${c.resolved ? 'done' : ''}`}>
-                          <p>{c.text}</p>
-                          {c.reply && <em>Agent: {c.reply}</em>}
-                          {commentActions(c)}
+                          <CommentText key={c.id} c={c} inNote actions={(edit) => commentActions(c, edit)} onSave={(text) => patchComment(c.id, { text })} />
                         </div>
                       </FloatingCard>
                     )
@@ -5006,22 +4989,22 @@ export function Preview({
                 Comments{openComments.length > 0 && ' '}
                 {openComments.length > 0 && <span className="count">{openComments.length} open</span>}
               </h3>
-              {openComments.length > 0 &&
-                (agentBusy ? (
-                  <span className="agent-busy" role="status">
-                    <span className="status-dot" aria-hidden />
-                    Agent working…
-                  </span>
-                ) : (
-                  <button className="btn primary send-agent" onClick={sendToAgent} title="Hand every open comment to the review agent in one go">
-                    Send to agent ({openComments.length})
-                  </button>
-                ))}
+              {openComments.length > 0 && (
+                <button className="btn primary send-agent" onClick={() => void copyComments()} title="Copy every open comment as text, with its time">
+                  Copy for Claude ({openComments.length})
+                </button>
+              )}
             </div>
-            {agentBusy && (
-              <p className="muted small waiting">
-                The agent picks this up within a few seconds. If nothing happens, start it with <code>node scripts/watch-reviews.mjs</code>, or run <code>/apply-comments</code> in Claude Code.
+            {handed?.ok && handed.text === asText && (
+              <p className="muted small waiting" role="status">
+                Copied. Paste them into your chat with Claude.
               </p>
+            )}
+            {handed?.ok === false && handed.text === asText && (
+              <div className="waiting" role="status">
+                <p className="muted small">The browser blocked copying. Copy this text instead:</p>
+                <textarea className="comment-edit" readOnly rows={5} aria-label="Comments as text" value={asText} onFocus={(e) => e.currentTarget.select()} onKeyDown={(e) => e.stopPropagation()} />
+              </div>
             )}
             {comments.length > 0 && (
               <ol className="comment-list">
@@ -5037,11 +5020,7 @@ export function Preview({
                     >
                       {fmt(c.t)}
                     </button>
-                    <div className="comment-body">
-                      <p>{c.text}</p>
-                      {c.reply && <p className="comment-reply">Agent: {c.reply}</p>}
-                    </div>
-                    {commentActions(c)}
+                    <CommentText c={c} actions={(edit) => commentActions(c, edit)} onSave={(text) => patchComment(c.id, { text })} />
                   </li>
                 ))}
               </ol>

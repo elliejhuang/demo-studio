@@ -5,7 +5,7 @@ import { CaptionPopover, type CaptionPopProps } from './CaptionsPanel'
 import { fmt } from './edit'
 import { FontField } from './FontField'
 import { addKey, BLUR_AMOUNT, BLUR_AMOUNT_RANGE, keyNear, removeKey, type MaskBox, type MaskShape } from './masks'
-import { NO_LIGHT, realignedX, TEXT_COLORS, TEXT_PRESETS, TRACKING_MAX, type TextAlign, type TextOverlay } from './overlay'
+import { NO_LIGHT, realignedX, TEXT_COLORS, TEXT_PRESETS, TRACKING_MAX, TRACKING_MIN, type TextAlign, type TextOverlay } from './overlay'
 import { LAYOUT_LIST, LAYOUT_TITLES, LayoutIcon } from './Layers'
 import { useReveal } from './Timeline'
 import type { Layer, LayerLayout } from './types'
@@ -72,8 +72,8 @@ export function MusicPopover(props: {
       </div>
       <div className="pop-fields">
         <Slider label="Volume" value={Math.round(music.volume * 100)} min={0} max={150} step={5} unit="%" onChange={(v) => props.onChange({ volume: Math.round(v) / 100 })} />
-        <Slider label="Fade in" value={music.fadeIn} min={0} max={10} step={0.5} unit="s" onChange={(fadeIn) => props.onChange({ fadeIn })} />
-        <Slider label="Fade out" value={music.fadeOut} min={0} max={10} step={0.5} unit="s" onChange={(fadeOut) => props.onChange({ fadeOut })} />
+        <Slider label="Fade in" value={music.fadeIn} min={0} max={10} step={0.1} unit="s" onChange={(fadeIn) => props.onChange({ fadeIn })} />
+        <Slider label="Fade out" value={music.fadeOut} min={0} max={10} step={0.1} unit="s" onChange={(fadeOut) => props.onChange({ fadeOut })} />
         <Slider
           label="Start the track at"
           value={music.offset}
@@ -171,7 +171,8 @@ export function TextPopover(props: { overlay: TextOverlay; style: React.CSSPrope
         <Slider label="Size" value={o.size} min={1} max={15} step={0.5} unit="" onChange={(size) => onChange({ size })} />
         <Slider label="Fade in" value={o.fadeIn} min={0} max={3} step={0.1} unit="s" onChange={(fadeIn) => onChange({ fadeIn })} />
         <Slider label="Fade out" value={o.fadeOut} min={0} max={3} step={0.1} unit="s" onChange={(fadeOut) => onChange({ fadeOut })} />
-        <Slider label="Spacing" value={o.tracking ?? 0} min={0} max={TRACKING_MAX} step={0.05} unit="em" onChange={(v) => onChange({ tracking: v || undefined })} />
+        <Slider label="Spacing" value={o.tracking ?? 0} min={TRACKING_MIN} max={TRACKING_MAX} step={0.01} unit="em" onChange={(v) => onChange({ tracking: v || undefined })} />
+        <Slider label="Line height" value={o.leading ?? 1.2} min={0.9} max={1.6} step={0.02} unit="×" onChange={(v) => onChange({ leading: v })} />
         <FontField font={o.font} onChange={(font) => onChange({ font })} />
       </div>
     </div>

@@ -95,7 +95,7 @@ function cleanup() {
 }
 
 // ---- Vite ----------------------------------------------------------------------------------
-const portFree = (port) => new Promise((res) => { const s = net.createServer(); s.once('error', () => res(false)); s.once('listening', () => s.close(() => res(true))); s.listen(port, '127.0.0.1') })
+const portFree = (port) => new Promise((res) => { const s = net.createServer(); s.once('error', () => res(false)); s.once('listening', () => s.close(() => res(true))); s.listen(port, 'localhost') })
 let vite = null
 async function startVite() {
   if (process.env.POLISH_URL) return process.env.POLISH_URL.replace(/\/$/, '')

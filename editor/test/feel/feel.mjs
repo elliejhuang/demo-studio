@@ -139,7 +139,7 @@ const portFree = (port) =>
     const s = net.createServer()
     s.once('error', () => res(false))
     s.once('listening', () => s.close(() => res(true)))
-    s.listen(port, '127.0.0.1')
+    s.listen(port, 'localhost')
   })
 let vite = null
 async function startVite() {

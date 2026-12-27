@@ -125,8 +125,8 @@ Text stays put on the frame when the video zooms, and keeps its place when you c
 Leave notes on the video and let Claude Code make the changes. It uses your normal Claude Code login, so no API key is needed.
 
 1. In the editor, press **Comment**, click the spot in the video you want changed, and type what should change ("zoom in more on this button", "speed this part up"). Click a pin on the video to read its note and **Mark done**, **Reopen** or **Delete** it there (the same buttons are on each comment in the Comments panel); a done comment shows a tick. Pins sit above everything else on the video.
-2. Leave as many comments as you like, then press **Send to agent** in the Comments panel. That sets the video's status to **Changes requested**. (The status shows as a small label beside Versions; click it to mark the video **Approved** when you're happy.)
-3. Have Claude Code apply them, either way:
+2. Leave as many comments as you like, then press **Copy for Claude** in the Comments panel. That copies every open comment with its time, ready to paste into a chat with Claude, and sets the video's status to **Changes requested**. To change a comment first, press **Edit** on it or double-click it. (The status shows as a small label beside Versions; click it to mark the video **Approved** when you're happy.)
+3. Paste them to Claude, or have Claude Code read them from the project, either way:
    - leave the watcher running in a terminal: `node scripts/watch-reviews.mjs`. It notices the status change within a few seconds and runs Claude Code headless (about a minute per video), or
    - in a Claude Code session in this folder, run `/apply-comments`.
 4. The open editor loads the new edit by itself. Each comment shows what the agent did, or why it couldn't. The status goes back to **In review**, and the edit from before is saved in the **Versions** menu, so you can undo or restore it.

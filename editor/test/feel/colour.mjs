@@ -26,7 +26,7 @@ const ce = { trim: { start: 0, end: 1 }, splits: [], cuts: [], speeds: [], zooms
 fs.writeFileSync(PRJ, JSON.stringify({ version: 3, status: 'draft', revision: 1, updatedAt: new Date().toISOString(), clips: [{ id: 'c1', media: NAME, edit: ce, fit: 'blur', useTest: false }], edit: { overlays: [], sounds: [], music: [], boxes: [] }, look: { kind: 'solid', colorA: '#777777', colorB: '#777777', angle: 0, solid: '#777777', image: null, blur: 0, ratio: 'auto', padding: 0, radius: 0, shadow: 0, cursor: { smoothing: 'off', size: 1, hideIdle: false, press: false } }, comments: [], markers: [], layers: [] }))
 let vite, fail = 0
 try {
-  const free = (p) => new Promise((r) => { const s = net.createServer(); s.once('error', () => r(false)); s.once('listening', () => s.close(() => r(true))); s.listen(p, '127.0.0.1') })
+  const free = (p) => new Promise((r) => { const s = net.createServer(); s.once('error', () => r(false)); s.once('listening', () => s.close(() => r(true))); s.listen(p, 'localhost') })
   let port = 5435; while (!(await free(port))) port++
   vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(port), '--strictPort', '--bypass-lock'], { cwd: EDITOR, stdio: 'ignore', env: { ...process.env, EXPORT_WORKERS: '1', EXPORT_DRAW_ALL: '1' } })
   const api = `http://localhost:${port}/api/export`; if (!(await until(async () => (await fetch(api)).ok, 90000))) throw new Error('Vite did not start')

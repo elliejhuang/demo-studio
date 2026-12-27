@@ -43,7 +43,7 @@ let port = 5501 + (process.pid % 50) * 20, made = 0
 async function run(env, query, during = async () => {}, want = 'done', layers = true) {
   const name = `${NAME}-p${++made}`, file = path.join(PRJ, `${name}.json`)
   fs.writeFileSync(file, project('Hello', layers))
-  const free = (p) => new Promise((r) => { const s = net.createServer(); s.once('error', () => r(false)); s.once('listening', () => s.close(() => r(true))); s.listen(p, '127.0.0.1') })
+  const free = (p) => new Promise((r) => { const s = net.createServer(); s.once('error', () => r(false)); s.once('listening', () => s.close(() => r(true))); s.listen(p, 'localhost') })
   let mine = port++
   while (!(await free(mine))) mine = port++
   const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(mine), '--strictPort', '--bypass-lock'], { cwd: EDITOR, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, EXPORT_WORKERS: '2', EXPORT_PICTURES: '100000', EXPORT_NO_KEPT: '1', EXPORT_PIECE: '30', ...env } })

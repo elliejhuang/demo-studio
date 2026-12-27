@@ -55,7 +55,9 @@ export const withCut = (clips: ClipState[], id: string, cut: number): ClipState[
 export async function readEvents(name: string): Promise<EventsFile | null> {
   const r = await fetch(`/recordings/${encodeURIComponent(name)}/events.json`).catch(() => null)
   if (!r?.ok) return null
-  const d = (await r.json()) as EventsFile
+  const got = (await r.json()) as EventsFile
+  // A file from another tool may leave these out.
+  const d: EventsFile = { ...got, source: got.source ?? { kind: 'import' }, stats: got.stats ?? { clicks: 0, cursorSamples: 0, clickSource: 'none', droppedFrames: 0 }, events: Array.isArray(got.events) ? got.events : [] }
   return wantsHeader(d) ? { ...d, header: await findHeader(name) } : d
 }
 export const findHeader = (name: string): Promise<number | null> =>

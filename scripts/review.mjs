@@ -36,7 +36,8 @@ const TEXT = {
   presets: { plain: 'white text with a soft shadow', dark: 'white text on a dark label', light: 'dark text on a light label' },
   weights: ['light', 'regular', 'bold'],
   // tracking: letter spacing in em (left out: 0).
-  tracking: '0 to 0.5 em of letter spacing, or leave it out',
+  tracking: '-0.05 to 0.5 em of letter spacing, or leave it out',
+  leading: '0.9 to 1.6, the line height, or leave it out',
   // font: a family name on this Mac, such as Helvetica Neue. Some have no light weight (Didot, Futura, Georgia, Optima).
   font: 'a font family on this Mac, or leave it out for the system font',
   aligns: ['left', 'center', 'right'],
@@ -399,7 +400,8 @@ function problems(spec, current, media) {
       if (!inRange(o.x, F.x0, F.x1) || !inRange(o.y, F.y0, F.y1)) out.push(`${at} needs x and y inside the frame (x from ${F.x0} to ${F.x1}, y from ${F.y0} to ${F.y1}; 0 to 1 is the recording area)`)
       if (o.preset !== undefined && !(o.preset in TEXT.presets)) out.push(`${at}.preset must be one of ${Object.keys(TEXT.presets).join(', ')}`)
       if (o.weight !== undefined && !TEXT.weights.includes(o.weight)) out.push(`${at}.weight must be one of ${TEXT.weights.join(', ')}`)
-      if (o.tracking !== undefined && !inRange(o.tracking, 0, 0.5)) out.push(`${at}.tracking must be 0 to 0.5 (letter spacing in em), or left out`)
+      if (o.tracking !== undefined && !inRange(o.tracking, -0.05, 0.5)) out.push(`${at}.tracking must be -0.05 to 0.5 (letter spacing in em), or left out`)
+      if (o.leading !== undefined && !inRange(o.leading, 0.9, 1.6)) out.push(`${at}.leading must be 0.9 to 1.6 (line height), or left out`)
       if (o.font !== undefined && !(typeof o.font === 'string' && /^[\p{L}\p{N}][\p{L}\p{N} .-]{0,59}$/u.test(o.font))) out.push(`${at}.font must be a font's family name (letters, numbers, spaces, dots and dashes), or left out`)
       if (o.align !== undefined && !TEXT.aligns.includes(o.align)) out.push(`${at}.align must be one of ${TEXT.aligns.join(', ')}`)
       if (o.size !== undefined && !inRange(o.size, 0.5, 20)) out.push(`${at}.size must be between 0.5 and 20 (percent of the video's width)`)
@@ -618,6 +620,7 @@ if (cmd === 'list') {
           y: o.y,
           weight: o.weight ?? TEXT.defaults.weight,
           ...(o.tracking ? { tracking: o.tracking } : {}),
+          ...(o.leading ? { leading: o.leading } : {}),
           ...(o.font ? { font: o.font } : {}),
           preset: o.preset ?? TEXT.defaults.preset,
           ...(o.template ? { template: o.template } : {}),

@@ -17,6 +17,14 @@ export function rateAt(edit, t) {
 
 // The kept part of a recording as stretches that each play at one speed, in order.
 export function keptRuns(edit) {
+  if (!runsKept) return findRuns(edit)
+  let runs = runsKept.get(edit)
+  if (!runs) runsKept.set(edit, (runs = findRuns(edit)))
+  return runs
+}
+// Each edit's stretches, kept while followFootage looks up thousands of moments in the same clips.
+let runsKept = null
+function findRuns(edit) {
   const stops = new Set([edit.trim.start, edit.trim.end])
   for (const s of [...edit.cuts, ...edit.speeds]) {
     stops.add(s.start)
@@ -76,7 +84,18 @@ export function layout(clips) {
 export function locate(lay, clips, T) {
   const { slots } = lay
   if (!slots.length) return { index: -1, r: 0 }
-  let i = slots.findIndex((s) => T < s.end && s.end > s.start)
+  // The first slot that ends after T (slots are in order; before the start, the first one with footage).
+  let i = 0
+  if (T < 0) i = slots.findIndex((s) => T < s.end && s.end > s.start)
+  else {
+    let n = slots.length
+    while (i < n) {
+      const mid = (i + n) >> 1
+      if (T < slots[mid].end) n = mid
+      else i = mid + 1
+    }
+    if (i === slots.length) i = -1
+  }
   if (i < 0) {
     i = slots.length - 1
     while (i > 0 && slots[i].end <= slots[i].start) i--
@@ -636,6 +655,14 @@ export function migrateProject(raw, name, duration) {
 // clip that was removed stay where that clip was. Returns { edit, comments, markers?, layers? }
 // for `to` (markers and layers only when `to` has a list). Layers keep their length.
 export function followFootage(from, to, opts = {}) {
+  runsKept = new WeakMap()
+  try {
+    return follow(from, to, opts)
+  } finally {
+    runsKept = null
+  }
+}
+function follow(from, to, opts) {
   const la = layout(from.clips)
   const lb = layout(to.clips)
   const keep = opts.keep ?? (() => false)
@@ -670,7 +697,7 @@ export function followFootage(from, to, opts = {}) {
     }
     return out(lb.total)
   }
-  // Text, and blur and spotlight boxes (edit.boxes), follow their footage the same way.
+  // Text follows its footage. (Blur and spotlight boxes: followBox, below.)
   const followSpan = (kind, fromList) => (o) => {
     if (keep(kind, o)) return o
     const was = (fromList ?? []).find((x) => x.id === o.id) ?? o
@@ -689,45 +716,89 @@ export function followFootage(from, to, opts = {}) {
       start = round6(Math.max(0, start - (end - lb.total)))
       end = round6(Math.max(start + Math.min(len, 0.1), lb.total))
     }
-    if (kind === 'box' && Array.isArray(was.keys) && was.keys.length) {
-      const out = { ...o, start, end, ...followKeys(was, start, followed) }
-      if (!out.keys) delete out.keys
-      return out
-    }
     return { ...o, start, end }
   }
-  // A blur's keys (masks.ts) follow the footage under them. Moved as a whole, they shift with
-  // it. Otherwise the box's path is read along its old stretch every 1/60 s: footage that still
-  // plays keeps its place at its new time, footage trimmed or cut away is dropped, and a key goes
-  // on each side of a gap and where the pace changes, so the box is where it was over each piece
-  // that's left.
-  const followKeys = (was, start, followed) => {
-    const keys = was.keys
-    if (!followed) {
-      const dt = start - was.start
-      return { keys: keys.map((k) => ({ ...k, t: round6(k.t + dt) })) }
+  // Blur and spotlight boxes are pinned to the picture, so they follow it exactly: the box's
+  // stretch is read every 1/60 s, and each run of its footage that still plays in one go keeps
+  // its part of the box. Clips moved apart split it (a box that starts a frame before a join goes
+  // with the clip it covers), and footage trimmed or cut away takes its part of the box with it,
+  // so a blur never ends up over something else.
+  const BOX_JOIN = 0.25 // seconds: runs this close together are one box
+  // Most boxes sit on clips nobody touched: when every clip from a to b is as it was, in the same
+  // order, the box only slides along with them, by this much. null when it needs the close look.
+  const slid = (a, b) => {
+    const i = locate(la, from.clips, a).index
+    const n = locate(la, from.clips, b).index
+    if (i < 0 || n < i || a < 0 || b > la.total) return null
+    const j = where.get(from.clips[i].id)
+    if (j === undefined) return null
+    for (let k = i; k <= n; k++) if (to.clips[j + k - i]?.id !== from.clips[k].id || to.clips[j + k - i].edit !== from.clips[k].edit) return null
+    return lb.slots[j].start - la.slots[i].start
+  }
+  const followBox = (fromList) => {
+    const taken = new Set([...(fromList ?? []), ...(to.edit.boxes ?? [])].map((x) => x.id))
+    return (o) => {
+      if (keep('box', o)) return [o]
+      const was = (fromList ?? []).find((x) => x.id === o.id) ?? o
+      const keys = Array.isArray(was.keys) && was.keys.length ? was.keys : null
+      const STEP = 1 / 60
+      const last = Math.max(was.start, was.end - 1e-6)
+      const by = slid(was.start, last)
+      if (by !== null && (!keys || keys.every((k, i) => k.t >= was.start && k.t <= was.end && (i === 0 || k.t > keys[i - 1].t + 1e-5)))) {
+        const t = (v) => (Math.abs(by) < 1e-6 ? v : round6(v + by))
+        const own = keys?.map((k) => ({ t: round6(t(k.t)), x: r4(k.x), y: r4(k.y), w: r4(k.w), h: r4(k.h) }))
+        return [{ ...o, start: t(was.start), end: t(was.end), ...(own ? { keys: own, x: own[0].x, y: own[0].y, w: own[0].w, h: own[0].h } : {}) }]
+      }
+      // Each sample: s, the time whose place it keeps; at, where its footage is looked up (inside
+      // the stretch); old, whether it's one of the box's own keys.
+      const pts = [{ s: last, at: last, old: false }]
+      for (let s = was.start; s < last; s += STEP) pts.push({ s, at: s, old: false })
+      for (const { start, end } of la.slots) for (const s of [start, end - 1e-6]) if (s > was.start && s < last) pts.push({ s, at: s, old: false })
+      for (const k of keys ?? []) if (k.t >= was.start && k.t <= was.end) pts.push({ s: k.t, at: Math.min(k.t, last), old: true })
+      pts.sort((p, q) => p.s - q.s || Number(q.old) - Number(p.old))
+      const runs = []
+      let run = null
+      pts.forEach((p, i) => {
+        const { index, r } = locate(la, from.clips, p.at)
+        const now = index < 0 ? null : playsNow(index, r)
+        if (now === null) return
+        const t = Math.abs(now - p.at) < 1e-6 ? p.s : now + (p.s - p.at)
+        const prev = run?.[run.length - 1]
+        if (!prev || t < prev.t - 1e-3 || t - prev.t > BOX_JOIN) runs.push((run = []))
+        run.push({ ...p, t, i })
+      })
+      const spans = runs.map((r) => {
+        const a = r[0]
+        const z = r[r.length - 1]
+        let start = a.t
+        let end = z.t + (was.end - z.s <= 2e-6 ? was.end - z.s : 0)
+        // Where the footage was cut off, the box reaches right to the edge of its clip.
+        if (a.i > 0) start = lb.slots.find((x) => start >= x.start && start - x.start <= 2 * STEP)?.start ?? start
+        if (z.i < pts.length - 1) end = lb.slots.find((x) => end <= x.end + 1e-6 && x.end - end <= 2 * STEP)?.end ?? end
+        const exact = (v, w) => (Math.abs(v - w) < 1e-6 ? w : round6(v))
+        return { r, start: exact(start, was.start), end: exact(end, was.end) }
+      })
+      const longest = Math.max(0, ...spans.map((x) => x.end - x.start))
+      const whole = was.end - was.start
+      const kept = spans.filter((x) => x.end - x.start >= Math.min(0.02, whole / 2) && (x.end - x.start >= 0.05 || x.end - x.start === longest))
+      // The longest part keeps the box's id (and stays selected); the others are new boxes.
+      const main = kept.findIndex((x) => x.end - x.start === longest)
+      return kept.map((x, n) => {
+        let id = o.id
+        for (let k = 2; n !== main && taken.has(id); k++) id = `${o.id}-${k}`
+        taken.add(id)
+        return { ...o, id, start: x.start, end: x.end, ...(keys ? runKeys(keys, x.r) : {}) }
+      })
     }
-    const STEP = 1 / 60
-    const last = Math.max(was.start, was.end - 1e-6)
-    // Each sample: s, the time whose place it keeps; at, where its footage is looked up (inside
-    // the stretch); old, whether it's one of the box's own keys.
-    const pts = []
-    for (let s = was.start; s < last; s += STEP) pts.push({ s, at: s, old: false })
-    pts.push({ s: last, at: last, old: false })
-    for (const k of keys) if (k.t >= was.start && k.t <= was.end) pts.push({ s: k.t, at: Math.min(k.t, last), old: true })
-    pts.sort((p, q) => p.s - q.s || Number(q.old) - Number(p.old))
-    const samples = pts.map((p) => {
-      const { index, r } = locate(la, from.clips, p.at)
-      const now = index < 0 ? null : playsNow(index, r)
-      return { ...p, t: now === null ? null : now + (p.s - p.at) }
-    })
-    // Where the footage's pace changes (a speed section starts or ends), a key keeps the line
-    // between keys on the footage.
+  }
+  // The keys for one run of a box's footage: its own keys there, and one on each side of a gap
+  // and where the pace changes (a speed section starts or ends), so the box is where it was over
+  // each piece that's left.
+  const runKeys = (keys, samples) => {
     const pace = (i) => (samples[i + 1].t - samples[i].t) / (samples[i + 1].s - samples[i].s || 1e-9)
     const out = []
     samples.forEach((p, i) => {
-      if (p.t === null) return
-      const gap = i === 0 || i === samples.length - 1 || samples[i - 1].t === null || samples[i + 1].t === null
+      const gap = i === 0 || i === samples.length - 1 || samples[i - 1].i !== p.i - 1 || samples[i + 1].i !== p.i + 1
       const bend = !gap && samples[i + 1].s - p.s > 1e-4 && p.s - samples[i - 1].s > 1e-4 && Math.abs(pace(i) - pace(i - 1)) > 1e-3
       if (!gap && !bend && !p.old) return
       const b = keyedBox(keys, p.s)
@@ -736,11 +807,6 @@ export function followFootage(from, to, opts = {}) {
       if (prev && Math.abs(prev.t - k.t) < 1e-6) out[out.length - 1] = { ...k, old: k.old || prev.old }
       else out.push(k)
     })
-    // None of its footage plays any more: it stays where it was at its start.
-    if (!out.length) {
-      const b = keyedBox(keys, was.start)
-      return { keys: undefined, x: r4(b.x), y: r4(b.y), w: r4(b.w), h: r4(b.h) }
-    }
     // A key added at a gap that changes nothing (on the line between its neighbours, or holding
     // the same place as the next one at either end) is left out; the box's own keys all stay.
     const same = (p, q) => ['x', 'y', 'w', 'h'].every((f) => Math.abs(p[f] - q[f]) < 2e-4)
@@ -750,7 +816,8 @@ export function followFootage(from, to, opts = {}) {
       if (i === out.length - 1) return !same(k, out[i - 1])
       return !same(k, keyedBox([out[i - 1], out[i + 1]], k.t))
     })
-    const clean = lean.map(({ old: _old, ...k }) => k)
+    // A box that stays still has no key left: one keeps its place.
+    const clean = (lean.length ? lean : out.slice(0, 1)).map(({ old: _old, ...k }) => k)
     return { keys: clean, x: clean[0].x, y: clean[0].y, w: clean[0].w, h: clean[0].h }
   }
   const overlays = to.edit.overlays.map(followSpan('overlay', from.edit.overlays))
@@ -785,7 +852,7 @@ export function followFootage(from, to, opts = {}) {
         return { ...c, start, end: round6(start + was.end - was.start) }
       })
     : undefined
-  const out = { edit: { ...to.edit, overlays, sounds, music, ...(Array.isArray(to.edit.boxes) ? { boxes: to.edit.boxes.map(followSpan('box', from.edit.boxes)) } : {}), ...(audio ? { audio } : {}) }, comments }
+  const out = { edit: { ...to.edit, overlays, sounds, music, ...(Array.isArray(to.edit.boxes) ? { boxes: to.edit.boxes.flatMap(followBox(from.edit.boxes)) } : {}), ...(audio ? { audio } : {}) }, comments }
   // Layers follow the moment they start on and keep their length, inside the video.
   if (Array.isArray(to.layers)) {
     const fromLayers = Array.isArray(from.layers) ? from.layers : []
