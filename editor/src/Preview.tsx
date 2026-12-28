@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { avatarOf, BrowserHeader, placeBar, type Avatar, type Cover } from './Chrome'
 import { barPxOf, frameRect } from './frameRect'
 import { boxPaints } from './frameBox'
@@ -12,9 +12,9 @@ import { drawnFrom, type DrawnFrom } from './drawnFrom'
 import { firstUse, loaded, nextSeek, putUp, SEEK_SLACK, seekLatest, seekTo } from './seek'
 import { framesWhilePlaying } from './frames'
 
-import { AudioEngine, audioPlan, clipGainAt, normalizeMusic, OverhangPlayer, type AudioPlan, type ClickSound, type LibraryItem, type SoundCue, type SoundId } from './audio'
+import { AudioEngine, audioPlan, clipGainAt, normalizeMusic, OverhangPlayer, sourceGainAt, type AudioPlan, type ClickSound, type LibraryItem, type SoundCue, type SoundId } from './audio'
 import { AudioPanel, type ClicksSetting } from './AudioPanel'
-import { fmt, frameTimes, inSection, normalizeTrim, outputTime, rateAt, uncut, type EditState, type Section, type SpeedSection } from './edit'
+import { fmt, frameTimes, inSection, outputTime, rateAt, type EditState, type SpeedSection } from './edit'
 import { importFile, MEDIA_HINT, pickMedia } from './importing'
 import { clipAudioPlays, clipAudioSources, detachAudio, normalizeClipAudio, type ClipAudio, type SoundInfo } from './detach'
 import { BoxGrid, BoxHandles, BoxMover, dragBox, useDismiss, type BoxDrag, type Corner, type Guides } from './Layers'
@@ -50,10 +50,17 @@ import {
   zoomsOn,
   type Layout,
 } from './sequence.js'
+import { copyGroup, isGroup, isPicked, itemsOf, moveGroup } from './groupSel'
+import { cutItems, speedable, speedItems } from './cutItems'
 import { pickedOf, selIds, toggleSel, togglePick, zoomOfSel, type Sel } from './Timeline'
 import { anchorShift, normalizeOverlay, overlayOpacity, TEXT_TEMPLATES, type TextOverlay } from './overlay'
 import { TextLayer } from './TextLayer'
 import { usePickKey } from './pickAt'
+import { useVoiceTools, waveOf } from './useVoiceTools'
+import { useSwapShot } from './useSwapShot'
+import { setLevel } from './boost'
+import { hearQuiet, joinQuiet, removePauses as cutPauses } from './removePauses'
+import { useEndScreen } from './useEndScreen'
 import { useSpacePlays } from './useSpacePlays'
 import {
   CUSTOM_MAX,
@@ -69,7 +76,6 @@ import {
   readPauseMode,
   saveCustomPause,
   savePauseMode,
-  talkPauses,
   type CustomPause,
   type PauseMode,
   type Quiet,
@@ -87,7 +93,6 @@ import { StylePanel, type StyleSection } from './StylePanel'
 import { AccSection, Drill, ToolMores } from './Accordion'
 import { AutoZoom } from './AutoZoom'
 import { applyPreset, appliedPreset, withFill, PRESETS, type PresetId, type PresetState } from './presets'
-import { END_SCREEN_SECONDS, endScreenImage } from './EndScreen'
 import { SCENE_LEVELS, SCENE_NORMAL, sceneCuts, type SceneScore } from './scenes'
 import { useCaptions } from './CaptionsPanel'
 import { TranscriptPanel } from './TranscriptPanel'
@@ -127,7 +132,13 @@ import { Versions } from './Versions'
 import { deviceGeometry, devicePlacement, normalizeDevice, screenCorners, type DeviceFrame } from './device'
 import { frameOf, joinFrame, withCover, withFrame, withoutFrame, type FrameKind } from './frameAll'
 import { DeviceBezel, DeviceShadow } from './DeviceFrame'
-import { areaToMask, BLUR_STRONG, boxAt, maskAt, maskToArea, MASK_SECONDS, MASK_TITLES, normalizeMask, placeAt, type MaskBox, type MaskKind, type MaskShape } from './masks'
+import { boxesFrom, boxesOver } from './carryBlurs'
+import { dropUnsaved, keepUnsaved, stampOf } from './unsaved'
+import { usePlace } from './usePlace'
+import { useUnsaved } from './useUnsaved'
+import { useFaceCheck } from './useFaceCheck'
+import { useFreezeFrame } from './useFreezeFrame'
+import { areaToMask, BLUR_STRONG, boxAt, maskAt, maskToArea, MASK_SECONDS, MASK_TITLES, normalizeMask, placeAt, reachCuts, type MaskBox, type MaskKind, type MaskShape } from './masks'
 import { BlurMenuItem, MaskLayer, paintMasks, useMaskEls } from './MaskLayer'
 import { quietParts, savedBy, QUIET, type Motion } from './quiet'
 import { defaultFrom, newClipFrame, newProjectLook, saveDefaultLook, savedDefault } from './defaultLook'
@@ -135,6 +146,7 @@ import { GIF_SIZES } from './gif'
 import { SaveSound } from './SaveSound'
 import { exportForOf, keepExportFor } from './exportFor'
 import { ExportPanel, EXPORT_SIZES, canvasPicture } from './ExportPanel'
+import { exportChecks } from './findings'
 import { ExportRun } from './ExportRun'
 import { StageHint } from './StageHint'
 import { shortcutLetter, typingIn } from './keys'
@@ -338,7 +350,7 @@ type Copied =
   | { kind: 'layer'; items: Layer[] }
   | { kind: 'zoom'; items: Zoom[] }
   | { kind: 'speed'; items: SpeedSection[] }
-  | { kind: 'clip'; items: Seg[] }
+  | { kind: 'clip'; items: (Seg & { boxes: MaskBox[] })[] } // each with the blurs over it
 
 // Sets an element's CSS filter only when it changes (the paint loop runs every frame).
 function setFilter(el: HTMLElement, f: string) {
@@ -485,7 +497,7 @@ export function Preview({
   // `commit` is for one-off changes (a split, a move, a clip taken out or put on a track):
   // what follows the footage is pinned to the result. A drag isn't committed, so dragging a
   // trim past a text and back leaves the text where it was.
-  const setClips = (f: (cs: ClipState[]) => ClipState[], opts: { commit?: boolean; layers?: (ls: Layer[]) => Layer[] } = {}) =>
+  const setClips = (f: (cs: ClipState[]) => ClipState[], opts: { commit?: boolean; copies?: string[]; layers?: (ls: Layer[]) => Layer[] } = {}) =>
     setDocState((d) => {
       const next = f(d.clips)
       if (next === d.clips && !opts.layers) return d
@@ -495,7 +507,7 @@ export function Preview({
         // Boxes start from the pinned ones too: one whose footage was trimmed away comes back if
         // the same drag brings the footage back.
         const boxes = anchor.current.edit.boxes ?? d.edit.boxes
-        const moved = followFootage(anchor.current, { clips: next, edit: boxes ? { ...d.edit, boxes } : d.edit, comments: d.comments, markers: d.markers, layers: d.layers })
+        const moved = followFootage(anchor.current, { clips: next, edit: boxes ? { ...d.edit, boxes } : d.edit, comments: d.comments, markers: d.markers, layers: d.layers }, { copies: opts.copies })
         n = { ...d, clips: next, edit: moved.edit, comments: moved.comments, markers: moved.markers ?? d.markers, layers: moved.layers ?? d.layers }
       }
       if (opts.layers) n = { ...n, layers: opts.layers(n.layers) }
@@ -574,6 +586,7 @@ export function Preview({
   // Undo. Each pause between changes starts a new step, so a whole drag undoes in one go.
   type Snap = { doc: Doc; zoom: ZoomSettings; look: LookSettings }
   const undoStack = useRef<Snap[]>([])
+  const redoStack = useRef<Snap[]>([]) // what undo took back, until the next change
   const [canUndo, setCanUndo] = useState(false)
   const lastSnap = useRef<Snap>({ doc, zoom, look })
   const lastChangeAt = useRef(0)
@@ -599,6 +612,7 @@ export function Preview({
       restoring.current = false
       return
     }
+    redoStack.current = []
     const now = Date.now()
     const g = gesture.current
     if (g ? !g.pushed : now - lastChangeAt.current > 700) {
@@ -608,9 +622,10 @@ export function Preview({
     }
     lastChangeAt.current = now
   }, [doc, zoom, look])
-  const undo = () => {
-    const snap = undoStack.current.pop()
+  const step = (from: RefObject<Snap[]>, to: RefObject<Snap[]>) => {
+    const snap = from.current.pop()
     if (!snap) return
+    to.current.push({ doc, zoom, look })
     restoring.current = true
     lastChangeAt.current = 0
     replaceDoc(snap.doc)
@@ -619,8 +634,9 @@ export function Preview({
     setSelected(null)
     setCanUndo(undoStack.current.length > 0)
   }
-  const undoRef = useRef(undo)
-  undoRef.current = undo
+  const undo = () => step(undoStack, redoStack)
+  const undoRef = useRef<(redo: boolean) => void>(undo)
+  undoRef.current = (redo) => (redo ? step(redoStack, undoStack) : undo())
 
   // ---- J K L ----------------------------------------------------------------------------
   // L plays forward, again for 2× and 4×; J the same backwards (stepping the playhead back on a
@@ -751,7 +767,7 @@ export function Preview({
   const applySound = (el: HTMLVideoElement, c: ClipState) => {
     const hasSound = !!infoOf(c.media).data.video.hasAudio
     el.muted = exportMode || !hasSound || !c.edit.videoSound.on
-    el.volume = Math.max(0, Math.min(1, c.edit.videoSound.volume))
+    setLevel(el, c.edit.videoSound.volume)
   }
 
   // Shows clip j at recording time r, and loads the clip after it so the join doesn't stall.
@@ -1097,7 +1113,7 @@ export function Preview({
       const slot = live.current.lay.slots[g.clip]
       const Tg = (slot?.start ?? 0) + outputTime(gc.edit, r) - (g.end === 'last' ? 1e-3 : 0)
       const gv = infoOf(gc.media).data.video
-      paintMasks(ghostMaskEls.current, doc.edit.boxes, Tg, null, { cqw: rect.w * 100, aspect: gv.width / gv.height })
+      paintMasks(ghostMaskEls.current, reachCuts(doc.edit.boxes, lay.slots), Tg, null, { cqw: rect.w * 100, aspect: gv.width / gv.height })
     }
     const gf = ghostFillRef.current
     if (gf) {
@@ -1190,7 +1206,7 @@ export function Preview({
     }
     if (doc.edit.boxes?.length) {
       const v = infoOf(c.media).data.video
-      paintMasks(maskEls.current, doc.edit.boxes, T, !playing && selected?.kind === 'mask' ? selected.id : null, { cqw: rect.w * 100, aspect: v.width / v.height })
+      paintMasks(maskEls.current, reachCuts(doc.edit.boxes, lay.slots), T, !playing && selected?.kind === 'mask' ? selected.id : null, { cqw: rect.w * 100, aspect: v.width / v.height })
     }
 
     // A clip of another shape sits on a blurred, enlarged copy of itself.
@@ -1203,7 +1219,7 @@ export function Preview({
     if (v) setFilter(v, pf)
     if (fill) setFilter(fill, pf ? `blur(4cqw) brightness(0.85) ${pf}` : '')
     // Its sound: its volume, with the fades at transitions and at the ends of the video.
-    if (!exportMode && v) v.volume = clamp(c.edit.videoSound.volume * clipGainAt(planRef.current, i, at ?? T), 0, 1)
+    if (!exportMode && v) setLevel(v, c.edit.videoSound.volume * clipGainAt(planRef.current, i, at ?? T))
     // A recorder take's mic and computer sound play along, kept on its picture's moment and speed.
     if (!exportMode) recAudio.current.sync(takeSoundsAt(i, at ?? T), r, v && !v.paused ? v.playbackRate : 1, playingRef.current)
 
@@ -1232,14 +1248,16 @@ export function Preview({
         playMul(),
       )
     if (!exportMode) {
-      const plays = clipAudioPlays((planRef.current.sources ?? []).filter((x): x is typeof x & { id: string } => typeof (x as { id?: unknown }).id === 'string'))
+      const own = (planRef.current.sources ?? []).filter((x): x is typeof x & { id: string } => typeof (x as { id?: unknown }).id === 'string')
+      const plays = clipAudioPlays(own)
+      const fades = new Map(own.map((s) => [s.id, (t: number) => sourceGainAt(s, t)]))
       const vol = new Map(plays.map((o) => [o.key, o.volume]))
       detached.current!.update(
         { overhangs: plays },
         T,
         playingRef.current,
         (o) => (o.file ? `/recordings/${encodeURIComponent(o.media)}/${encodeURIComponent(o.file)}` : mediaSrc(o.media, infoOf(o.media).data)),
-        (o, t) => (vol.get((o as { key?: string }).key ?? '') ?? 1) * masterGainAt(t, doc.fades, lay.total),
+        (o, t) => (vol.get((o as { key?: string }).key ?? '') ?? 1) * (fades.get((o as { key?: string }).key ?? '')?.(t) ?? 1) * masterGainAt(t, doc.fades, lay.total),
         playMul(),
       )
     }
@@ -1527,6 +1545,7 @@ export function Preview({
     const { index, r } = locate(lay, doc.clips, Math.min(Math.max(T, 0), lay.total))
     if (index >= 0) seekClip(index, r)
   }
+  const leftOff = usePlace({ name, total: lay.total, at: () => projectTimeOf(pos.current.i, pos.current.r), seek: seekProject, off: exportMode })
   // Hover previews put the playhead back where it was, even in another clip.
   const hoverAt = useRef<{ i: number; r: number } | null>(null)
   const hoverSave = () => {
@@ -1580,6 +1599,12 @@ export function Preview({
   // paste. It also sets Changes requested and saves straight away, for the watcher if one is running.
   const [handed, setHanded] = useState<{ text: string; ok: boolean } | null>(null)
   const asText = commentsText(name, openComments)
+  // The done ones all go at once: one undo step, and the message offers it.
+  const clearDone = () => {
+    lastChangeAt.current = 0
+    setComments((cs) => cs.filter((c) => !c.resolved))
+    showToast('Cleared the done comments', [{ label: 'Undo', onPick: undo }])
+  }
   const copyComments = async () => {
     if (!openComments.length) return
     saveSoon.current = true
@@ -1722,6 +1747,7 @@ export function Preview({
   // The revision this editor's state is based on. Saves send it, so a save never
   // silently overwrites changes the review agent made in the meantime.
   const knownRev = useRef<number>(saved?.revision ?? 0)
+  const stamp = useRef(stampOf(saved))
   const [conflict, setConflict] = useState<ProjectFile | null>(null)
   const bodyOf = (s: { status: ReviewStatus; doc: Doc; zoom: ZoomSettings; look: LookSettings }) =>
     JSON.stringify({
@@ -1757,15 +1783,18 @@ export function Preview({
   // Saves in flight. The file watcher below holds off while one is, so it can't mistake
   // this editor's own save (already on disk, reply not back yet) for someone else's.
   const inFlight = useRef(0)
+  const writing = useRef<string | undefined>(undefined) // what the last one of them writes, until it's answered: cut off, it may have got there or not
   const write = async (body: string, keepalive = false, force = false) => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' }
     if (!force) headers['X-Base-Revision'] = String(knownRev.current)
     inFlight.current++
+    writing.current = body
     try {
       const res = await fetch(url, { method: 'PUT', headers, body, keepalive })
+      if (writing.current === body) writing.current = undefined
       if (res.ok) {
         const r = await res.json().catch(() => null)
-        if (r && typeof r.revision === 'number') knownRev.current = r.revision
+        if (r && typeof r.revision === 'number') [knownRev.current, stamp.current] = [r.revision, stampOf(r)]
       } else if (res.status === 409) {
         const disk = migrate(await res.json().catch(() => null))
         if (disk) setConflict(disk)
@@ -1834,7 +1863,7 @@ export function Preview({
   const applyExternal = async (f: ProjectFile) => {
     if (!(await ensureMedia(f.clips.map((c) => c.media)))) {
       setNotice('This project changed outside the editor, but one of its clips is missing from recordings/, so it was not loaded.')
-      return
+      return false
     }
     await ensureLayerMedia((f.layers ?? []).map((l) => l.media))
     const nextDoc = loadDoc(f)
@@ -1843,7 +1872,7 @@ export function Preview({
     window.clearTimeout(saveTimer.current)
     lastSaved.current = bodyOf(next)
     pending.current = null
-    knownRev.current = f.revision ?? knownRev.current
+    if (f.revision !== undefined) [knownRev.current, stamp.current] = [f.revision, stampOf(f)]
     setStatus(next.status)
     replaceDoc(nextDoc)
     setZoom(next.zoom)
@@ -1851,6 +1880,7 @@ export function Preview({
     setSelected(null)
     setConflict(null)
     setSaveState('saved')
+    return true
   }
   const applyExternalRef = useRef(applyExternal)
   applyExternalRef.current = applyExternal
@@ -1884,6 +1914,8 @@ export function Preview({
   // Writes unsaved edits to disk. A project that was never saved gets its file written
   // too, so the export and "Save version" always find one. Resolves true when the file
   // on disk matches the editor.
+  // What's still waiting, not what failed: a save cut off by closing the page must not replace the later edit kept then.
+  const keepPending = () => pending.current !== null && keepUnsaved(name, stamp.current, pending.current, writing.current)
   const saveNow = async (): Promise<boolean> => {
     window.clearTimeout(saveTimer.current)
     const body = pending.current ?? (knownRev.current === 0 ? lastSaved.current : null)
@@ -1894,10 +1926,12 @@ export function Preview({
       if (res.ok) {
         lastSaved.current = body
         if (pending.current === body) pending.current = null
-      }
+        dropUnsaved(name)
+      } else if (res.status !== 409) keepPending()
       setSaveState(res.ok ? (pending.current === null ? 'saved' : 'dirty') : res.status === 409 ? 'dirty' : 'error')
       return res.ok
     } catch {
+      keepPending()
       setSaveState('error')
       return false
     }
@@ -1915,6 +1949,7 @@ export function Preview({
     }
     window.clearTimeout(saveTimer.current)
     if (body === lastSaved.current) {
+      if (pending.current !== null) dropUnsaved(name) // undone, so nothing to bring back
       pending.current = null
       setSaveState('saved')
       return
@@ -1932,10 +1967,19 @@ export function Preview({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc, zoom, look, status, conflict])
 
+  // A failed save tries again; a change that never reached the disk is brought back, and saves like any other.
+  const restore = async (body: string) => {
+    const f = migrate(JSON.parse(body))
+    if (!f || !(await applyExternal(f))) return
+    lastSaved.current = '' // not on disk yet
+    setNotice('Your last change had not been saved when the editor closed, so it was brought back.')
+  }
+  useUnsaved({ name, stamp, saved: lastSaved, failed: saveState === 'error' && !conflict, retry: () => void saveNow(), restore: (b) => void restore(b), off: exportMode })
   // Don't lose the last change if the page is closed or you switch projects.
   useEffect(() => {
     const flush = () => {
       if (pending.current === null) return
+      keepUnsaved(name, stamp.current, pending.current, writing.current)
       void write(pending.current, pending.current.length < 60000)
       pending.current = null
     }
@@ -2014,23 +2058,23 @@ export function Preview({
         if (!e.repeat) detachRef.current()
         return
       }
-      // ⌘C ⌘V ⌘D on the timeline's things; never in a text field, and ⌘C leaves words you've
+      // ⌘C ⌘X ⌘V ⌘D and ⌘A on the timeline's things; never in a text field, and ⌘C leaves words you've
       // highlighted on the page to the browser.
       const cmd = e.key.toLowerCase()
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && !typing && (cmd === 'c' || cmd === 'v' || cmd === 'd')) {
-        if (cmd === 'c' && window.getSelection()?.toString()) return
-        if (cmd === 'd') e.preventDefault() // never the browser's bookmark
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && !typing && (cmd === 'c' || cmd === 'x' || cmd === 'v' || cmd === 'd' || cmd === 'a')) {
+        if ((cmd === 'c' || cmd === 'x') && window.getSelection()?.toString()) return
+        if (cmd === 'd' || cmd === 'a') e.preventDefault() // never the browser's bookmark, or every word on the page
         if (e.repeat && cmd !== 'd') return
         if (copyKeys.current[cmd]()) e.preventDefault()
         return
       }
-      // ⌘Z is the editor's Undo everywhere except in words you're typing: a number box (a
+      // ⌘Z is the editor's Undo (⇧⌘Z: Redo) everywhere except in words you're typing: a number box (a
       // stepper) counts as not typing, so ⌘Z there undoes the last change too. There is no
       // plain Z shortcut, so a ⌘Z pressed a little out of order never does anything else.
       const numberBox = e.target instanceof HTMLElement && !!e.target.closest('.ctl')
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && (!typing || numberBox)) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && (!typing || numberBox)) {
         e.preventDefault()
-        undoRef.current()
+        undoRef.current(e.shiftKey)
       }
     }
     const onKeyUp = (e: KeyboardEvent) => {
@@ -2078,10 +2122,23 @@ export function Preview({
     setSelected({ kind: 'zoom', id: z.id, clip: c.id })
   }
 
-  // ⌘B: splits the clip under the playhead into two clips there. It plays exactly as before.
+  const isStill = (media: string) => infoOf(media).data.source.kind === 'image'
+  // ⌘B: cuts what's picked at the playhead (an overlay, sound, music, title or blur: see cutItems.ts).
+  // With none of those there, it splits the clip under the playhead. It plays exactly as before.
   const splitAtPlayhead = () => {
     const { i, r } = pos.current
-    const before = live.current.doc.clips
+    const { doc, selected: sel, lay: l } = live.current
+    const T = projectTimeOf(i, r)
+    const res = cutItems(doc, sel, T, l.total, isStill)
+    if (res.cut) {
+      const c = doc.clips[i]
+      const withClip = c && itemsOf(sel).some((x) => x.kind === 'clip' && x.id.split('#')[0] === c.id) ? splitClip(doc.clips, i, r, live.current.zoom) : null
+      setDocState((d) => (anchor.current = { ...d, ...res.doc, clips: withClip ?? d.clips }))
+      return
+    }
+    if (res.edge) return showToast('Too close to its edge to cut. Move the playhead further in.')
+    if (sel?.kind === 'sound' && doc.edit.sounds.some((s) => isPicked(sel, 'sound', s.id) && Math.abs(s.t - T) < 0.05)) return showToast('A sound effect plays once, so it can’t be cut. Drag it, or delete it.')
+    const before = doc.clips
     const next = splitClip(before, i, r, live.current.zoom)
     if (!next) return
     setClips(() => next, { commit: true })
@@ -2259,19 +2316,22 @@ export function Preview({
   // Right-click → Speed: one speed for the whole of each clip, in one undo step.
   const SPEEDS = [0.5, 1, 1.5, 2, 4]
   const setClipSpeed = (ids: string[], rate: number) => setClips((cs) => cs.map((c) => (ids.includes(c.id) ? { ...c, edit: wholeClipSpeed(c.edit, rate) } : c)), { commit: true })
+  const speedItem = (rates: number[], set: (rate: number) => void): MenuItem => ({ label: 'Speed', onPick: () => {}, chips: SPEEDS.map((x) => ({ label: `${x}×`, on: rates.every((r) => Math.abs(r - x) < 1e-6), onPick: () => set(x) })) })
   const soundItems = (sel: Sel | null): MenuItem[] => {
     const out: MenuItem[] = []
     const mute = muteItem(sel)
     if (mute) out.push({ ...mute, sep: true })
+    // An overlay or detached audio: only it changes, the rest of the video stays where it is.
+    const own = speedable(live.current.doc, sel, isStill)
+    if (own.length) out.push({ ...speedItem(own.map((x) => x.rate), (rate) => setDocState((d) => (anchor.current = { ...d, ...speedItems(d, new Set(own.map((x) => x.id)), rate, live.current.lay.total) }))), sep: !mute })
     if (sel?.kind === 'clip' || !sel) {
       const ids = soundClipIds(sel)
       const cs = live.current.doc.clips.filter((c) => ids.includes(c.id))
       if (cs.length) {
         const can = cs.some((c) => clipSounds(c).on && !c.edit.soundDetached)
         out.push({ label: 'Detach audio', keys: '⌥⌘B', disabled: !can, onPick: () => detachSel(sel) })
-        const rates = new Set(cs.map((c) => clipRate(c.edit)))
-        const cur = rates.size === 1 ? [...rates][0] : null
-        out.push({ label: 'Speed', onPick: () => {}, chips: SPEEDS.map((x) => ({ label: `${x}×`, on: cur !== null && Math.abs(cur - x) < 1e-6, onPick: () => setClipSpeed(ids, x) })) })
+        if (cs.length === 1 && can && cs[0].id !== live.current.doc.clips[0].id) out.push({ label: 'Audio transition', onPick: () => void voice.transition(cs[0].id) })
+        out.push(speedItem(cs.map((c) => clipRate(c.edit) ?? 0), (x) => setClipSpeed(ids, x)))
       }
     }
     return out
@@ -2280,9 +2340,11 @@ export function Preview({
   // (Zoom, Speed, Sound, Text, Comment, Marker) and the whole-video tools (in Tools) aren't here.
   // Duplicate isn't either: ⌘D does it.
   const deleteApi = useRef<(() => void) | null>(null)
+  const swap = useSwapShot({ live, can: (c) => !isStill(c.media) && !c.endScreen, video: (m) => ({ src: mediaSrc(m, infoOf(m).data), duration: infoOf(m).data.video.duration }), begin: () => (pause(), (lastChangeAt.current = 0)), put: (n, T) => ((anchor.current = n), setDocState(n), (afterRender.current = () => seekProject(T))), say: (m) => showToast(m) })
   const menuItems = (pin?: { x: number; y: number }, sel: Sel | null = null): MenuItem[] => [
     { label: 'Split', keys: '⌘B', onPick: splitAtPlayhead },
     { label: freezing ? 'Making freeze frame…' : 'Freeze frame', keys: '⌥F', disabled: freezing, onPick: () => void freezeFrame() },
+    ...swap.items(soundClipIds(sel)),
     range
       ? { label: `Delete range (${(range.b - range.a).toFixed(1)}s)`, keys: '⌫', onPick: deleteRange }
       : { label: 'Delete', keys: '⌫', disabled: !sel, onPick: () => deleteApi.current?.() },
@@ -2294,44 +2356,7 @@ export function Preview({
     { label: 'Spotlight', onPick: () => addMask('spotlight', pin) },
     { ...captions.menuItem(sel), sep: true },
   ]
-  // ---- End screen ---------------------------------------------------------------------
-  // A 20-second still card after the last clip (the end-screen colour, or the last frame
-  // blurred) with a title on it, for YouTube's end-screen elements. It's a still-image clip.
-  const [makingEnd, setMakingEnd] = useState(false)
-  const addEndScreen = async (blurred = false) => {
-    if (makingEnd) return
-    pause()
-    setTextMenu(false)
-    setMakingEnd(true)
-    const { doc, look: lk, lay: l0 } = live.current
-    const last = doc.clips[doc.clips.length - 1]
-    try {
-      const w = 1920
-      const blob = await endScreenImage({
-        width: w,
-        height: Math.round(w / screenAspect / 2) * 2,
-        color: lk.endColor,
-        frame: blurred ? { src: mediaSrc(last.media, infoOf(last.media).data), t: last.edit.trim.end - 0.05 } : undefined,
-      })
-      const r = await importFile(new File([blob], 'End screen.png', { type: 'image/png' }), true, END_SCREEN_SECONDS)
-      if ('error' in r) return setNotice(r.error)
-      if (!(await ensureMedia([r.name]))) return setNotice("Couldn't read the end screen after making it.")
-      const clip: ClipState = { ...loadClip({ id: newId(), media: r.name }), endScreen: true }
-      const start = l0.total
-      lastChangeAt.current = 0
-      setClips((cs) => [...cs, clip], { commit: true })
-      const tpl = TEXT_TEMPLATES.find((t) => t.id === 'title') ?? TEXT_TEMPLATES[0]
-      const o: TextOverlay = normalizeOverlay({ ...tpl.make, id: newId(), start, end: start + END_SCREEN_SECONDS, text: 'Thanks for watching', y: 0.17 })
-      setProject((e) => ({ ...e, overlays: [...e.overlays, o] }))
-      setMode('edit')
-      setSelected({ kind: 'text', id: o.id })
-      afterRender.current = () => seekProject(start)
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : String(err))
-    } finally {
-      setMakingEnd(false)
-    }
-  }
+  const { makingEnd, addEndScreen } = useEndScreen({ live, screenAspect, load: loadClip, srcOf: (m) => mediaSrc(m, infoOf(m).data), ensureMedia, setClips, setProject, begin: () => (pause(), setTextMenu(false), (lastChangeAt.current = 0)), notice: setNotice, shown: (id, T) => (setMode('edit'), setSelected({ kind: 'text', id }), (afterRender.current = () => seekProject(T))) })
   const addMarkerRef = useRef(addMarker)
   addMarkerRef.current = addMarker
 
@@ -2405,7 +2430,12 @@ export function Preview({
     const { doc, lay, selected: sel } = live.current
     const d = frames / fpsRef.current
     const total = lay.total
-    if (sel?.kind === 'text') {
+    if (isGroup(sel)) {
+      const to = moveGroup(doc, sel, d, total)
+      setProject(() => to.edit)
+      setLayers(() => to.layers)
+      setMarkers(() => to.markers)
+    } else if (sel?.kind === 'text') {
       setProject((e) => ({ ...e, overlays: e.overlays.map((o) => (o.id === sel.id ? { ...o, ...shiftSpan(o.start, o.end, d, 0, total) } : o)) }))
     } else if (sel?.kind === 'sound') {
       setProject((e) => ({ ...e, sounds: e.sounds.map((x) => (x.id === sel.id ? { ...x, t: shiftPoint(x.t, d, 0, Math.max(0, total - 0.05)) } : x)) }))
@@ -2435,54 +2465,17 @@ export function Preview({
     } else seekProject(clamp(nowT() + d, 0, total))
   }
 
-  // Freeze frame (Option-F): 2 s of the frame at the playhead, as a still clip of its own, put in
-  // right after the playhead (the clip is split there). A normal clip: trim it, drag it out to
-  // hold it longer (up to 10 s). One undo step.
-  const FREEZE_SECONDS = 2
-  const [freezing, setFreezing] = useState(false)
-  const freezeFrame = async () => {
-    if (freezing) return
-    pause()
-    const { i, r } = pos.current
-    const c = live.current.doc.clips[i]
-    if (!c) return
-    setFreezing(true)
-    const res = (await fetch(`/api/recordings/${encodeURIComponent(c.media)}/freeze?t=${r.toFixed(3)}`, { method: 'POST' })
-      .then((x) => (x.ok ? x.json() : null))
-      .catch(() => null)) as { name?: string } | null
-    const ok = !!res?.name && (await ensureMedia([res.name]))
-    setFreezing(false)
-    if (!ok) return showToast("Couldn't make a freeze frame here")
-    const still = loadClip({
-      id: newId(),
-      media: res!.name!,
-      edit: fillClipEdit({ trim: { start: 0, end: FREEZE_SECONDS }, zooms: [] }, infoOf(res!.name!).data.video.duration),
-      fit: c.fit,
-      cover: c.cover,
-      ...(c.box ? { box: c.box } : {}),
-      ...(c.color ? { color: c.color } : {}),
-    })
-    const zs = live.current.zoom
-    let list = live.current.doc.clips
-    const k = list.findIndex((x) => x.id === c.id)
-    if (k < 0) return
-    const T = projectTimeOf(k, r)
-    const split = splitClip(list, k, r, zs)
-    if (split) list = split
-    const tiles = tilesOf(list, layout(list))
-    const to = tiles.filter((t) => (t.start + t.end) / 2 < T).length
-    const segs = segsOf(tiles)
-    segs.splice(to, 0, { clip: still, piece: 0, a: 0, b: FREEZE_SECONDS })
-    saveSoon.current = true
-    lastChangeAt.current = 0
-    setClips(() => rearrange(segs, zs), { commit: true })
-    setFocusId(still.id)
-    setSelected({ kind: 'clip', id: `${still.id}#0` })
+  // Freeze frame (Option-F), one undo step: the still is picked, with the playhead at its start.
+  const landOnStill = (id: string) => {
+    setFocusId(id)
+    setSelected({ kind: 'clip', id: `${id}#0` })
     afterRender.current = () => {
-      const j = live.current.doc.clips.findIndex((x) => x.id === still.id)
+      const j = live.current.doc.clips.findIndex((x) => x.id === id)
       if (j >= 0) seekClip(j, 0)
     }
   }
+  const newStep = () => ((saveSoon.current = true), (lastChangeAt.current = 0))
+  const { freezing, freezeFrame } = useFreezeFrame({ live, pos, pause, infoOf, loadClip, ensureMedia, projectTimeOf, newStep, setClips, setProject, land: landOnStill, say: (m) => showToast(m) })
 
   // Save frame as PNG: the frame at the playhead exactly as the export draws it (background,
   // frame, text and all), at the export size, in outputs/. For thumbnails.
@@ -2546,6 +2539,7 @@ export function Preview({
   const [hasCopy, setHasCopy] = useState(false)
   const copyOf = (sel: Sel | null): Copied | null => {
     if (!sel) return null
+    if (isGroup(sel)) return copyGroup(live.current.doc.edit, sel)
     const { doc } = live.current
     const some = <T,>(items: T[]) => (items.length ? items : null)
     if (sel.kind === 'text') {
@@ -2573,7 +2567,8 @@ export function Preview({
     }
     if (sel.kind === 'clip') {
       const keys = selIds(sel, 'clip')
-      const items = some(segsOf(tilesNow().filter((t) => keys.includes(t.key))))
+      const tiles = tilesNow().filter((t) => keys.includes(t.key))
+      const items = some(segsOf(tiles).map((s, k) => ({ ...s, boxes: boxesOver(doc.edit.boxes, tiles[k].start, tiles[k].end) })))
       return items && { kind: 'clip', items }
     }
     return null
@@ -2701,7 +2696,10 @@ export function Preview({
     segs.splice(to, 0, ...made)
     const next = rearrange(segs, zs)
     const ts = tilesOf(next, layout(next)).slice(to, to + made.length)
-    setClips(() => next, { commit: true })
+    setClips(() => next, { commit: true, copies: ts.map((t) => t.clip.id) })
+    // The copies' blurs, so nothing hidden in the original shows in them.
+    const blurs = ts.flatMap((t, k) => boxesFrom(what.items[k].boxes, t.start, newId))
+    if (blurs.length) setProject((e) => ({ ...e, boxes: [...(e.boxes ?? []), ...blurs] }))
     if (!ts.length) return true
     setFocusId(ts[0].clip.id)
     setSelected(ts.length > 1 ? { kind: 'clip', id: ts[0].key, ids: ts.map((t) => t.key) } : { kind: 'clip', id: ts[0].key })
@@ -2716,8 +2714,15 @@ export function Preview({
     const c = copyOf(sel)
     return !!c && place(c, true, sel)
   }
-  const copyKeys = useRef({ c: copySel, v: pasteCopy, d: duplicateSel })
-  copyKeys.current = { c: () => copySel(), v: pasteCopy, d: () => duplicateSel() }
+  // ⌘X: only what can be pasted back goes.
+  const cutSel = () => copySel() && (deleteApi.current?.(), true)
+  const pickClips = () => {
+    const keys = tilesNow().map((t) => t.key)
+    if (keys.length) setSelected(keys.length > 1 ? { kind: 'clip', id: keys[0], ids: keys } : { kind: 'clip', id: keys[0] })
+    return keys.length > 0
+  }
+  const copyKeys = useRef<Record<'c' | 'x' | 'v' | 'd' | 'a', () => boolean>>({ c: copySel, x: cutSel, v: pasteCopy, d: duplicateSel, a: pickClips })
+  copyKeys.current = { c: () => copySel(), x: cutSel, v: pasteCopy, d: () => duplicateSel(), a: pickClips }
   const patchText = (id: string, patch: Partial<TextOverlay>) =>
     setProject((e) => ({ ...e, overlays: e.overlays.map((o) => (o.id === id ? { ...o, ...patch } : o)) }))
 
@@ -2749,6 +2754,10 @@ export function Preview({
     newStep: () => (lastChangeAt.current = 0),
     isImage: (m) => infoOf(m).data.source.kind === 'image',
   })
+  // New footage with a face no blur covers, in a project that has blurs.
+  useFaceCheck({ clips, live, infoOf, say: showToast, show: (T) => (pause(), seekProject(T)), off: exportMode })
+  // Audio transition, music that fades under talking, even voices (useVoiceTools.ts).
+  const voice = useVoiceTools({ live, hasSound: (m) => !!infoOf(m).data.video.hasAudio, setClips, setProject, newStep: () => (pause(), (lastChangeAt.current = 0)), say: showToast })
   const [findingPauses, setFindingPauses] = useState(false)
   // Gentle, Tight or Custom (see pauses.ts); the last choices are kept on this Mac.
   const [pauseMode, setPauseMode] = useState<PauseMode>(readPauseMode)
@@ -2779,37 +2788,22 @@ export function Preview({
     }
     setFindingPauses(true)
     const media = [...new Set(withSound.map((c) => c.media))]
-    const found = new Map<string, Quiet[]>()
-    await Promise.all(
-      media.map(async (m) => {
-        const list = await fetch(`/api/recordings/${encodeURIComponent(m)}/silences?noise=${PAUSE_DB}&min=${QUIET_MIN}&band=voice`)
-          .then((r) => (r.ok ? (r.json() as Promise<Quiet[]>) : []))
-          .catch(() => [])
-        found.set(m, Array.isArray(list) ? list : [])
-      }),
+    const found = new Map(
+      await Promise.all(
+        media.map(async (m) => {
+          const list = fetch(`/api/recordings/${encodeURIComponent(m)}/silences?noise=${PAUSE_DB}&min=${QUIET_MIN}&band=voice`)
+            .then((r) => (r.ok ? (r.json() as Promise<Quiet[]>) : []))
+            .catch(() => [])
+          const [quiet, wave] = await Promise.all([list, waveOf(m)])
+          return [m, { quiet: Array.isArray(quiet) ? quiet : [], wave }] as const
+        }),
+      ),
     )
     setFindingPauses(false)
     const ids = new Set(withSound.map((c) => c.id))
-    let count = 0
-    let removed = 0
-    let quietClips = 0
-    const next = live.current.doc.clips.map((c) => {
-      if (!ids.has(c.id)) return c
-      const e = c.edit
-      // Only short pauses inside talking (see pauses.ts); a clip with no talking is left alone.
-      const pauses = talkPauses(found.get(c.media) ?? [], e.trim.start, e.trim.end, pauseSet)
-      if (!pauses) {
-        quietClips++
-        return c
-      }
-      const add: Section[] = []
-      for (const p of pauses) for (const q of uncut(e.cuts, p.start, p.end)) if (q.b - q.a >= 0.05) add.push({ id: newId(), start: r3(q.a), end: r3(q.b) })
-      if (!add.length) return c
-      const edit = normalizeTrim({ ...e, cuts: [...e.cuts, ...add].sort((x, y) => x.start - y.start) })
-      count += add.length
-      removed += outputTime(e) - outputTime(edit)
-      return { ...c, edit }
-    })
+    // Which ones, and how they're cut: removePauses.ts.
+    const quietOf = (c: ClipState) => joinQuiet(found.get(c.media)?.quiet ?? [], hearQuiet(found.get(c.media)?.wave ?? null, c))
+    const { clips: next, count, removed, quietClips } = cutPauses(live.current.doc.clips, ids, quietOf, pauseSet, pauseMode === 'tight', newId)
     const one = withSound.length === 1
     if (!count) {
       if (quietClips === withSound.length) showToast(one ? 'No talking found in this clip' : 'No talking found in these clips')
@@ -3082,6 +3076,7 @@ export function Preview({
     }
     setClips(() => next, { commit: true, layers: (ls) => [...ls, { ...l, track: freeTrack(ls, l.start, l.end, trackNo) }] })
     setSelected({ kind: 'layer', id: l.id })
+    if (boxesOver(live.current.doc.edit.boxes, t.start, t.end).some((m) => m.kind === 'blur')) showToast("Overlays can't be blurred, so this clip's blur is gone. ⌘Z puts the clip back.")
     afterRender.current = () => seekProject(l.start)
   }
   // Dragging a layer down into the main row puts it back in the sequence at place `to`.
@@ -4336,6 +4331,7 @@ export function Preview({
       onSelectMusic={(id) => setSelected({ kind: 'music', id })}
       onPlaceSound={addSound}
       findN={findN}
+      voice={clips.some((c) => infoOf(c.media).data.video.hasAudio && c.edit.videoSound.on) ? voice : null}
     />
   )
   // Edit by transcript (TranscriptPanel.tsx): cuts made from words are ordinary clip cuts, one undo step each.
@@ -4506,6 +4502,8 @@ export function Preview({
                     save={saveNow}
                     aspect={layoutFrame.aspect}
                     total={lay.total}
+                    checks={exportChecks(doc)}
+                    onCheck={(t) => (document.activeElement?.matches(':focus-visible') && document.querySelector<HTMLElement>('.export-btn')?.focus(), setExportOpen(false), seekProject(t + 0.001))}
                     to={exportFor}
                     onTo={(to) => (keepExportFor(name, to), setExportFor(to), pickFormat(false))}
                     srt={!!captions.srtParam}
@@ -4642,6 +4640,7 @@ export function Preview({
         {!sides && mode === 'edit' && <div className="tools-host" ref={setStripToolsEl} />}
         {!sides && <div className="icons-host" ref={setStripIconsEl} />}
       </div>
+      {swap.board}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.pin, menu.sel)} onClose={() => setMenu(null)} label="At the playhead" />}
       {toast && (
         <div className={`toast ${toast.actions?.length ? 'with-actions' : ''}`} role="status">
@@ -4690,6 +4689,7 @@ export function Preview({
       {/* The page scrolls as a whole (no inner scroll boxes, no scroll bars). */}
       <div className="work" ref={workRef}>
           <ProjectTimeline
+            place={leftOff}
             undo={{ can: canUndo, run: undo }}
             hosts={{ transport: transportEl, tools: mode === 'edit' ? (sides ? sideToolsEl : stripToolsEl) : null, icons: sides ? sideIconsEl : stripIconsEl }}
             transport={
@@ -4789,7 +4789,7 @@ export function Preview({
                       </div>
                     </FloatingCard>
                   )}
-                  <button onClick={splitAtPlayhead} title="Split the clip at the playhead into two clips (⌘B)">
+                  <button className="keeps-sel" onClick={splitAtPlayhead} title="Cut at the playhead: what’s selected (an overlay, sound, music, text or blur), or the clip (⌘B)">
                     Split <kbd>⌘B</kbd>
                   </button>
                   <button className="keeps-sel" disabled={!selected && !range} onClick={() => (range ? deleteRange() : deleteApi.current?.())} title="Take out what is selected (a clip, a zoom, text, a sound). Delete or ⌫ does the same">
@@ -4851,7 +4851,7 @@ export function Preview({
                                   m === 'gentle'
                                     ? 'Only short pauses, 0.5 to 1 s; leaves 0.2 s'
                                     : m === 'tight'
-                                      ? 'Also longer gaps, 0.4 to 3 s; leaves 0.15 s'
+                                      ? 'Also longer gaps, 0.4 to 3 s; leaves 0.15 s, and 0.3 s between clips'
                                       : 'Pauses between the lengths you set; leaves 0.2 s'
                                 }
                               >
@@ -4979,6 +4979,7 @@ export function Preview({
             range={range}
             fps={sourceFps}
             onAutoColor={(id) => void autoColorClip(id)}
+            onAudioTransition={(id) => void voice.transition(id)}
             autoColoring={autoColoring}
           />
 
@@ -4993,6 +4994,11 @@ export function Preview({
               {openComments.length > 0 && (
                 <button className="btn primary send-agent" onClick={() => void copyComments()} title="Copy every open comment as text, with its time">
                   Copy for Claude ({openComments.length})
+                </button>
+              )}
+              {comments.length > openComments.length && (
+                <button className="btn clear-done" onClick={clearDone} title="Delete every comment that's marked done">
+                  Clear done ({comments.length - openComments.length})
                 </button>
               )}
             </div>

@@ -34,7 +34,7 @@ function setup() {
   }
   fs.writeFileSync(FILE, JSON.stringify({ ...base, version: 3, status: 'draft', revision: 1, clips: [{ id: 'c1', media: NAME, edit, fit: 'blur', useTest: false, cover }], edit: { overlays: [], sounds: [], music: [], boxes: [] }, comments: [c('one', 2, FIRST), c('two', 6, 'louder music'), c('three', 9, 'done one', { resolved: true, resolvedAt: '2026-12-27T00:00:00.000Z', reply: 'Cut it.' })], markers: [], layers: [] }))
 }
-const cleanup = () => { fs.rmSync(DIR, { recursive: true, force: true }); fs.rmSync(FILE, { force: true }) }
+const cleanup = () => { fs.rmSync(DIR, { recursive: true, force: true }); fs.rmSync(FILE, { force: true }); fs.rmSync(FILE.replace(/\.json$/, '.versions'), { recursive: true, force: true }) }
 const free = (p) => new Promise((res) => { const s = net.createServer(); s.once('error', () => res(false)); s.once('listening', () => s.close(() => res(true))); s.listen(p, 'localhost') })
 let vite = null
 async function base() {

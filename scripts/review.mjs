@@ -279,7 +279,7 @@ function problems(spec, current, media) {
     }
     if (e.videoSound !== undefined) {
       const v = e.videoSound
-      if (typeof v?.on !== 'boolean' || !inRange(v.volume, 0, 1)) out.push(`${at}.edit.videoSound must be {on: true/false, volume 0 to 1}`)
+      if (typeof v?.on !== 'boolean' || !inRange(v.volume, 0, 8)) out.push(`${at}.edit.videoSound must be {on: true/false, volume 0 to 8 (1 is as recorded)}`)
     }
     // A recorder take's mic.wav and system.wav, and the shortcuts taken out (no pill).
     for (const k of ['micSound', 'systemSound']) {
@@ -400,7 +400,7 @@ function problems(spec, current, media) {
       // Text can go anywhere in the frame, out into the padding too (like boxes).
       if (!inRange(o.x, F.x0, F.x1) || !inRange(o.y, F.y0, F.y1)) out.push(`${at} needs x and y inside the frame (x from ${F.x0} to ${F.x1}, y from ${F.y0} to ${F.y1}; 0 to 1 is the recording area)`)
       if (o.preset !== undefined && !(o.preset in TEXT.presets)) out.push(`${at}.preset must be one of ${Object.keys(TEXT.presets).join(', ')}`)
-      if (o.weight !== undefined && !TEXT.weights.includes(o.weight)) out.push(`${at}.weight must be one of ${TEXT.weights.join(', ')}`)
+      if (o.weight !== undefined && !TEXT.weights.includes(o.weight) && !inRange(o.weight, 100, 900)) out.push(`${at}.weight must be one of ${TEXT.weights.join(', ')}, or a number from 100 (thinnest) to 900`)
       if (o.tracking !== undefined && !inRange(o.tracking, -0.05, 0.5)) out.push(`${at}.tracking must be -0.05 to 0.5 (letter spacing in em), or left out`)
       if (o.leading !== undefined && !inRange(o.leading, 0.9, 1.6)) out.push(`${at}.leading must be 0.9 to 1.6 (line height), or left out`)
       if (o.font !== undefined && !(typeof o.font === 'string' && /^[\p{L}\p{N}][\p{L}\p{N} .-]{0,59}$/u.test(o.font))) out.push(`${at}.font must be a font's family name (letters, numbers, spaces, dots and dashes), or left out`)
@@ -465,7 +465,8 @@ function problems(spec, current, media) {
         if (!inRange(c.start, 0, total) || !num(c.end) || !(c.end > c.start)) out.push(`${at} needs start inside the video (0 to ${total.toFixed(2)}) and end after it`)
         if (!inRange(c.offset, 0, rec.video.duration)) out.push(`${at}.offset must be inside its recording (0 to ${rec.video.duration})`)
         if (!inRange(c.rate, 0.1, 16)) out.push(`${at}.rate must be between 0.1 and 16`)
-        if (!inRange(c.volume, 0, 1)) out.push(`${at}.volume must be between 0 and 1`)
+        if (!inRange(c.volume, 0, 8)) out.push(`${at}.volume must be between 0 and 8 (1 is as recorded)`)
+        for (const k of ['fadeIn', 'fadeOut']) if (c[k] !== undefined && !inRange(c[k], 0, c.end - c.start)) out.push(`${at}.${k} must be between 0 and its length, or left out (no fade)`)
         if (c.muted !== undefined && c.muted !== true) out.push(`${at}.muted must be true, or left out (it plays)`)
         if (c.track !== undefined && !['mic', 'system'].includes(c.track)) out.push(`${at}.track must be mic or system (a take's sound file), or left out (the video's own sound)`)
       })
@@ -642,7 +643,7 @@ if (cmd === 'list') {
           ...(m.keys ? { keys: m.keys } : {}),
         })),
         // Clips' sound detached into blocks: each plays its recording from `recordingFrom` at `rate`.
-        clipAudio: (spec.edit.audio ?? []).map((c) => ({ id: c.id, media: c.media, plays: { from: c.start, to: c.end }, recordingFrom: c.offset, rate: c.rate, volume: c.volume, ...(c.muted ? { muted: true } : {}), ...(c.track ? { track: c.track } : {}) })),
+        clipAudio: (spec.edit.audio ?? []).map((c) => ({ id: c.id, media: c.media, plays: { from: c.start, to: c.end }, recordingFrom: c.offset, rate: c.rate, volume: c.volume, ...(c.fadeIn ? { fadeIn: c.fadeIn } : {}), ...(c.fadeOut ? { fadeOut: c.fadeOut } : {}), ...(c.muted ? { muted: true } : {}), ...(c.track ? { track: c.track } : {}) })),
         finish: {
           fades: spec.fades ?? {},
           loudness: spec.loudness !== false ? 'evened out to -14 LUFS on export' : 'as mixed',

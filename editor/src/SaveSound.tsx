@@ -3,7 +3,7 @@ import { useState } from 'react'
 type Toast = (msg: string, actions?: { label: string; onPick: () => void }[], stay?: boolean) => void
 
 // Export → More → Save sound as M4A: the finished video's sound on its own, for a podcast app or
-// another editor. Same mix as the video, Even out loudness and Soften audio cuts included.
+// another editor. Same mix as the video, YouTube loudness and Soften audio cuts included.
 export function SaveSound({ name, save, showToast, onStart }: { name: string; save: () => Promise<boolean>; showToast: Toast; onStart: () => void }) {
   const [busy, setBusy] = useState(false)
   const go = async () => {

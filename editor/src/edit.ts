@@ -46,7 +46,7 @@ export interface EditState {
 
 export interface VideoSound {
   on: boolean
-  volume: number // 0 to 1
+  volume: number // 0 to 8, 1 is as recorded
 }
 
 export { DEFAULT_VIDEO_SOUND } from './sequence.js'
@@ -138,6 +138,12 @@ export function fmt(t: number): string {
   const m = Math.floor(t / 60)
   const s = t - m * 60
   return `${m}:${s.toFixed(1).padStart(4, '0')}`
+}
+
+// How long something is: 2.25s, or 1:04.50 from a minute up.
+export function lenText(t: number): string {
+  const c = Math.round(t * 100)
+  return c < 6000 ? `${(c / 100).toFixed(2)}s` : `${Math.floor(c / 6000)}:${((c % 6000) / 100).toFixed(2).padStart(5, '0')}`
 }
 
 // Cuts with the footage from s to e given back.

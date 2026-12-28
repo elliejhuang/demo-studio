@@ -3,6 +3,7 @@
 import { cursorState, PLAIN_CURSOR } from './cursor'
 import type { ClipState } from './clipOps'
 import type { LookSettings } from './look'
+import { reachCuts } from './masks'
 import type { Layout } from './sequence.js'
 import type { Layer, ProjectEdit } from './types'
 import type { PlainRun } from './plainRun'
@@ -25,11 +26,11 @@ const RIPPLE = 0.7 // a click's ring, with a little to spare
 
 export function plainRuns(p: PlainInput): PlainRun[] {
   const { doc, look, lay, fps } = p
-  if (p.screenW < 0.99999 || look.radius > 0 || look.grain || doc.layers.length) return []
+  if (p.screenW < 0.99999 || look.radius > 0 || look.grain) return []
   const wins = transitionWindows(doc.clips, lay)
-  // Text and boxes with a frame to spare on each side, so one that starts between two frames is never missed.
+  // Text, boxes and footage laid over the video, with a frame to spare on each side, so one that starts between two frames is never missed.
   const pad = 1.5 / fps
-  const covered = [...doc.edit.overlays, ...(doc.edit.boxes ?? [])].map((o) => [o.start - pad, o.end + pad])
+  const covered = [...doc.edit.overlays, ...reachCuts(doc.edit.boxes ?? [], lay.slots), ...doc.layers].map((o) => [o.start - pad, o.end + pad])
   const clips = doc.clips.map((c, i) => {
     const ok = p.full(i) && !c.box && !c.device && !c.cover.enabled && !pictureFilter(c.color, look.grade, look.gradeStrength)
     return ok ? p.marks(i) : null

@@ -16,7 +16,8 @@ interface SearchResult {
 
 type Kind = 'music' | 'sound'
 
-// Three rows: Clicks (a sound on every click), Music (the track at the playhead; Add at playhead
+// Voice (one press each: every clip's talking at one loudness, music that fades out as you start
+// talking), then three rows: Clicks (a sound on every click), Music (the track at the playhead; Add at playhead
 // starts another there, crossfading from the one before) and Sounds
 // (ones you've added, to put at the playhead). "Find music" and "Find sounds" turn into a search
 // box in their row, with the results listed under it: free Creative Commons audio from the web.
@@ -53,6 +54,8 @@ export function AudioPanel(props: {
   onPlaceSound?: (sound: SoundId) => void
   // Bumped by the Music row of the Edit list: opens the music search, focused.
   findN?: number
+  // One press each, for the whole video (useVoiceTools.ts). Null when no clip has sound.
+  voice?: { busy: string | null; even: () => Promise<void>; music: () => Promise<void> } | null
 }) {
   const { edit, setEdit, library, engine } = props
   // Which search is open: in the Music row or in the Sounds row.
@@ -375,6 +378,22 @@ export function AudioPanel(props: {
         hidden
         onChange={(e) => void importFiles(e.target.files, importKind.current).then(() => (e.target.value = ''))}
       />
+
+      {props.voice && (
+        <div className="audio-sec">
+          <div className="audio-row">
+            <span className="audio-label">Voice</span>
+            <button className="reset-btn" disabled={!!props.voice.busy} onClick={() => void props.voice!.even()} title="Sets each clip's volume so your voice is as loud in all of them">
+              {props.voice.busy === 'even' ? 'Listening…' : 'Even out'}
+            </button>
+            {edit.music.length > 0 && (
+              <button className="reset-btn" disabled={!!props.voice.busy} onClick={() => void props.voice!.music()} title="Each track plays in full, then fades out as you start talking">
+                {props.voice.busy === 'music' ? 'Listening…' : 'Fade music'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {cs && (
         <div className="audio-sec">

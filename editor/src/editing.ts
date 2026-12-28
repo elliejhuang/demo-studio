@@ -4,9 +4,9 @@
 // editor's state, so they can be tested on their own (editor/test/editing.test.ts).
 import { moveTileEdge, rearrange, segsOf, splitClip, tilesOf, type ClipState } from './clipOps'
 import type { SpeedSection } from './edit'
-import { keptPieces, layout, locate } from './sequence.js'
+import { followFootage, keptPieces, layout, locate } from './sequence.js'
 import type { Layer, Marker, ProjectEdit, ReviewComment } from './types'
-import type { ZoomSettings } from './zoom'
+import { newId, type ZoomSettings } from './zoom'
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi)
 const r6 = (v: number) => Math.round(v * 1e6) / 1e6
@@ -22,9 +22,9 @@ export interface RangeDoc {
 }
 
 // Takes project time a..b out of the video and closes the gap, the way you would by hand: split
-// at a (⌘B), split at b, delete the clips in between. Text, sounds, comments, markers and layers
-// entirely inside the range go; ones that run into it are cut short at its edge; everything after
-// it moves up. Null when there's nothing to take out, or it would take out the whole video.
+// at a (⌘B), split at b, delete the clips in between. Text, sounds, music, detached clip sound,
+// blurs, comments, markers and layers entirely inside the range go; ones that run into it are cut
+// short at its edge; everything after it moves up. Null when there's nothing to take out, or it would take out the whole video.
 // `from` and `to` in the result are the stretch actually taken out (splits too close to a clip's
 // edge land on that edge instead).
 export function rippleDelete<D extends RangeDoc>(doc: D, a: number, b: number, zs: ZoomSettings): (D & { from: number; to: number }) | null {
@@ -73,10 +73,36 @@ export function rippleDelete<D extends RangeDoc>(doc: D, a: number, b: number, z
     })
     .filter((l) => l.end - l.start >= 0.1)
 
+  // Music plays on across the join. It ends that much sooner, so it still stops where it did.
+  const music = Array.isArray(doc.edit.music)
+    ? doc.edit.music
+        .filter((m) => m.end === undefined || !inside(m.start, m.end))
+        .map((m) => {
+          const start = map(m.start)
+          const offset = m.start > A && m.start < B ? r6(m.offset + B - m.start) : m.offset
+          return { ...m, start, offset, ...(m.end !== undefined ? { end: map(m.end) } : {}) }
+        })
+    : doc.edit.music
+  // Detached sound is cut where its picture is cut.
+  const audio = doc.edit.audio
+    ?.filter((c) => !inside(c.start, c.end))
+    .flatMap((c) => {
+      const later = (T: number) => r6(c.offset + (T - c.start) * (c.rate ?? 1))
+      if (c.end <= A) return [c]
+      if (c.start >= B) return [{ ...c, start: map(c.start), end: map(c.end) }]
+      const head = c.start < A ? [{ ...c, end: A, ...(c.end > B ? { fadeOut: undefined } : {}) }] : []
+      const tail = c.end > B ? [{ ...c, id: head.length ? newId() : c.id, start: A, end: map(c.end), offset: later(B), ...(head.length ? { fadeIn: undefined } : {}) }] : []
+      return [...head, ...tail]
+    })
+    .filter((c) => c.end - c.start >= 0.02)
+  const clipsNow = rearrange(segsOf(kept), zs)
+  // Blurs and spotlights are pinned to the picture, so they go wherever it goes.
+  const followed = doc.edit.boxes ? followFootage({ clips: doc.clips, edit: doc.edit, comments: [] }, { clips: clipsNow, edit: doc.edit, comments: [] }).edit.boxes : undefined
+
   return {
     ...doc,
-    clips: rearrange(segsOf(kept), zs),
-    edit: { ...doc.edit, overlays, sounds },
+    clips: clipsNow,
+    edit: { ...doc.edit, overlays, sounds, music, ...(audio ? { audio } : {}), ...(followed ? { boxes: followed } : {}) },
     comments,
     markers,
     layers,

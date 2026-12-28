@@ -1,11 +1,13 @@
+import { audioFades, type ClipAudio } from './detach'
 import { useState } from 'react'
 import { BUILTIN_SOUNDS, soundTitle, type LibraryItem, type MusicTrack, type SoundCue } from './audio'
 import { PlayButton } from './AudioPanel'
 import { CaptionPopover, type CaptionPopProps } from './CaptionsPanel'
 import { fmt } from './edit'
 import { FontField } from './FontField'
+import { WeightField } from './WeightField'
 import { addKey, BLUR_AMOUNT, BLUR_AMOUNT_RANGE, keyNear, removeKey, type MaskBox, type MaskShape } from './masks'
-import { FONT_PX_MAX, FONT_PX_MIN, fontPx, NO_LIGHT, realignedX, sizeOfPx, TEXT_COLORS, TEXT_PRESETS, TRACKING_MAX, TRACKING_MIN, type TextAlign, type TextOverlay } from './overlay'
+import { FONT_PX_MAX, FONT_PX_MIN, fontPx, realignedX, sizeOfPx, TEXT_COLORS, TEXT_PRESETS, TRACKING_MAX, TRACKING_MIN, type TextAlign, type TextOverlay } from './overlay'
 import { LAYOUT_LIST, LAYOUT_TITLES, LayoutIcon } from './Layers'
 import { useReveal } from './Timeline'
 import type { Layer, LayerLayout } from './types'
@@ -49,6 +51,26 @@ export function SoundPopover(props: {
       </div>
       <div className="pop-fields">
         <Slider label="Volume" value={Math.round(cue.volume * 100)} min={0} max={200} step={10} unit="%" onChange={(v) => props.onChange({ volume: Math.round(v) / 100 })} />
+      </div>
+    </div>
+  )
+}
+
+// Sound taken off a clip: its volume and its fades (the dots on its block do the same).
+export function ClipAudioPopover(props: { audio: ClipAudio; name: string; style: React.CSSProperties; onChange: (patch: Partial<ClipAudio>) => void }) {
+  const { audio, onChange } = props
+  const ref = useReveal(props.style)
+  const most = Math.max(0, Math.floor((audio.end - audio.start) * 10) / 10)
+  const { fadeIn, fadeOut } = audioFades(audio, audio.end - audio.start)
+  return (
+    <div className="tl-pop" style={props.style} ref={ref}>
+      <div className="pop-head">
+        <strong>{props.name}</strong>
+      </div>
+      <div className="pop-fields">
+        <Slider label="Volume" value={Math.round(audio.volume * 100)} min={0} max={100} step={5} unit="%" onChange={(v) => onChange({ volume: Math.round(v) / 100 })} />
+        <Slider label="Fade in" value={fadeIn} min={0} max={Math.min(10, most)} step={0.1} unit="s" onChange={(v) => onChange({ fadeIn: v || undefined })} />
+        <Slider label="Fade out" value={fadeOut} min={0} max={Math.min(10, most)} step={0.1} unit="s" onChange={(v) => onChange({ fadeOut: v || undefined })} />
       </div>
     </div>
   )
@@ -135,14 +157,6 @@ export function TextPopover(props: { overlay: TextOverlay; style: React.CSSPrope
             {x.title}
           </button>
         ))}
-        {(['light', 'bold'] as const).map((w, i) => {
-          const none = w === 'light' && !!o.font && NO_LIGHT.includes(o.font), on = o.weight === w && !none
-          return (
-            <button key={w} className={`${i ? '' : 'chip-gap'} ${on ? 'on' : ''}`} aria-pressed={on} disabled={none} title={none ? `${o.font} has no light weight` : undefined} onClick={() => onChange({ weight: on ? 'regular' : w })}>
-              {w === 'light' ? 'Light' : 'Bold'}
-            </button>
-          )
-        })}
       </div>
       <div className="text-look">
         <div className="text-colors" role="radiogroup" aria-label="Text colour">
@@ -167,6 +181,7 @@ export function TextPopover(props: { overlay: TextOverlay; style: React.CSSPrope
         </div>
         <Toggle on={o.shadow !== false} onChange={(on) => onChange({ shadow: on ? undefined : false })} label="Shadow" />
       </div>
+      <WeightField font={o.font} weight={o.weight} onChange={(weight) => onChange({ weight })} />
       <div className="pop-trio">
         <Slider label="Size" value={fontPx(o.size)} min={FONT_PX_MIN} max={FONT_PX_MAX} step={1} unit="" onChange={(px) => onChange({ size: sizeOfPx(px) })} />
         <Slider label="Fade in" value={o.fadeIn} min={0} max={3} step={0.1} unit="s" onChange={(fadeIn) => onChange({ fadeIn })} />

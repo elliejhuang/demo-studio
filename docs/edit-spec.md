@@ -229,7 +229,7 @@ A `sound` is `builtin/<click|pop|whoosh|ding>` (files in `editor/public/sounds/`
 
 Each layer with sound (see Layers) plays its own stretch from its `start`, at its `rate`, while it shows.
 
-**Every clip and layer has its own sound level.** A clip's own sound is `clips[].edit.videoSound` (`{ on, volume }`, volume 0 to 1); a layer's is its `sound` (same shape). Both are set from the item's settings on the timeline (double-click it) (Sound on / Muted and a Volume stepper in %), from the volume line drawn across the item on the timeline (drag it up or down), or Mute / Unmute in its right-click menu. Nothing is muted automatically: a layer's sound plays over the clip's unless you turn one of them down.
+**Every clip and layer has its own sound level.** A clip's own sound is `clips[].edit.videoSound` (`{ on, volume }`, volume 0 to 8, 1 as recorded); a layer's is its `sound` (same shape). Both are set from the item's settings on the timeline (double-click it) (Sound on / Muted and a Volume stepper in %), from the volume line drawn across the item on the timeline (drag it up or down), or Mute / Unmute in its right-click menu. Nothing is muted automatically: a layer's sound plays over the clip's unless you turn one of them down.
 
 **Detached clip audio** (`edit.audio`, optional; left out: none). **Detach audio** (⌥⌘B, or right-click a clip) turns a clip's own sound, and a take's mic and computer sound, into blocks of their own on the **Clip audio** row, and silences the clip (`videoSound.on` and the take's tracks off, and `soundDetached: true` on the clip's `edit`, which is what keeps it from being detached twice). One block per sound per kept stretch of the clip (cuts and muted speed sections split it), each placed where that stretch plays:
 
@@ -241,7 +241,8 @@ Each layer with sound (see Layers) plays its own stretch from its `start`, at it
     "start": 4.0, "end": 9.0,      // project time
     "offset": 12.5,                // seconds into the recording where it starts
     "rate": 1,                     // the clip's speed over that stretch (0.1 to 16)
-    "volume": 1,                   // 0 to 1
+    "volume": 1,                   // 0 to 8, 1 as recorded
+    "fadeIn": 0.5, "fadeOut": 1,   // optional: seconds it takes to come up and to go
     "muted": true,                 // optional
     "track": "mic"                 // optional: a take's mic.wav or system.wav instead of the video's sound
   }
@@ -252,7 +253,7 @@ It plays `offset + (T - start) × rate` of its recording from `start` to `end` (
 
 **Clean up voice** (`clips[].cleanVoice`, optional): the export runs that clip's sound through a gentle noise reduction (`highpass=f=80,afftdn=nr=18:nf=-50`), taking out hiss, hum and rumble. The preview plays the sound as recorded.
 
-**Loudness** (`loudness`, left out means on): the export evens the whole mix out to YouTube's level, -14 LUFS integrated with peaks kept under -1 dB. The mix is measured (EBU R128, ffmpeg `ebur128`), turned up or down by the difference through a limiter, measured again and nudged by what the limiter took off, so it lands within a few tenths of -14. `false` keeps the mix exactly as before (the same audio, sample for sample, as an export from before this setting existed). The editor shows it as **Even out loudness** in the Export MP4 panel. A (nearly) silent mix is left alone.
+**Loudness** (`loudness`, left out means on): the export evens the whole mix out to YouTube's level, -14 LUFS integrated with peaks kept under -1 dB. The mix is measured (EBU R128, ffmpeg `ebur128`), turned up or down by the difference through a limiter, measured again and nudged by what the limiter took off, so it lands within a few tenths of -14. `false` keeps the mix exactly as before (the same audio, sample for sample, as an export from before this setting existed). The editor shows it as **YouTube loudness** in the Export panel, under More. A (nearly) silent mix is left alone.
 
 **Soft joins** (`joinFades`, left out means off): the export fades each kept piece of a clip's sound in and out over 10 ms (`JOIN_FADE`, at most half a piece), so a cut that lands on a word, breath or room noise doesn't click. It is per project and off by default, so projects whose click sounds or hard audio cuts should stay crisp are unchanged, sample for sample. The preview plays the joins as they are (10 ms isn't heard as a fade). The editor shows it as **Soften audio cuts** in the Export MP4 panel.
 
@@ -299,7 +300,7 @@ Like transitions, these are drawn by the editor's page, so the export carries th
 
 ## Freeze frames
 
-**Freeze frame** (⌥F) adds nothing new to the format: the server grabs the frame (`POST /api/recordings/<name>/freeze?t=<recording time>`) as a 10-second still recording of its own (`source.kind: "image"`, `title: "Freeze frame"`, `clip: true`, named `<recording> frame`), and the editor puts it in as an ordinary clip trimmed to 2 s, right after the playhead (splitting the clip there), with the clip's `fit`, `cover`, `box` and `color`.
+**Freeze frame** (⌥F) adds nothing new to the format: the server grabs the frame (`POST /api/recordings/<name>/freeze?t=<recording time>`) as a 10-second still recording of its own (`source.kind: "image"`, `title: "Freeze frame"`, `clip: true`, named `<recording> frame`), and the editor puts it in as an ordinary clip trimmed to 2 s, right after the playhead (splitting the clip there), with the clip's `fit`, `cover`, `box` and `color`. A blur or spotlight over that frame stays over the still, where it was, and carries on after it (`boxesHeld` in `editor/src/carryBlurs.ts`).
 
 ## End screen
 
@@ -316,7 +317,7 @@ Like transitions, these are drawn by the editor's page, so the export carries th
   "text": "Upload your photo",  // \n starts a new line
   "x": 0.5, "y": 0.88,          // 0 to 1 across and down the recording area (below 0 or past 1: out in the frame's padding)
   "size": 3,                    // text height, % of the recording area's width
-  "weight": "bold",             // light | regular | bold
+  "weight": "bold",             // light | regular | bold, or a number from 100 to 900
   "tracking": 0.3,              // letter spacing in em, -0.05 to 0.5 (optional; left out: 0)
   "leading": 1.04,              // line height, 0.9 to 1.6 times the size (optional; left out: 1.2)
   "font": "Helvetica Neue",     // a font family on this Mac (optional; left out: the system font)
@@ -336,7 +337,7 @@ Like transitions, these are drawn by the editor's page, so the export carries th
 Only `id`, `start`, `end`, `text`, `x` and `y` are required; anything else left out gets the default shown above.
 
 - **Where it sits.** `y` is the middle of the text. `x` is its left edge, middle or right edge, by `align`, so left-aligned text grows to the right of `x`. Because `x`, `y` and `size` are measured against the recording area, an overlay stays in the same place on the recording when you change the shape, padding or export size. Text isn't held inside the recording area: it can go anywhere in the frame, padding included, so `x` and `y` run from the frame's left and top edges (below 0 when there's padding) to its right and bottom edges (past 1), the same range `show` gives for boxes. Dragging it on the video keeps a little of it inside the frame.
-- **Weight.** `light` is a thin face (CSS 300), `regular` 450 and `bold` 650. A light Name and place title has a light second line too.
+- **Weight.** `light` is a thin face (CSS 300), `regular` 450 and `bold` 650. A number is a CSS weight, 100 (thinnest) to 900; a font draws the nearest one it has. The editor's **Boldness** slider saves a number. A light Name and place title has a light second line too.
 - **Letter spacing.** `tracking` adds space between letters, in em (0.3 is a wide, airy label, -0.02 a slightly tighter one). The space that would trail the last letter is allowed for, so centred and right-aligned text stays where it is.
 - **Zoom.** Overlays are pinned to the frame: a zoom moves and enlarges the recording under the text, but the text keeps its place and size. The preview and the export draw them the same way.
 - **When it shows.** `start` and `end` are project time: the text is on screen for exactly that stretch of the finished video, fading in and out over `fadeIn` and `fadeOut` seconds.
@@ -417,6 +418,7 @@ Without `avatar` (every file saved before it existed), or with fields left out, 
 - **Keys** move a blur. Each is where the box is at project time `t`, in the same picture fractions; between two keys it moves in a straight line (position and size), before the first key and after the last it holds still. Keys are in time order, one per moment, each inside the video; a key outside `start`..`end` only holds the box there. With keys, `x`, `y`, `w`, `h` are the first key's (the editor keeps them so). `boxAt` in `editor/src/masks.ts` (shared `keyedBox` in `sequence.js`) gives the box at a time; the paint loop places it every frame, so the export gets the same frames.
 - Added at the playhead, for 3 s: from the **Text** menu (**Blur**, an oval in the middle) or the right-click menu on the video, around the spot clicked (**Blur face**, an oval; **Blur area**, a box at strength 35; **Spotlight**). They show in the Text lane (striped, with a small diamond at each key), where they move and stretch like text: moving one moves its keys with it, stretching it leaves them on their footage. On the video they move and resize like layers. Picking a blur opens its pop-up under the Text lane: **Oval** or **Box**, **Strength**, and **Add key here** / **Remove key** at the playhead. With no keys the box stays put. After the first key, moving or resizing the box on the video changes the key at the playhead (within 0.05 s), or adds one there, so following a face is: add a key, move the playhead, move the box, and so on. Delete removes the selected one.
 - They follow their footage when clips change, like text (`followFootage`). A blur's keys go with it: moved as a whole, they shift with it; when the footage under it is trimmed, cut, split or sped up, its path is read along its old stretch every 1/60 s, footage that still plays keeps its place at its new time, footage that's gone is dropped, and keys go at each side of a gap and where the pace changes. The box stays on the face it was on. A blur whose footage is all gone stays still where it was at its start. The preview and the export draw them the same way: the export renders the editor's own page (headless Chrome), so the blur is the same element at the same place.
+- A copied, pasted or duplicated clip brings the boxes over it (`boxesOver` and `boxesFrom` in `editor/src/carryBlurs.ts`): each is cut to the clip, gets a new id, and a moving one keeps its path. A clip dragged up to an overlay track loses its blurs, since a box is only ever on the main row's picture; a message says so.
 
 ## Default look
 
@@ -443,11 +445,11 @@ With `&clip=1` the recording is marked as a clip (`source.clip: true` in its eve
 With no cursor or clicks, an imported video gets no auto zooms, cursor, click ripples or click sounds. Everything else works.
 
 - `clips[].edit.soundDetached`: `true` once the clip's sound was detached to `edit.audio` (left out: not).
-- `clips[].edit.videoSound`: `{ on, volume }`, volume 0 to 1 (default on, 1). The video's own sound. The preview plays it from the video element; the export cuts, speeds up or slows down the same stretches the picture plays (`atempo`) and mixes it under music and sounds.
+- `clips[].edit.videoSound`: `{ on, volume }`, volume 0 to 8 (default on, 1: as recorded). Over 1 it plays through Web Audio in the preview. The video's own sound. The preview plays it from the video element; the export cuts, speeds up or slows down the same stretches the picture plays (`atempo`) and mixes it under music and sounds.
 
 ## Versions
 
-`projects/<project>.versions/v<N>.json` holds named snapshots: `{ n, label, createdAt, spec }`, where `spec` is the full file above at that moment. Snapshots are taken on request ("Save version") and by the review agent before it applies changes; ordinary saves just bump `revision`. Restoring a version writes its spec back as the current edit but keeps the current review status.
+`projects/<project>.versions/v<N>.json` holds named snapshots: `{ n, label, createdAt, spec }`, where `spec` is the full file above at that moment. Snapshots are taken on request ("Save version") and by the review agent before it applies changes. The server also keeps some by itself, marked `auto: true`: the file as it was before the first save in 10 minutes, so there's always one from before you started. The newest 20 stay, plus the last of each day for two weeks. Other saves just bump `revision`. Restoring a version writes its spec back as the current edit but keeps the current review status.
 
 ## API (dev server)
 
@@ -462,13 +464,14 @@ With no cursor or clicks, an imported video gets no auto zooms, cursor, click ri
 | `PATCH /api/projects/<name>` | rename, body `{ to }`. A version 3 project's file and versions move; its clips keep their recordings. An older project (or a recording with no file) is its recording, so the recording folder moves with it, unless another project uses that recording as a clip (409). Refused (409) if `to` is taken by a project or a recording |
 | `POST /api/projects/<name>/trash` | delete a project: its file and versions go to the Trash (as `edit.json` and `edit.versions/`), with every recording it uses that no other project needs (a layer's recording only when it was imported for the project, `source.clip`). The project's own recording becomes the folder in the Trash, as before; other clips go in its `clips/` folder. Nothing is deleted for good |
 | `DELETE /api/projects/<name>` | delete the spec only (the editor then starts from a fresh edit) |
-| `GET /api/projects/<name>/versions` | list snapshots, newest first |
+| `GET /api/projects/<name>/versions` | list snapshots, newest first, each with its length, number of clips and whether it was kept by itself |
 | `POST /api/projects/<name>/versions` | snapshot the current spec, body `{ "label": "…" }` |
 | `GET /api/projects/<name>/versions/<n>` | one snapshot |
 | `GET /api/recordings/<name>/peaks` | the recording's sound as peaks for the timeline's waveform: `{ rate: 100, peaks: [0..1, …] }` (100 per second; empty when it has no sound). Worked out once with ffmpeg and cached in the system's temp folder (`demo-studio-analysis/`), keyed by file, size and time, so nothing is written into `recordings/` |
 | `GET /api/recordings/<name>/silences?noise=-35&min=0.5` | the quiet stretches of its sound, `[{ start, end }]` in recording time (ffmpeg `silencedetect`; `noise` in dB, `min` in seconds; `band=voice` listens to 300 to 3400 Hz only), cached the same way. Remove pauses uses it with `band=voice` |
 | `GET /api/recordings/<name>/scenes` | where its picture changes at once, `[{ t, score }]` in recording time, every frame scoring 0.1 or more, cached the same way. Split at scene changes uses it |
 | `GET /api/recordings/<name>/colorstats?from=&to=` | five frames between `from` and `to` (recording time) measured for Auto colour: `[{ yavg, ylow, yhigh, satavg, uavg, vavg }]`, ffmpeg `signalstats` on 8-bit video (luma 16 to 235, chroma 128 neutral) |
+| `GET /api/recordings/<name>/faces?spans=a-b,a-b&fps=3` | the faces in those stretches (recording time): `[{ t, x, y, w, h, c }]`, the box in fractions of the picture and how sure it is. `editor/server/faces.swift` (Apple's Vision), compiled with `swiftc` the first time and kept in `~/Library/Caches/demo-studio/tools`; 501 without `swiftc`. Used by `useFaceCheck.ts`, with the rule in `faces.ts` |
 | `POST /api/recordings/<name>/camera` | a recorder take's `camera.mp4` as the recording `<name> camera` (made once), for its bubble layer (see Recorder takes); replies `{ name }`, or 404 when the take has no camera |
 | `GET /api/recordings/<name>/header` | where a real browser's header ends in it, `{ px }` in its pixels from the top, or null. See Browser header |
 | `POST /api/recordings/<name>/freeze?t=` | the frame at recording time `t` as a new still recording (see Freeze frames); replies `{ name }` |

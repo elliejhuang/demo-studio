@@ -1,3 +1,4 @@
+import { setLevel } from './boost'
 import type { EditState } from './edit'
 import { inSection, keptRuns, MUSIC_DEFAULTS, normalizeMusic, outputTime, type Layout, type Run } from './sequence.js'
 import type { Layer, ProjectEdit } from './types'
@@ -614,12 +615,12 @@ export class OverhangPlayer {
         continue
       }
       if (want < 0) {
-        el.volume = 0
+        setLevel(el, 0)
         continue
       }
       if (Math.abs(el.currentTime - want) > 0.15 * speed) el.currentTime = want
       if (el.playbackRate !== o.rate * speed) el.playbackRate = o.rate * speed
-      el.volume = Math.min(1, Math.max(0, gainAt(o, T)))
+      setLevel(el, gainAt(o, T))
       if (el.paused) void el.play().catch(() => {})
     }
   }

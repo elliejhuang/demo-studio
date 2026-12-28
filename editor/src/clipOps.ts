@@ -126,6 +126,8 @@ export function selectionAfterSplit<S extends { kind: string; id: string; clip?:
   const A = next[i]
   const B = next[i + 1]
   if (!sel || !c || !A || !B || A.id !== c.id) return sel
+  const { items } = sel as { items?: S[] }
+  if (items) return { ...sel, items: items.map((x) => selectionAfterSplit(x, before, next, i)) }
   const p = keptPieces(A.edit).length - 1 // the cut piece's place among the clip's pieces
   if (sel.kind === 'clip') {
     const remap = (key: string) => {

@@ -18,6 +18,8 @@ import { codeStamp, drawers, encoder, ff, joinParts, keep, keyOf, partFile, pict
 import { footageArgs, usable, videoFile } from './server/plainFootage.ts'
 import { ffmpegRun, mixSound, type AudioPlan, type MixSource } from './server/mixSound.ts'
 import { stripsPlugin } from './server/strips.ts'
+import { keepBefore, sizeOf } from './server/autoVersions.ts'
+import { facesPlugin } from './server/faces.ts'
 import type { PlainRun } from './src/plainRun.ts'
 
 const HERE = import.meta.dirname
@@ -815,7 +817,7 @@ function recordingsPlugin(): Plugin {
             const list = nums().flatMap((n) => {
               try {
                 const snap = JSON.parse(fs.readFileSync(path.join(dir, `v${n}.json`), 'utf8'))
-                return [{ n, label: snap.label ?? '', createdAt: snap.createdAt, status: snap.spec?.status, revision: snap.spec?.revision }]
+                return [{ n, label: snap.label ?? '', createdAt: snap.createdAt, status: snap.spec?.status, revision: snap.spec?.revision, auto: snap.auto === true, ...sizeOf(snap.spec) }]
               } catch {
                 return []
               }
@@ -940,6 +942,7 @@ function recordingsPlugin(): Plugin {
                 return
               }
               if (prev && prev.version !== 3 && spec.version === 3) snapshotLegacy(projName, prev)
+              else if (prev) keepBefore(PROJECTS, projName, prev, Date.now(), typeof base !== 'string') // no base: it writes over whatever is there
               spec.revision = prevRev + 1
               spec.updatedAt = new Date().toISOString()
               fs.mkdirSync(PROJECTS, { recursive: true })
@@ -1713,5 +1716,5 @@ export default defineConfig({
   cacheDir: `node_modules/.vite${process.env.NODE_ENV === 'production' ? '-fast' : ''}`,
   // The editor's files are got ready as the server starts, not one after another once the page asks for them.
   server: { warmup: { clientFiles: ['./src/main.tsx', './src/*.tsx', './src/*.ts', './src/sequence.js'] } },
-  plugins: [react(), stripsPlugin({ recordings: RECORDINGS }), recordingsPlugin(), audioPlugin(), exportPlugin(), captionsPlugin({ recordings: RECORDINGS }), extrasPlugin(), projectListPlugin(), headerPlugin()],
+  plugins: [react(), stripsPlugin({ recordings: RECORDINGS }), facesPlugin({ recordings: RECORDINGS }), recordingsPlugin(), audioPlugin(), exportPlugin(), captionsPlugin({ recordings: RECORDINGS }), extrasPlugin(), projectListPlugin(), headerPlugin()],
 })

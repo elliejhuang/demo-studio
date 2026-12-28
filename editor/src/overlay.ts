@@ -13,7 +13,7 @@ export interface TextOverlay {
   x: number // where the anchor is: the left edge, centre or right edge, by `align`
   y: number // the vertical centre of the text
   size: number // text height, as a percent of the recording area's width
-  weight: TextWeight
+  weight: TextWeight | number // a number is a CSS weight, 100 (thinnest) to 900
   // Letter spacing in em, TRACKING_MIN to TRACKING_MAX (left out: 0, the usual slightly tight setting).
   tracking?: number
   // Line height, 0.9 to 1.6 times the text size (left out: 1.2).
@@ -51,8 +51,6 @@ export const isTextFont = (v: unknown): v is string => typeof v === 'string' && 
 
 // The fonts offered in the text pop-up, all part of macOS. A spec can name any other font (see isTextFont).
 export const TEXT_FONTS = ['Avenir Next', 'Didot', 'Futura', 'Georgia', 'Helvetica', 'Helvetica Neue', 'Optima']
-// The ones of those with no light weight: Light would look exactly like regular (npm run test:font measures this).
-export const NO_LIGHT = ['Didot', 'Futura', 'Georgia', 'Optima']
 
 export const isTextColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
 
@@ -104,6 +102,7 @@ export type TextWeight = 'light' | 'regular' | 'bold'
 export const TRACKING_MIN = -0.05
 export const TRACKING_MAX = 0.5
 const WEIGHT_CSS: Record<TextWeight, number> = { light: 300, regular: 450, bold: 650 }
+export const weightCss = (w: TextWeight | number) => (typeof w === 'number' ? w : WEIGHT_CSS[w])
 export type TextAlign = 'left' | 'center' | 'right'
 
 export const TEXT_PRESETS: { id: TextPreset; title: string }[] = [
@@ -133,7 +132,7 @@ export function normalizeOverlay(o: Partial<TextOverlay> & { id: string; start: 
     x: num(o.x, 0.5),
     y: num(o.y, 0.5),
     size: num(o.size, TEXT_DEFAULTS.size),
-    weight: pick(o.weight, ['light', 'regular', 'bold'] as const, TEXT_DEFAULTS.weight),
+    weight: typeof o.weight === 'number' && Number.isFinite(o.weight) ? Math.max(100, Math.min(900, Math.round(o.weight))) : pick(o.weight, ['light', 'regular', 'bold'] as const, 'bold'),
     preset: pick(o.preset, ['plain', 'dark', 'light'] as const, TEXT_DEFAULTS.preset),
     align: pick(o.align, ['left', 'center', 'right'] as const, TEXT_DEFAULTS.align),
     fadeIn: Math.max(0, num(o.fadeIn, TEXT_DEFAULTS.fadeIn)),
@@ -193,8 +192,9 @@ export function overlayCss(o: TextOverlay): CSSProperties {
     transform: `translate(${shift}, -50%)`,
     fontSize: `${o.size}cqw`,
     ...(o.font ? { fontFamily: `"${o.font}", system-ui, sans-serif` } : {}),
-    fontWeight: WEIGHT_CSS[o.weight],
-    ...(o.weight === 'light' ? { '--ov-sub-weight': WEIGHT_CSS.light } : {}),
+    fontWeight: weightCss(o.weight),
+    // A name's second line is never bolder than usual, and as light as the name.
+    ...(weightCss(o.weight) < WEIGHT_CSS.regular ? { '--ov-sub-weight': weightCss(o.weight) } : {}),
     ...(t ? { letterSpacing: `${t}em` } : {}),
     // As much room before a centred line as the spacing leaves after it.
     ...(t > 0 && plain && o.align === 'center' ? { paddingLeft: `${t}em` } : {}),
