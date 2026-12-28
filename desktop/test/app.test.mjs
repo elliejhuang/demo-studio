@@ -10,7 +10,7 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
-import { findOn, recordArgs, toolPath } from '../home.mjs'
+import { findOn, recordArgs, screenList, toolPath } from '../home.mjs'
 
 const APP = path.resolve(import.meta.dirname, '..')
 const require = createRequire(import.meta.url)
@@ -167,4 +167,11 @@ test('where tools are looked for', () => {
   assert.equal(toolPath('/a', '/x:/usr/bin', '/u').split(':').filter((p) => p === '/usr/bin').length, 1)
   assert.equal(findOn('/nowhere', 'sh'), null)
   assert.deepEqual(recordArgs('window:42:0', '', '/h', { sound: true }), ['record', '--window', '42', '--out', '/h/recordings', '--system-audio'])
+})
+
+test('screens: the main one first, each asked for by its own number', () => {
+  const list = screenList([{ id: 7, label: '' }, { id: 3, label: 'Built-in Display' }], 3)
+  assert.deepEqual(list.map((s) => s.name), ['Built-in Display', 'Screen 2'])
+  assert.deepEqual(recordArgs(list[0].id, list[0].display_id, '/h', {}), ['record', '--display', '3', '--out', '/h/recordings'])
+  assert.deepEqual(screenList([], 3), [])
 })
