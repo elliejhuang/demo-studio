@@ -63,7 +63,7 @@ When clips change (trimmed, cut, sped up, reordered, removed), the editor moves 
   ],
   "layers": [                 // recordings shown on top of the sequence, see Layers (optional)
     { "id", "media", "start", "end", "offset", "rate", "box", "mainBox", "fit",
-      "radius", "shadow", "opacity", "sound", "layout", "track",
+      "radius", "shadow", "opacity", "sound", "layout", "track", "color",
       "follow" }              // a camera bubble, see Recorder takes (optional)
   ]
 }
@@ -180,6 +180,7 @@ A layer with `follow` plays in step with that take: while a clip of it plays at 
   "radius": 2,                    // corner rounding, % of the recording area's width
   "shadow": 0.5,                  // 0 to 1
   "opacity": 1,                   // 0 to 1
+  "color": { "brightness": -10 },  // like a clip's color (left out: as recorded)
   "sound": { "on": true, "volume": 1 },  // its own sound, volume 0 to 1
   "layout": "pip-bottom-right"    // the preset it was placed with (a label; box and mainBox are what count)
 }

@@ -1008,7 +1008,7 @@ export function Preview({
       }
       el.muted = exportMode || !data.video.hasAudio || !l.sound.on
       el.volume = clamp(l.sound.volume * masterGainAt(T, doc.fades, total), 0, 1)
-      setFilter(el, pictureFilter(undefined, look.grade, look.gradeStrength))
+      setFilter(el, pictureFilter(l.color, look.grade, look.gradeStrength))
       if (exportMode) continue
       const still = data.source.kind === 'image'
       const dur = data.video.duration
@@ -3930,7 +3930,7 @@ export function Preview({
   const active = clips[activeIdx] ?? clips[0]
   const ghostClip = ghostIdx !== null ? clips[ghostIdx] : undefined
   // The warmth filters the clips' colour and the look refer to.
-  const warmths = warmthsInUse(clips.map((c) => c.color), look.grade, look.gradeStrength)
+  const warmths = warmthsInUse([...clips, ...doc.layers].map((c) => c.color), look.grade, look.gradeStrength)
   const fillW = 96
   // A box that reaches out past the recording area into the frame's padding: the area stops
   // clipping what's on it (see .screen.spill). Projects without one draw exactly as before.

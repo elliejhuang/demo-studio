@@ -503,6 +503,8 @@ function problems(spec, current, media) {
         if (l.radius !== undefined && !inRange(l.radius, 0, 20)) out.push(`${at}.radius must be 0 to 20 (percent of the frame's width)`)
         if (l.shadow !== undefined && !inRange(l.shadow, 0, 1)) out.push(`${at}.shadow must be 0 to 1`)
         if (l.opacity !== undefined && !inRange(l.opacity, 0, 1)) out.push(`${at}.opacity must be 0 to 1`)
+        if (l.color !== undefined && (!l.color || typeof l.color !== 'object' || !Object.entries(l.color).every(([k, v]) => COLOR_KEYS.includes(k) && inRange(v, -100, 100))))
+          out.push(`${at}.color may only have ${COLOR_KEYS.join(', ')}, each -100 to 100`)
         if (l.sound !== undefined && (typeof l.sound !== 'object' || typeof l.sound.on !== 'boolean' || !inRange(l.sound.volume, 0, 1)))
           out.push(`${at}.sound must be {on: true/false, volume 0 to 1}`)
         // A camera bubble plays in step with a take that's one of the clips.
