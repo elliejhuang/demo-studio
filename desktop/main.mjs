@@ -1,11 +1,11 @@
 // Demo Studio as a Mac app: the editor in a window, the recorder in the menu bar, and Claude applying comments if you ask
 // for it. How it's put together and built is in docs/app.md.
-import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, Menu, nativeImage, shell, systemPreferences, Tray } from 'electron'
+import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, Menu, nativeImage, screen, shell, systemPreferences, Tray } from 'electron'
 import { execFile, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { findOn, prepareHome, recordArgs, toolPath } from './home.mjs'
+import { findOn, prepareHome, recordArgs, screenList, toolPath } from './home.mjs'
 
 const MAC = process.platform === 'darwin'
 const STUDIO = app.isPackaged ? path.join(process.resourcesPath, 'studio') : path.join(import.meta.dirname, 'build/studio')
@@ -190,23 +190,24 @@ function showTray() {
   tray.on('click', stopRecording)
 }
 
-// Screens and windows to record. Asking for them makes macOS ask for permission, so it's only done once it's been given.
-async function sources() {
+// Windows to record. Asking for them makes macOS ask for permission, so it's only done once it's been given.
+async function windows() {
   if (MAC && systemPreferences.getMediaAccessStatus('screen') !== 'granted') return []
-  const all = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 16, height: 16 } }).catch(() => [])
+  const all = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 16, height: 16 } }).catch(() => [])
   return all.filter((s) => s.name && s.name !== 'Demo Studio')
 }
 
 async function chooseWindow() {
   if (!(await mayRecord())) return
-  const list = (await sources()).filter((s) => s.id.startsWith('window:'))
+  const list = await windows()
   if (!list.length) return void say('No windows to record', 'Open the window you want to record, and make sure it isn’t minimised.')
   Menu.buildFromTemplate(list.slice(0, 40).map((s) => ({ label: s.name.slice(0, 70), click: () => void record(s) }))).popup(win ? { window: win } : {})
 }
 
 async function recordScreen() {
   if (!(await mayRecord())) return
-  const list = (await sources()).filter((s) => s.id.startsWith('screen:'))
+  // Not from desktopCapturer: its list of screens sometimes comes back empty.
+  const list = screenList(screen.getAllDisplays(), screen.getPrimaryDisplay().id)
   if (list.length === 1) return void record(list[0])
   if (!list.length) return void say('No screen to record', 'Quit Demo Studio, open it again and try once more.')
   Menu.buildFromTemplate(list.map((s) => ({ label: s.name, click: () => void record(s) }))).popup(win ? { window: win } : {})

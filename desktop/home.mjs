@@ -40,6 +40,10 @@ export const findOn = (PATH, cmd) =>
     }
   }) ?? null
 
+// The screens to choose from, the main one first. A display's id is the number the recorder knows it by.
+export const screenList = (displays, main) =>
+  [...displays].sort((a, b) => (b.id === main) - (a.id === main)).map((d, i) => ({ id: `screen:${d.id}`, display_id: String(d.id), name: d.label || `Screen ${i + 1}` }))
+
 // What the recorder is asked for: a screen or window from Electron's list, and the switches in the Record menu.
 export function recordArgs(sourceId, displayId, home, { mic, sound, camera }) {
   const [kind, id] = sourceId.split(':')
