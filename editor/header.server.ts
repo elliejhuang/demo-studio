@@ -4,9 +4,10 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Plugin } from 'vite'
+import { HOME } from './server/home.ts'
 import { headerEdge, headerRange } from './src/headerEdge.ts'
 
-const RECORDINGS = path.resolve(import.meta.dirname, '../recordings')
+const RECORDINGS = path.join(HOME, 'recordings')
 const COLS = 120 // the picture is squeezed to this many columns; its rows stay as they are
 const VERSION = 1
 

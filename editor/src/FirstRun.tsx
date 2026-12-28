@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Cmd } from './HelpPopover'
+import { IN_APP } from './inApp'
 
 // What the main area holds before there is any project: a place to drop a file, the two ways to
 // start (import, or record from Terminal), and where your files stay.
@@ -34,8 +35,14 @@ export function FirstRun({ importing, onPick, onFiles }: { importing: string | n
         Import media
       </button>
       <div className="first-run-rec">
-        <p>Or record your screen, from Terminal in this folder:</p>
-        <Cmd cmd="./bin/demo-recorder" />
+        {IN_APP ? (
+          <p>Or record your screen, from the Record menu at the top.</p>
+        ) : (
+          <>
+            <p>Or record your screen, from Terminal in this folder:</p>
+            <Cmd cmd="./bin/demo-recorder" />
+          </>
+        )}
       </div>
       <p className="first-run-private">Your videos stay on this Mac.</p>
     </section>
