@@ -50,7 +50,8 @@ import {
   zoomsOn,
   type Layout,
 } from './sequence.js'
-import { copyGroup, isGroup, moveGroup } from './groupSel'
+import { copyGroup, isGroup, isPicked, itemsOf, moveGroup } from './groupSel'
+import { cutItems, speedable, speedItems } from './cutItems'
 import { pickedOf, selIds, toggleSel, togglePick, zoomOfSel, type Sel } from './Timeline'
 import { anchorShift, normalizeOverlay, overlayOpacity, TEXT_TEMPLATES, type TextOverlay } from './overlay'
 import { TextLayer } from './TextLayer'
@@ -2087,10 +2088,23 @@ export function Preview({
     setSelected({ kind: 'zoom', id: z.id, clip: c.id })
   }
 
-  // ⌘B: splits the clip under the playhead into two clips there. It plays exactly as before.
+  const isStill = (media: string) => infoOf(media).data.source.kind === 'image'
+  // ⌘B: cuts what's picked at the playhead (an overlay, sound, music, title or blur: see cutItems.ts).
+  // With none of those there, it splits the clip under the playhead. It plays exactly as before.
   const splitAtPlayhead = () => {
     const { i, r } = pos.current
-    const before = live.current.doc.clips
+    const { doc, selected: sel, lay: l } = live.current
+    const T = projectTimeOf(i, r)
+    const res = cutItems(doc, sel, T, l.total, isStill)
+    if (res.cut) {
+      const c = doc.clips[i]
+      const withClip = c && itemsOf(sel).some((x) => x.kind === 'clip' && x.id.split('#')[0] === c.id) ? splitClip(doc.clips, i, r, live.current.zoom) : null
+      setDocState((d) => (anchor.current = { ...d, ...res.doc, clips: withClip ?? d.clips }))
+      return
+    }
+    if (res.edge) return showToast('Too close to its edge to cut. Move the playhead further in.')
+    if (sel?.kind === 'sound' && doc.edit.sounds.some((s) => isPicked(sel, 'sound', s.id) && Math.abs(s.t - T) < 0.05)) return showToast('A sound effect plays once, so it can’t be cut. Drag it, or delete it.')
+    const before = doc.clips
     const next = splitClip(before, i, r, live.current.zoom)
     if (!next) return
     setClips(() => next, { commit: true })
@@ -2268,19 +2282,21 @@ export function Preview({
   // Right-click → Speed: one speed for the whole of each clip, in one undo step.
   const SPEEDS = [0.5, 1, 1.5, 2, 4]
   const setClipSpeed = (ids: string[], rate: number) => setClips((cs) => cs.map((c) => (ids.includes(c.id) ? { ...c, edit: wholeClipSpeed(c.edit, rate) } : c)), { commit: true })
+  const speedItem = (rates: number[], set: (rate: number) => void): MenuItem => ({ label: 'Speed', onPick: () => {}, chips: SPEEDS.map((x) => ({ label: `${x}×`, on: rates.every((r) => Math.abs(r - x) < 1e-6), onPick: () => set(x) })) })
   const soundItems = (sel: Sel | null): MenuItem[] => {
     const out: MenuItem[] = []
     const mute = muteItem(sel)
     if (mute) out.push({ ...mute, sep: true })
+    // An overlay or detached audio: only it changes, the rest of the video stays where it is.
+    const own = speedable(live.current.doc, sel, isStill)
+    if (own.length) out.push({ ...speedItem(own.map((x) => x.rate), (rate) => setDocState((d) => (anchor.current = { ...d, ...speedItems(d, new Set(own.map((x) => x.id)), rate, live.current.lay.total) }))), sep: !mute })
     if (sel?.kind === 'clip' || !sel) {
       const ids = soundClipIds(sel)
       const cs = live.current.doc.clips.filter((c) => ids.includes(c.id))
       if (cs.length) {
         const can = cs.some((c) => clipSounds(c).on && !c.edit.soundDetached)
         out.push({ label: 'Detach audio', keys: '⌥⌘B', disabled: !can, onPick: () => detachSel(sel) })
-        const rates = new Set(cs.map((c) => clipRate(c.edit)))
-        const cur = rates.size === 1 ? [...rates][0] : null
-        out.push({ label: 'Speed', onPick: () => {}, chips: SPEEDS.map((x) => ({ label: `${x}×`, on: cur !== null && Math.abs(cur - x) < 1e-6, onPick: () => setClipSpeed(ids, x) })) })
+        out.push(speedItem(cs.map((c) => clipRate(c.edit) ?? 0), (x) => setClipSpeed(ids, x)))
       }
     }
     return out
@@ -4804,7 +4820,7 @@ export function Preview({
                       </div>
                     </FloatingCard>
                   )}
-                  <button onClick={splitAtPlayhead} title="Split the clip at the playhead into two clips (⌘B)">
+                  <button className="keeps-sel" onClick={splitAtPlayhead} title="Cut at the playhead: what’s selected (an overlay, sound, music, text or blur), or the clip (⌘B)">
                     Split <kbd>⌘B</kbd>
                   </button>
                   <button className="keeps-sel" disabled={!selected && !range} onClick={() => (range ? deleteRange() : deleteApi.current?.())} title="Take out what is selected (a clip, a zoom, text, a sound). Delete or ⌫ does the same">

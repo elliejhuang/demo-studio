@@ -54,15 +54,15 @@ try {
   const C = cuts[1]
 
   await open(layer(1, 3))
-  let r = await drag(3, C - 7 * spp), l = await now()
-  ok('the end, dropped 7px before a cut, lands exactly on it', exact(l.end, C) && l.start === 1, `${l.end} (cut ${C})`)
+  let r = await drag(3, C - 16 * spp), l = await now()
+  ok('the end, dropped 16px before a cut, lands exactly on it', exact(l.end, C) && l.start === 1, `${l.end} (cut ${C})`)
   ok('a line shows it has landed', r.line === 1, `${r.line} line`)
   r = await drag(l.end, C + 6 * spp); l = await now()
   ok('nudged again it stays exactly on the cut, not on the playhead beside it', exact(l.end, C), `${l.end}`)
-  r = await drag(l.end, C + 20 * spp); l = await now()
-  ok('pulled 20px past the cut, it goes past', Math.abs(l.end - (C + 20 * spp)) <= 1.5 * spp && r.line === 0, `${px(l.end - C)} past, ${r.line} line`)
-  r = await drag(l.end, C - 25 * spp); l = await now()
-  ok('and 25px short of it, it stays short', Math.abs(l.end - (C - 25 * spp)) <= 1.5 * spp, `${px(C - l.end)} short`)
+  r = await drag(l.end, C + 32 * spp); l = await now()
+  ok('pulled 32px past the cut, it goes past', Math.abs(l.end - (C + 32 * spp)) <= 1.5 * spp && r.line === 0, `${px(l.end - C)} past, ${r.line} line`)
+  r = await drag(l.end, C - 32 * spp); l = await now()
+  ok('and 32px short of it, it stays short', Math.abs(l.end - (C - 32 * spp)) <= 1.5 * spp, `${px(C - l.end)} short`)
 
   await open(layer(1, 3))
   r = await drag(3, C - 3 * spp, { alt: true }); l = await now()
@@ -80,11 +80,17 @@ try {
   await open(layer(1, 3))
   r = await drag(3, C + 6 * spp, { part: 'm' }); l = await now()
   ok('moved along, its end lands exactly on the cut', exact(l.end, C) && Math.abs(l.end - l.start - 2) < 1e-6, `${l.start} to ${l.end}`)
-  r = await drag(l.end, C + 22 * spp, { part: 'm' }); l = await now()
-  ok('moved on, it goes past the cut', Math.abs(l.end - (C + 22 * spp)) <= 1.5 * spp, `${px(l.end - C)} past`)
+  r = await drag(l.end, C + 32 * spp, { part: 'm' }); l = await now()
+  ok('moved on, it goes past the cut', Math.abs(l.end - (C + 32 * spp)) <= 1.5 * spp, `${px(l.end - C)} past`)
   await open(layer(1, 3))
   r = await drag(1, C + 5 * spp, { part: 'm' }); l = await now()
   ok('moved along, its start lands exactly on the cut', exact(l.start, C), `${l.start}`)
+
+  // Nothing in the middle of a clip pulls, the playhead included.
+  await open(layer(1, 3)); const mid = C - 60 * spp, ruler = await page.locator('.tl-ruler').boundingBox(), b0 = await box()
+  await page.mouse.click(b0.x + (mid - 1) / spp, ruler.y + ruler.height / 2); await page.waitForTimeout(200)
+  r = await drag(3, mid + 5 * spp); l = await now()
+  ok('the playhead in the middle of a clip does not pull', Math.abs(l.end - (mid + 5 * spp)) <= 1.5 * spp && Math.abs(l.end - mid) > 2 * spp && r.line === 0, `${px(l.end - mid)} from it, ${r.line} line`)
 
   // Cuts close together: it can land on each one, and rest between them.
   const D = cuts.slice(3, 6)

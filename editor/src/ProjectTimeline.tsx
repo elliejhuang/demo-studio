@@ -37,6 +37,9 @@ import { STRIP_H } from './stripFrames'
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 const round = (v: number) => Math.round(v * 100) / 100
+// Snapping: a dragged edge lands on a clip's edge from this many pixels away, and stays until it's pulled this far off.
+const SNAP_CATCH = 18
+const SNAP_HOLD = 26
 const MIN_LEN = 0.3
 const MIN_WIN = 1 // the closest you can zoom the timeline, in seconds (closer on a short video: see minWin)
 
@@ -862,17 +865,15 @@ export function ProjectTimeline(p: Props) {
     }
   }
 
-  // Pulls a time onto the playhead when it is within about 10px of it.
+  // Pulls an edge (of a text, blur, sound, music or speed section) onto the edges of the clips. Nothing
+  // in the middle of a clip pulls: not the playhead, not the other blocks.
+  const clipEdges = () => [0, Math.max(p.total, 0.01), ...tiles.flatMap((x) => [x.start, x.end])]
   const snapper = () => {
-    if (!prefOn('snapping')) return (t: number) => t
-    const at = snapAt.current ?? live.current.time
-    const threshold = (10 / Math.max(w, 1)) * vlen
-    return (t: number) => {
-      const hit = Math.abs(t - at) < threshold
-      setSnap({ t: at, hit })
-      return hit ? at : t
-    }
+    const snap = cutSnapper(clipEdges(), [])
+    return (t: number) => snap(t).t
   }
+  // On a clip's edge a time is exactly that, not a hundredth to the side: that could show a frame too many.
+  const onEdge = (t: number) => (clipEdges().includes(t) ? t : round(t))
 
   // A press on a block (a zoom, speed, text, box or music) puts the playhead where it was
   // pressed, inside the block, like a press on a clip. With snapping on (Option skips it), a
@@ -888,11 +889,16 @@ export function ProjectTimeline(p: Props) {
     p.onSeek(clamp(t, a, Math.max(a, b - 0.02)))
   }
 
+  const tapBlock = (item: Sel, a: number, b: number) => (at: { clientX: number; altKey: boolean }) => {
+    setSelected(item)
+    seekInBlock(at, a, b)
+  }
+
   // Lining a layer up with the clips under it. An edge of the layer (`edges`: how far each one is
-  // from the time being dragged) lands exactly on a cut when it comes within 10px, and lets go
-  // 14px away, so it's as easy to run it past the cut. Cuts packed closer together than that pull
-  // from only a third of the way to the next one, so there is always room to rest in between. The
-  // playhead and other layers pull too (8px), but only where no cut does. Hold Option to skip it.
+  // from the time being dragged) lands exactly on a cut when it comes within SNAP_CATCH, and lets go
+  // SNAP_HOLD away, so it can still run past the cut. Cuts packed closer together than that pull
+  // from only a third of the way to the next one, so there is always room to rest in between. Layers
+  // on the same track pull too (8px), but only where no cut does. Hold Option to skip it.
   // `ok` leaves out times the edge can't get to. Returns the time, and what it landed on.
   type Caught = { t: number; edge: number }
   const cutSnapper = (cuts: number[], others: number[], edges: number[] = [0], ok: (c: Caught) => boolean = () => true) => {
@@ -902,7 +908,7 @@ export function ProjectTimeline(p: Props) {
     const reach = (i: number, px: number, share: number) =>
       Math.min(px * spp, share * Math.min(i > 0 ? uniq[i] - uniq[i - 1] : Infinity, i < uniq.length - 1 ? uniq[i + 1] - uniq[i] : Infinity))
     const pulls = [
-      ...uniq.map((t, i) => ({ t, cut: true, hold: reach(i, 14, 0.45), catch: reach(i, 10, 1 / 3) })),
+      ...uniq.map((t, i) => ({ t, cut: true, hold: reach(i, SNAP_HOLD, 0.45), catch: reach(i, SNAP_CATCH, 1 / 3) })),
       ...others.filter((t) => !uniq.some((c) => Math.abs(c - t) < 0.05)).map((t) => ({ t, cut: false, hold: 12 * spp, catch: 8 * spp })),
     ].flatMap((x) => edges.map((edge) => ({ ...x, edge })))
     let held: (typeof pulls)[number] | null = null
@@ -918,18 +924,18 @@ export function ProjectTimeline(p: Props) {
   }
 
   // Light snapping for a block moved along (a clip or a sound going along the tracks): its start
-  // or end lands on one of `targets` (the playhead where the drag began, clip edges, other
-  // layers' edges) within about 8px, and stays there until pulled 12px away, so it doesn't
-  // flick between two targets close together. Returns the snapped start.
+  // or end lands on one of `targets` (clip edges, other layers' edges) within SNAP_CATCH, and stays
+  // there until pulled SNAP_HOLD away, so it doesn't flick between two targets close together.
+  // Returns the snapped start.
   const moveSnapper = (targets: number[]) => {
     const spp = vlen / Math.max(w, 1) // seconds per pixel
     let held: { t: number; end: boolean } | null = null
     return (start: number, len: number) => {
       if (!prefOn('snapping')) return start
       const at = (h: { t: number; end: boolean }) => (h.end ? h.t - len : h.t)
-      if (held && Math.abs(at(held) - start) > 12 * spp) held = null
+      if (held && Math.abs(at(held) - start) > SNAP_HOLD * spp) held = null
       if (!held) {
-        let bd = 8 * spp
+        let bd = SNAP_CATCH * spp
         for (const t of targets)
           for (const end of [false, true]) {
             const d = Math.abs((end ? t - len : t) - start)
@@ -1991,7 +1997,7 @@ export function ProjectTimeline(p: Props) {
           end = start + span
         } else if (mode === 'l') start = clamp(snapTo(orig.start + dt), 0, orig.end - MIN_LEN)
         else end = clamp(snapTo(orig.end + dt), orig.start + MIN_LEN, Math.max(len, orig.end))
-        patchText(o.id, { start: round(start), end: round(end) })
+        patchText(o.id, { start: onEdge(start), end: onEdge(end) })
         p.onSeek(mode === 'r' ? Math.max(start, end - 0.02) : start)
       },
       () => setSnap(null),
@@ -2016,8 +2022,8 @@ export function ProjectTimeline(p: Props) {
         } else if (mode === 'l') start = clamp(snapTo(m.start + dt), 0, m.end - MIN_LEN)
         else end = clamp(snapTo(m.end + dt), m.start + MIN_LEN, Math.max(len, m.end))
         // Moved along: its keys go with it. Stretched: they stay with the footage.
-        const moved = mode === 'move' ? shiftMask(m, round(start) - m.start) : m
-        setProject((x) => ({ ...x, boxes: (x.boxes ?? []).map((b) => (b.id === m.id ? { ...moved, start: round(start), end: round(end) } : b)) }))
+        const moved = mode === 'move' ? shiftMask(m, onEdge(start) - m.start) : m
+        setProject((x) => ({ ...x, boxes: (x.boxes ?? []).map((b) => (b.id === m.id ? { ...moved, start: onEdge(start), end: onEdge(end) } : b)) }))
         p.onSeek(mode === 'r' ? Math.max(start, end - 0.02) : start)
       },
       () => setSnap(null),
@@ -2035,7 +2041,7 @@ export function ProjectTimeline(p: Props) {
     startDrag(
       e,
       (dt) => {
-        const t = round(clamp(snapTo(orig + dt), 0, Math.max(0, len - 0.05)))
+        const t = onEdge(clamp(snapTo(orig + dt), 0, Math.max(0, len - 0.05)))
         setProject((x) => ({ ...x, sounds: x.sounds.map((s) => (s.id === c.id ? { ...s, t } : s)) }))
         p.onSeek(t)
       },
@@ -2099,11 +2105,11 @@ export function ProjectTimeline(p: Props) {
           patchMusic(m.id, { start, ...(m.end !== undefined ? { end: round(Math.min(len, start + span)) } : {}) })
           p.onSeek(start)
         } else if (mode === 'l') {
-          const start = round(clamp(snapTo(orig.start + dt), Math.max(0, orig.start - orig.offset), orig.end - MIN_LEN))
+          const start = onEdge(clamp(snapTo(orig.start + dt), Math.max(0, orig.start - orig.offset), orig.end - MIN_LEN))
           patchMusic(m.id, { start, offset: Math.max(0, round(orig.offset + start - orig.start)) })
           p.onSeek(start)
         } else {
-          const end = round(clamp(snapTo(orig.end + dt), orig.start + MIN_LEN, len))
+          const end = onEdge(clamp(snapTo(orig.end + dt), orig.start + MIN_LEN, len))
           patchMusic(m.id, { end: end >= len - 0.01 ? undefined : end })
           p.onSeek(Math.max(orig.start, end - 0.02))
         }
@@ -2195,10 +2201,9 @@ export function ProjectTimeline(p: Props) {
     const span = orig.end - orig.start
     if (mode === 'move') p.onSeek(clamp(timeAt(e.clientX), l.start, Math.max(l.start, l.end - 0.02)))
     const end0 = Math.max(p.total, 0.01)
-    // It snaps to the cuts between the clips, then the playhead (where it was before the drag)
-    // and the other layers' edges.
+    // It snaps to the cuts between the clips, then the edges of the other layers on its track.
     const cuts = [0, end0, ...tiles.flatMap((x) => [x.start, x.end])]
-    const others = [snapAt.current ?? live.current.time, ...p.layers.filter((x) => x.id !== l.id).flatMap((x) => [x.start, x.end])]
+    const others = p.layers.filter((x) => x.id !== l.id && (x.track ?? 0) === orig.track).flatMap((x) => [x.start, x.end])
     // A still picture at the end of the clips row can be held longer to make room (see below).
     const tail = tiles[tiles.length - 1]
     const lastMeta = tail ? p.meta(tail.clip) : undefined
@@ -2804,6 +2809,11 @@ export function ProjectTimeline(p: Props) {
             sel = { kind: 'audio', id: au }
             setSelected(sel)
           }
+          const mu = (e.target as Element).closest<HTMLElement>('[data-pick^="music|"]')?.dataset.pick
+          if (mu && !has('music', unpickKey(mu).id)) {
+            sel = unpickKey(mu)
+            setSelected(sel)
+          }
           const ly = (e.target as Element).closest<HTMLElement>('.tl-block.layer')?.dataset.id
           if (ly && !has('layer', ly)) {
             sel = { kind: 'layer', id: ly }
@@ -3244,7 +3254,7 @@ export function ProjectTimeline(p: Props) {
                   title={`${info?.name ?? a.media}'s sound${a.muted ? ', muted' : ''}. Drag to move it, its ends to trim it, the line to change its volume, the dots to fade. Right-click to mute it.`}
                 >
                   <Waveform media={a.media} on a={a.offset} b={a.offset + (a.end - a.start) * a.rate} rate={a.rate} widthPx={((a.end - a.start) / vlen) * w} />
-                  <VolumeLine value={a.volume} muted={a.muted} onChange={(v) => patchAudio(a.id, { volume: v })} onGesture={p.onGesture} />
+                  <VolumeLine value={a.volume} muted={a.muted} onChange={(v) => patchAudio(a.id, { volume: v })} onGesture={p.onGesture} onTap={tapBlock({ kind: 'audio', id: a.id }, a.start, Math.min(a.end, len))} />
                   <span className={`edge l ${on ? 'bar' : ''}`} title="Drag to start its sound later or sooner" onPointerDown={dragAudio(a, 'l')} />
                   <span className={`edge r ${on ? 'bar' : ''}`} title="Drag to stop its sound sooner or later" onPointerDown={dragAudio(a, 'r')} />
                   {fadeMarks('audio', { id: a.id, ...audioFades(a, Math.min(a.end, len) - a.start) }, Math.min(a.end, len) - a.start)}
@@ -3425,7 +3435,7 @@ export function ProjectTimeline(p: Props) {
                 onPointerDown={dragMusic(m, 'move')}
               >
                 <span className="tl-text">♪ {soundTitle(m.sound, p.library)}</span>
-                <VolumeLine value={m.volume} max={1.5} onChange={(v) => patchMusic(m.id, { volume: v })} onGesture={p.onGesture} />
+                <VolumeLine value={m.volume} max={1.5} onChange={(v) => patchMusic(m.id, { volume: v })} onGesture={p.onGesture} onTap={tapBlock({ kind: 'music', id: m.id }, m.start, end)} />
                 <span className={`edge l ${on ? 'bar' : ''}`} title="Drag to start it later or sooner" onPointerDown={dragMusic(m, 'l')} />
                 <span className={`edge r ${on ? 'bar' : ''}`} title="Drag to stop it sooner or later" onPointerDown={dragMusic(m, 'r')} />
                 {fadeMarks('music', m, end - m.start)}
@@ -4266,7 +4276,7 @@ export function ClipThumb({ src, t }: { src: string; t: number }) {
 // it louder or quieter (Shift for finer steps), with the level shown while you drag. Its height
 // on the block is the volume, from silent at the bottom to `max` at the top. The whole drag is
 // one undo step. A muted one shows dashed.
-function VolumeLine(props: { value: number; max?: number; muted?: boolean; label?: string; onChange: (v: number) => void; onGesture?: (on: boolean) => void }) {
+function VolumeLine(props: { value: number; max?: number; muted?: boolean; label?: string; onChange: (v: number) => void; onGesture?: (on: boolean) => void; onTap?: (at: { clientX: number; altKey: boolean }) => void }) {
   const max = props.max ?? 1
   const [drag, setDrag] = useState<number | null>(null)
   const v = drag ?? props.value
@@ -4288,6 +4298,7 @@ function VolumeLine(props: { value: number; max?: number; muted?: boolean; label
     // 1% a pixel, at least (on a short block the line moves less than the pointer), Shift a quarter.
     const per = max / Math.max(100, box.height - 8)
     const v0 = live.current.value
+    const tap = { clientX: e.clientX, altKey: e.altKey }
     let y0 = e.clientY
     let base = v0
     let shift = e.shiftKey
@@ -4319,6 +4330,7 @@ function VolumeLine(props: { value: number; max?: number; muted?: boolean; label
       window.removeEventListener('pointerup', up)
       setDrag(null)
       live.current.onGesture?.(false)
+      if (last === v0) live.current.onTap?.(tap) // a click, not a drag: it picks the block
     }
     el.addEventListener('pointermove', mv)
     el.addEventListener('pointerup', up)

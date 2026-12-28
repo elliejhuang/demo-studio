@@ -30,6 +30,7 @@
     "test:worst": "node test/feel/worst.mjs",
     "test:sound": "node test/feel/sound.mjs",
     "test:group": "node test/feel/group.mjs",
+    "test:cut": "node test/feel/cut.mjs",
     "test:snap": "node test/feel/snap.mjs",
     "test:keys": "node test/feel/keys.mjs",
     "test:edge": "node test/feel/edge.mjs",
