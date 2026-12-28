@@ -7742,3 +7742,20 @@ aside li.active {
 .ptl .tl-lane.clip-audio .tl-block.caudio.on {
   z-index: 3;
 }
+
+/* The text pop-up's boldness slider: its name, the track, and the weight it's on. */
+.weight-field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0;
+  font-size: 13px;
+}
+.weight-field .range {
+  flex: 1;
+  min-width: 0;
+}
+.weight-field output {
+  width: 72px;
+  text-align: right;
+}

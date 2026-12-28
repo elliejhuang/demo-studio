@@ -12,6 +12,9 @@ const make = (more: Partial<TextOverlay>) => normalizeOverlay({ id: 'a', start: 
 
 test('normalizeOverlay keeps light, and clamps or drops tracking', () => {
   assert.equal(make({ weight: 'light' }).weight, 'light')
+  // Boldness saves a number (27 Dec 2026).
+  assert.deepEqual([make({ weight: 500 }).weight, make({ weight: 5 }).weight, make({ weight: 2000 }).weight, make({ weight: NaN }).weight], [500, 100, 900, 'bold'])
+  assert.deepEqual([overlayCss(make({ weight: 200 })).fontWeight, overlayCss(make({ weight: 'regular' })).fontWeight], [200, 450])
   assert.equal(make({ tracking: 0.3 }).tracking, 0.3)
   assert.equal(make({ tracking: 2 }).tracking, 0.5)
   // tighter than usual is allowed since 26 Dec 2026 (titles read as too spaced out), down to -0.05
@@ -91,11 +94,13 @@ test('review.mjs apply: takes light and tracking 0 to 0.5, refuses anything else
       fs.writeFileSync(path.join(root, 'projects/.review/P.json'), JSON.stringify({ ...proj, edit: { ...proj.edit, overlays } }))
       return run('apply')
     }
-    for (const bad of [{ weight: 'thin' }, { tracking: -0.1 }, { leading: 0.5 }, { leading: '1' }, { tracking: 0.6 }, { tracking: '0.2' }]) {
+    for (const bad of [{ weight: 'thin' }, { weight: 50 }, { tracking: -0.1 }, { leading: 0.5 }, { leading: '1' }, { tracking: 0.6 }, { tracking: '0.2' }]) {
       const r = apply(bad)
       assert.notEqual(r.status, 0, JSON.stringify(bad))
       assert.match(r.stderr, new RegExp(`\\.${Object.keys(bad)[0]} must be`))
     }
+    // A number is fine: only the other thing wrong here is named.
+    assert.doesNotMatch(apply({ weight: 500, leading: 0.5 }).stderr, /\.weight must be/)
     const ok = apply({ weight: 'light', tracking: 0.3 })
     assert.equal(ok.status, 0, ok.stderr)
     const shown = run('show')

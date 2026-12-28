@@ -117,7 +117,7 @@ In the **Edit** tab, **T** puts a label in the middle of the video at the playhe
 
 - Drag the text on the video to move it, anywhere in the frame: over the recording or out in the padding around it (a little of it always stays inside the frame). It snaps lightly to the frame's edges and centre lines, the recording area's edges, the pictures' edges and middles and the other text, with a thin purple line; Option or ⌘ skips snapping. Pictures and boxes snap to text the same way. Double-click it to change the words there.
 - Drag its block along the **Text** lane to move it in time (across clips too), or drag the block's edges to choose when it shows and goes.
-- Click the block (or the text) for its pop-up: the words, a look (Plain, Dark label, Light label), alignment, bold, colour (white, black, purple, orange, blue or any colour from the last swatch), **Shadow** on or off, size and fades.
+- Click the block (or the text) for its pop-up: the words, a look (Plain, Dark label, Light label), alignment, **Boldness** (a slider that stops at each weight the font has, from Ultra light to Black), colour (white, black, purple, orange, blue or any colour from the last swatch), **Shadow** on or off, size and fades.
 - Delete removes it; ⌘Z undoes any of these.
 
 Text stays put on the frame when the video zooms, and keeps its place when you change the shape or padding. It's drawn into the MP4 exactly as you see it.

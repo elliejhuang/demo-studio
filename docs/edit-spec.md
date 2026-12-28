@@ -317,7 +317,7 @@ Like transitions, these are drawn by the editor's page, so the export carries th
   "text": "Upload your photo",  // \n starts a new line
   "x": 0.5, "y": 0.88,          // 0 to 1 across and down the recording area (below 0 or past 1: out in the frame's padding)
   "size": 3,                    // text height, % of the recording area's width
-  "weight": "bold",             // light | regular | bold
+  "weight": "bold",             // light | regular | bold, or a number from 100 to 900
   "tracking": 0.3,              // letter spacing in em, -0.05 to 0.5 (optional; left out: 0)
   "leading": 1.04,              // line height, 0.9 to 1.6 times the size (optional; left out: 1.2)
   "font": "Helvetica Neue",     // a font family on this Mac (optional; left out: the system font)
@@ -337,7 +337,7 @@ Like transitions, these are drawn by the editor's page, so the export carries th
 Only `id`, `start`, `end`, `text`, `x` and `y` are required; anything else left out gets the default shown above.
 
 - **Where it sits.** `y` is the middle of the text. `x` is its left edge, middle or right edge, by `align`, so left-aligned text grows to the right of `x`. Because `x`, `y` and `size` are measured against the recording area, an overlay stays in the same place on the recording when you change the shape, padding or export size. Text isn't held inside the recording area: it can go anywhere in the frame, padding included, so `x` and `y` run from the frame's left and top edges (below 0 when there's padding) to its right and bottom edges (past 1), the same range `show` gives for boxes. Dragging it on the video keeps a little of it inside the frame.
-- **Weight.** `light` is a thin face (CSS 300), `regular` 450 and `bold` 650. A light Name and place title has a light second line too.
+- **Weight.** `light` is a thin face (CSS 300), `regular` 450 and `bold` 650. A number is a CSS weight, 100 (thinnest) to 900; a font draws the nearest one it has. The editor's **Boldness** slider saves a number. A light Name and place title has a light second line too.
 - **Letter spacing.** `tracking` adds space between letters, in em (0.3 is a wide, airy label, -0.02 a slightly tighter one). The space that would trail the last letter is allowed for, so centred and right-aligned text stays where it is.
 - **Zoom.** Overlays are pinned to the frame: a zoom moves and enlarges the recording under the text, but the text keeps its place and size. The preview and the export draw them the same way.
 - **When it shows.** `start` and `end` are project time: the text is on screen for exactly that stretch of the finished video, fading in and out over `fadeIn` and `fadeOut` seconds.

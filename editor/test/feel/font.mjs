@@ -30,10 +30,18 @@ try {
   for (const f of list) { const [a, b, c, d] = await wide(f); if (a === b && c === d) missing.push(f) }
   ok('every font offered is on this Mac', !missing.length, missing.length ? `missing ${missing}` : `${list.length} fonts`)
   ok('starts on the system font', (await pick.inputValue()) === '' && /^(system-ui|-apple-system|BlinkMacSystemFont)/.test(before), before)
-  // Light has to look different from regular, or its button is off. Drawn and compared pixel by pixel for every font offered.
-  const same = await page.evaluate((list) => list.filter((f) => { const draw = (w) => { const c = document.createElement('canvas'); c.width = 900; c.height = 120; const x = c.getContext('2d'); x.font = `${w} 80px "${f}"`; x.fillText('Opening title, 1–3 pm', 4, 90); return c.toDataURL() }; return draw(300) === draw(400) }), list), light = page.locator('.text-pop').getByRole('button', { name: 'Light', exact: true }), off = []
-  for (const f of list) { await pick.selectOption(f); await until(async () => (await pick.inputValue()) === f); if (await light.isDisabled()) off.push(f) }
-  ok('Light is off for exactly the fonts without one', same.join() === off.join(), `no light: ${same.join(', ')}; button off: ${off.join(', ')}`)
+  // Boldness: a stop for each weight the font really has, drawn and compared pixel by pixel for every font offered.
+  const bold = page.locator('.text-pop').getByRole('slider', { name: 'Boldness', exact: true }), off = [], stops = []
+  const faces = await page.evaluate((list) => list.map((f) => new Set([100, 200, 300, 400, 500, 600, 700, 800, 900].map((w) => { const c = document.createElement('canvas'); c.width = 900; c.height = 120; const x = c.getContext('2d'); x.font = `${w} 80px "${f}"`; x.fillText('Opening title, 1–3 pm', 4, 90); return c.toDataURL() })).size), list)
+  for (const [i, f] of list.entries()) { await pick.selectOption(f); await until(async () => (await pick.inputValue()) === f); const n = +(await bold.getAttribute('max')) + 1; stops.push(`${f} ${n}`); if (n !== faces[i]) off.push(`${f}: ${n} stops, ${faces[i]} weights`) }
+  ok('Boldness has one stop for each weight a font has', !off.length, off.join('; ') || stops.join(', '))
+  await pick.selectOption('Helvetica Neue'); await until(async () => (await pick.inputValue()) === 'Helvetica Neue')
+  const heavy = () => text.evaluate((e) => getComputedStyle(e).fontWeight), names = []
+  await bold.focus(); await page.keyboard.press('Home')
+  for (let i = 0; i <= +(await bold.getAttribute('max')); i++) { names.push(`${await bold.getAttribute('aria-valuetext')} ${await heavy()}`); await page.keyboard.press('ArrowRight') }
+  ok('sliding it makes the text on the video bolder, stop by stop', names.join() === 'Ultra light 100,Thin 200,Light 300,Regular 400,Medium 500,Bold 700', names.join(', '))
+  await page.keyboard.press('ArrowLeft'); ok('it is saved', await until(() => saved().weight === 500), saved().weight)
+  if (process.env.FONT_SHOT) await page.screenshot({ path: process.env.FONT_SHOT.replace('.png', '-bold.png') })
   await pick.selectOption('Helvetica')
   ok('the text on the video changes', await until(async () => /^"?Helvetica"?,/.test(await face())), await face())
   ok('it is saved', await until(() => saved().font === 'Helvetica'), JSON.stringify(saved().font))

@@ -400,7 +400,7 @@ function problems(spec, current, media) {
       // Text can go anywhere in the frame, out into the padding too (like boxes).
       if (!inRange(o.x, F.x0, F.x1) || !inRange(o.y, F.y0, F.y1)) out.push(`${at} needs x and y inside the frame (x from ${F.x0} to ${F.x1}, y from ${F.y0} to ${F.y1}; 0 to 1 is the recording area)`)
       if (o.preset !== undefined && !(o.preset in TEXT.presets)) out.push(`${at}.preset must be one of ${Object.keys(TEXT.presets).join(', ')}`)
-      if (o.weight !== undefined && !TEXT.weights.includes(o.weight)) out.push(`${at}.weight must be one of ${TEXT.weights.join(', ')}`)
+      if (o.weight !== undefined && !TEXT.weights.includes(o.weight) && !inRange(o.weight, 100, 900)) out.push(`${at}.weight must be one of ${TEXT.weights.join(', ')}, or a number from 100 (thinnest) to 900`)
       if (o.tracking !== undefined && !inRange(o.tracking, -0.05, 0.5)) out.push(`${at}.tracking must be -0.05 to 0.5 (letter spacing in em), or left out`)
       if (o.leading !== undefined && !inRange(o.leading, 0.9, 1.6)) out.push(`${at}.leading must be 0.9 to 1.6 (line height), or left out`)
       if (o.font !== undefined && !(typeof o.font === 'string' && /^[\p{L}\p{N}][\p{L}\p{N} .-]{0,59}$/u.test(o.font))) out.push(`${at}.font must be a font's family name (letters, numbers, spaces, dots and dashes), or left out`)
