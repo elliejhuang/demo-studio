@@ -12,7 +12,7 @@ import { drawnFrom, type DrawnFrom } from './drawnFrom'
 import { firstUse, loaded, nextSeek, putUp, SEEK_SLACK, seekLatest, seekTo } from './seek'
 import { framesWhilePlaying } from './frames'
 
-import { AudioEngine, audioPlan, clipGainAt, normalizeMusic, OverhangPlayer, type AudioPlan, type ClickSound, type LibraryItem, type SoundCue, type SoundId } from './audio'
+import { AudioEngine, audioPlan, clipGainAt, normalizeMusic, OverhangPlayer, sourceGainAt, type AudioPlan, type ClickSound, type LibraryItem, type SoundCue, type SoundId } from './audio'
 import { AudioPanel, type ClicksSetting } from './AudioPanel'
 import { fmt, frameTimes, inSection, normalizeTrim, outputTime, rateAt, uncut, type EditState, type Section, type SpeedSection } from './edit'
 import { importFile, MEDIA_HINT, pickMedia } from './importing'
@@ -50,6 +50,7 @@ import {
   zoomsOn,
   type Layout,
 } from './sequence.js'
+import { copyGroup, isGroup, moveGroup } from './groupSel'
 import { pickedOf, selIds, toggleSel, togglePick, zoomOfSel, type Sel } from './Timeline'
 import { anchorShift, normalizeOverlay, overlayOpacity, TEXT_TEMPLATES, type TextOverlay } from './overlay'
 import { TextLayer } from './TextLayer'
@@ -1232,14 +1233,16 @@ export function Preview({
         playMul(),
       )
     if (!exportMode) {
-      const plays = clipAudioPlays((planRef.current.sources ?? []).filter((x): x is typeof x & { id: string } => typeof (x as { id?: unknown }).id === 'string'))
+      const own = (planRef.current.sources ?? []).filter((x): x is typeof x & { id: string } => typeof (x as { id?: unknown }).id === 'string')
+      const plays = clipAudioPlays(own)
+      const fades = new Map(own.map((s) => [s.id, (t: number) => sourceGainAt(s, t)]))
       const vol = new Map(plays.map((o) => [o.key, o.volume]))
       detached.current!.update(
         { overhangs: plays },
         T,
         playingRef.current,
         (o) => (o.file ? `/recordings/${encodeURIComponent(o.media)}/${encodeURIComponent(o.file)}` : mediaSrc(o.media, infoOf(o.media).data)),
-        (o, t) => (vol.get((o as { key?: string }).key ?? '') ?? 1) * masterGainAt(t, doc.fades, lay.total),
+        (o, t) => (vol.get((o as { key?: string }).key ?? '') ?? 1) * (fades.get((o as { key?: string }).key ?? '')?.(t) ?? 1) * masterGainAt(t, doc.fades, lay.total),
         playMul(),
       )
     }
@@ -1580,6 +1583,12 @@ export function Preview({
   // paste. It also sets Changes requested and saves straight away, for the watcher if one is running.
   const [handed, setHanded] = useState<{ text: string; ok: boolean } | null>(null)
   const asText = commentsText(name, openComments)
+  // The done ones all go at once: one undo step, and the message offers it.
+  const clearDone = () => {
+    lastChangeAt.current = 0
+    setComments((cs) => cs.filter((c) => !c.resolved))
+    showToast('Cleared the done comments', [{ label: 'Undo', onPick: undo }])
+  }
   const copyComments = async () => {
     if (!openComments.length) return
     saveSoon.current = true
@@ -2405,7 +2414,12 @@ export function Preview({
     const { doc, lay, selected: sel } = live.current
     const d = frames / fpsRef.current
     const total = lay.total
-    if (sel?.kind === 'text') {
+    if (isGroup(sel)) {
+      const to = moveGroup(doc, sel, d, total)
+      setProject(() => to.edit)
+      setLayers(() => to.layers)
+      setMarkers(() => to.markers)
+    } else if (sel?.kind === 'text') {
       setProject((e) => ({ ...e, overlays: e.overlays.map((o) => (o.id === sel.id ? { ...o, ...shiftSpan(o.start, o.end, d, 0, total) } : o)) }))
     } else if (sel?.kind === 'sound') {
       setProject((e) => ({ ...e, sounds: e.sounds.map((x) => (x.id === sel.id ? { ...x, t: shiftPoint(x.t, d, 0, Math.max(0, total - 0.05)) } : x)) }))
@@ -2546,6 +2560,7 @@ export function Preview({
   const [hasCopy, setHasCopy] = useState(false)
   const copyOf = (sel: Sel | null): Copied | null => {
     if (!sel) return null
+    if (isGroup(sel)) return copyGroup(live.current.doc.edit, sel)
     const { doc } = live.current
     const some = <T,>(items: T[]) => (items.length ? items : null)
     if (sel.kind === 'text') {
@@ -4993,6 +5008,11 @@ export function Preview({
               {openComments.length > 0 && (
                 <button className="btn primary send-agent" onClick={() => void copyComments()} title="Copy every open comment as text, with its time">
                   Copy for Claude ({openComments.length})
+                </button>
+              )}
+              {comments.length > openComments.length && (
+                <button className="btn clear-done" onClick={clearDone} title="Delete every comment that's marked done">
+                  Clear done ({comments.length - openComments.length})
                 </button>
               )}
             </div>

@@ -1838,7 +1838,11 @@ details.fold > summary h3 {
   height: 28px;
 }
 .comments .panel-head {
+  gap: 6px;
   margin-bottom: 6px;
+}
+.comments .panel-head h3 {
+  margin-right: auto;
 }
 .panel-head h3 .count {
   margin-left: 4px;
@@ -6667,6 +6671,26 @@ details.more > .fields {
   transform: translateX(-100%);
 }
 
+/* The selected clip's length: in its corner, or just above one too narrow to hold it. */
+.ptl-len {
+  position: absolute;
+  top: 5px;
+  z-index: 3;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: rgba(22, 22, 26, 0.72);
+  color: #fff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ptl-len.out {
+  top: -22px;
+  background: rgba(20, 20, 28, 0.92);
+}
+
 /* ---- Polish pass (Jaezen references; see test/feel/polish.mjs) ----------
    Controls ease between states in 150ms, ease-out, never overshooting. Menus enter with opacity
    and a small scale from their top edge. One solid-purple button per screen (Export); Import
@@ -7690,8 +7714,8 @@ aside li.active {
   background: #fff;
   box-shadow: 0 0 0 1.5px #1f9a68;
 }
-.tl-block.music:hover .fade-dot,
-.tl-block.music.on .fade-dot {
+.tl-block:hover > .fade-dot,
+.tl-block.on > .fade-dot {
   opacity: 1;
 }
 .ptl-joins {

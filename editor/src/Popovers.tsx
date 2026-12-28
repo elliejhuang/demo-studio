@@ -1,3 +1,4 @@
+import { audioFades, type ClipAudio } from './detach'
 import { useState } from 'react'
 import { BUILTIN_SOUNDS, soundTitle, type LibraryItem, type MusicTrack, type SoundCue } from './audio'
 import { PlayButton } from './AudioPanel'
@@ -49,6 +50,26 @@ export function SoundPopover(props: {
       </div>
       <div className="pop-fields">
         <Slider label="Volume" value={Math.round(cue.volume * 100)} min={0} max={200} step={10} unit="%" onChange={(v) => props.onChange({ volume: Math.round(v) / 100 })} />
+      </div>
+    </div>
+  )
+}
+
+// Sound taken off a clip: its volume and its fades (the dots on its block do the same).
+export function ClipAudioPopover(props: { audio: ClipAudio; name: string; style: React.CSSProperties; onChange: (patch: Partial<ClipAudio>) => void }) {
+  const { audio, onChange } = props
+  const ref = useReveal(props.style)
+  const most = Math.max(0, Math.floor((audio.end - audio.start) * 10) / 10)
+  const { fadeIn, fadeOut } = audioFades(audio, audio.end - audio.start)
+  return (
+    <div className="tl-pop" style={props.style} ref={ref}>
+      <div className="pop-head">
+        <strong>{props.name}</strong>
+      </div>
+      <div className="pop-fields">
+        <Slider label="Volume" value={Math.round(audio.volume * 100)} min={0} max={100} step={5} unit="%" onChange={(v) => onChange({ volume: Math.round(v) / 100 })} />
+        <Slider label="Fade in" value={fadeIn} min={0} max={Math.min(10, most)} step={0.1} unit="s" onChange={(v) => onChange({ fadeIn: v || undefined })} />
+        <Slider label="Fade out" value={fadeOut} min={0} max={Math.min(10, most)} step={0.1} unit="s" onChange={(v) => onChange({ fadeOut: v || undefined })} />
       </div>
     </div>
   )

@@ -9,10 +9,12 @@ import { MIN_GLIDE, resolveZoom, ZOOM_MAX, ZOOM_MIN, type PanPoint, type Zoom, t
 // two tiles (id: the key of the tile after it). Clips and layers can be picked several at a time
 // (Shift- or ⌘-click): `ids` lists them all, `id` is the one pressed last.
 export type Sel = {
-  kind: 'zoom' | 'pan' | 'speed' | 'click' | 'key' | 'sound' | 'music' | 'text' | 'clip' | 'marker' | 'layer' | 'join' | 'mask' | 'audio'
+  kind: 'zoom' | 'pan' | 'speed' | 'click' | 'key' | 'sound' | 'music' | 'text' | 'clip' | 'marker' | 'layer' | 'join' | 'mask' | 'audio' | 'many'
   id: string
   clip?: string
   ids?: string[]
+  // kind 'many': things of different kinds picked together (see groupSel.ts).
+  items?: Sel[]
   // Picked on the video together with `ids`, of the other kind (an After label and the picture it
   // labels): text and layers can be moved as one group on the canvas.
   mix?: { kind: 'text' | 'layer'; ids: string[] }
@@ -24,6 +26,7 @@ export const selIds = (sel: Sel | null, kind: 'clip' | 'layer'): string[] => (se
 // Everything of one kind that is picked on the video: the selection's own ids, plus the ones picked
 // with it from the other kind.
 export const pickedOf = (sel: Sel | null, kind: 'text' | 'layer'): string[] => [
+  ...(sel?.kind === 'many' ? (sel.items ?? []).filter((x) => x.kind === kind).map((x) => x.id) : []),
   ...(sel?.kind === kind ? (sel.ids?.length ? sel.ids : [sel.id]) : []),
   ...(sel?.mix?.kind === kind ? sel.mix.ids : []),
 ]

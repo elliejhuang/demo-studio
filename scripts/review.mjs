@@ -466,6 +466,7 @@ function problems(spec, current, media) {
         if (!inRange(c.offset, 0, rec.video.duration)) out.push(`${at}.offset must be inside its recording (0 to ${rec.video.duration})`)
         if (!inRange(c.rate, 0.1, 16)) out.push(`${at}.rate must be between 0.1 and 16`)
         if (!inRange(c.volume, 0, 1)) out.push(`${at}.volume must be between 0 and 1`)
+        for (const k of ['fadeIn', 'fadeOut']) if (c[k] !== undefined && !inRange(c[k], 0, c.end - c.start)) out.push(`${at}.${k} must be between 0 and its length, or left out (no fade)`)
         if (c.muted !== undefined && c.muted !== true) out.push(`${at}.muted must be true, or left out (it plays)`)
         if (c.track !== undefined && !['mic', 'system'].includes(c.track)) out.push(`${at}.track must be mic or system (a take's sound file), or left out (the video's own sound)`)
       })
@@ -642,7 +643,7 @@ if (cmd === 'list') {
           ...(m.keys ? { keys: m.keys } : {}),
         })),
         // Clips' sound detached into blocks: each plays its recording from `recordingFrom` at `rate`.
-        clipAudio: (spec.edit.audio ?? []).map((c) => ({ id: c.id, media: c.media, plays: { from: c.start, to: c.end }, recordingFrom: c.offset, rate: c.rate, volume: c.volume, ...(c.muted ? { muted: true } : {}), ...(c.track ? { track: c.track } : {}) })),
+        clipAudio: (spec.edit.audio ?? []).map((c) => ({ id: c.id, media: c.media, plays: { from: c.start, to: c.end }, recordingFrom: c.offset, rate: c.rate, volume: c.volume, ...(c.fadeIn ? { fadeIn: c.fadeIn } : {}), ...(c.fadeOut ? { fadeOut: c.fadeOut } : {}), ...(c.muted ? { muted: true } : {}), ...(c.track ? { track: c.track } : {}) })),
         finish: {
           fades: spec.fades ?? {},
           loudness: spec.loudness !== false ? 'evened out to -14 LUFS on export' : 'as mixed',

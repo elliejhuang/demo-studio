@@ -242,6 +242,7 @@ Each layer with sound (see Layers) plays its own stretch from its `start`, at it
     "offset": 12.5,                // seconds into the recording where it starts
     "rate": 1,                     // the clip's speed over that stretch (0.1 to 16)
     "volume": 1,                   // 0 to 1
+    "fadeIn": 0.5, "fadeOut": 1,   // optional: seconds it takes to come up and to go
     "muted": true,                 // optional
     "track": "mic"                 // optional: a take's mic.wav or system.wav instead of the video's sound
   }

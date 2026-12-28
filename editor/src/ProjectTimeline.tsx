@@ -3,15 +3,15 @@ import { useRowHeights } from './tallLayout'
 import { createPortal, flushSync } from 'react-dom'
 import { musicEnd, soundTitle, type LibraryItem, type MusicItem, type SoundCue } from './audio'
 import { tilesOf, type ClipState, type Tile } from './clipOps'
-import { fmt, normalizeTrim, subtractRange, type EditState, type SpeedSection } from './edit'
+import { fmt, lenText, normalizeTrim, subtractRange, type EditState, type SpeedSection } from './edit'
 import { MEDIA_ACCEPT } from './importing'
 import { aspectOf, filmSlots, frameHeight, frameNow, frameStep, nearestFrame, requestFrame } from './frames'
 import type { TextOverlay } from './overlay'
 import { MASK_TITLES, shiftMask, type MaskBox } from './masks'
 import type { CaptionPopProps } from './CaptionsPanel'
-import { LAYER_POP_W, LayerPopover, MASK_POP_W, MaskPopover, MusicPopover, SoundPopover, TEXT_POP_W, TextPopover, type LayerInfo } from './Popovers'
+import { ClipAudioPopover, LAYER_POP_W, LayerPopover, MASK_POP_W, MaskPopover, MusicPopover, SoundPopover, TEXT_POP_W, TextPopover, type LayerInfo } from './Popovers'
 import { freeTrack, inSection, isHiddenClick, layoutBoxes, projectTime, recordingTimeAt, shownClicks, clickZooms, type Layout } from './sequence.js'
-import { dropEmpty, MIN_TOTAL, round3, selIds, SpeedPopover, toggleSel, useReveal, ZoomPopover, zoomOfSel, type Sel } from './Timeline'
+import { dropEmpty, MIN_TOTAL, round3, selIds, SpeedPopover, useReveal, ZoomPopover, zoomOfSel, type Sel } from './Timeline'
 import type { Layer, LayerLayout, Marker, ProjectEdit } from './types'
 import { focusAt as panFocusAt, newId, panTimes, resolveZoom, zoomFits, zoomRoom, zoomsHit, zoomSpan, type ClickPoint, type PanPoint, type Zoom, type ZoomSettings } from './zoom'
 import { shortcutLetter, typingIn } from './keys'
@@ -23,7 +23,8 @@ import { chapters, chapterTime } from './chapters'
 import { isHiddenKey, parseKeyId, trackSound, withTrackSound, type KeyPress, type TrackSource } from './recorder'
 import { KeyPopover, KeyTicks, TakeSoundRows } from './RecorderTimeline'
 import { insertRow, readOrder, ROW_IDS, ROW_NAMES, sameOrder, ORDER_KEY, type RowId } from './rows'
-import { volumeLabel, type ClipAudio } from './detach'
+import { audioFades, volumeLabel, type ClipAudio } from './detach'
+import { canGroup, dropFromEdit, isGroup, isPicked, itemsOf, moveGroup, ownTracks, pickKey, selOf, toggleItem, unpickKey, type GroupDoc } from './groupSel'
 import { GAP_FRAME, gapSnap } from './gapSnap'
 import type { PlayClock } from './playClock'
 import { STRIP_H } from './stripFrames'
@@ -42,6 +43,7 @@ const MIN_WIN = 1 // the closest you can zoom the timeline, in seconds (closer o
 // Vertical layout. The rows take these heights inline, so drags and pop-ups always know them.
 const RULER_H = 28
 const LANE_GAP = 6
+const LEN_FITS = 120 // px: a selected clip this wide holds its length; a narrower one shows it just above
 const OV_H = 28 // a Clips 2+ block (a layer) is a title-label strip, about a third of a clip's height
 const OV_ROW = OV_H + LANE_GAP // one overlay track: a block, and a gap
 const OV_EMPTY = OV_H // the empty overlay track shown before there are any layers
@@ -201,6 +203,13 @@ type Drag = (
   | { kind: 'layer'; id: string; zone: 'main'; to: number }
 ) & { out?: boolean }
 
+// How long the selected clip is. `left` and `px` are where the clip sits in the `view` px on screen, so the
+// tag stays in sight when the clip starts off the left, or is a sliver at the right.
+function LenTag({ s, left, px, view }: { s: number; left: number; px: number; view: number }) {
+  if (px >= LEN_FITS) return <span className="ptl-len" style={{ left: Math.min(Math.max(0, -left), px - LEN_FITS) + 19 }}>{lenText(s)}</span>
+  return <span className="ptl-len out" style={left + 64 > view ? { right: 0 } : { left: Math.max(0, -left) }}>{lenText(s)}</span>
+}
+
 export function ProjectTimeline(p: Props) {
   const { total, project, setProject, selected, setSelected, clips, lay, zoom: defaults } = p
   const { MAIN_H, LANE_H } = useRowHeights() // taller in a tall window
@@ -344,6 +353,10 @@ export function ProjectTimeline(p: Props) {
 
   // ---- Where things are ---------------------------------------------------------------
   const tiles = useMemo(() => tilesOf(clips, lay), [clips, lay])
+  // Everything picked, of any kind, for the highlights (a set: every block asks on every draw).
+  const pickedKeys = useMemo(() => new Set(itemsOf(selected).map(pickKey)), [selected])
+  const has = (kind: Sel['kind'], id: string, clip?: string) => pickedKeys.has(pickKey({ kind, id, clip }))
+  const grouped = isGroup(selected)
   const selKeys = selIds(selected, 'clip')
   const selLayerIds = selIds(selected, 'layer')
   const slotStart = (i: number) => lay.slots[i]?.start ?? 0
@@ -543,7 +556,7 @@ export function ProjectTimeline(p: Props) {
     )
   }
   // Drag from an empty part of the timeline (or with Shift or ⌘ held, from anywhere on the clips) to draw a box: every clip it
-  // touches is selected, or the layers when it touches only those. Shift or ⌘ adds to what's selected; Esc puts it back.
+  // and block it touches is selected, whatever row it's on. Shift or ⌘ adds to what's selected; Esc puts it back.
   // A press without a drag does what it did before. The box is drawn straight on the page, not through React.
   const pressed = useRef<{ time: number; sel: Sel | null }>({ time: 0, sel: null })
   const boxRef = useRef<HTMLDivElement>(null)
@@ -552,9 +565,8 @@ export function ProjectTimeline(p: Props) {
     if (e.button !== 0 || focusView || !root) return
     const { time, sel } = pressed.current
     const add = e.shiftKey || e.metaKey
-    const found = (q: string, of: 'key' | 'id') => [...root.querySelectorAll<HTMLElement>(q)].map((el) => ({ id: el.dataset[of]!, r: el.getBoundingClientRect() }))
-    const tileBoxes = found('.ptl-clip', 'key')
-    const layerBoxes = found('.tl-block.layer', 'id')
+    const boxes = [...root.querySelectorAll<HTMLElement>('[data-pick]')].map((el) => ({ item: unpickKey(el.dataset.pick!), r: el.getBoundingClientRect() }))
+    const kept = add ? itemsOf(sel).filter(canGroup) : []
     const r = root.getBoundingClientRect()
     const x0 = e.clientX
     const y0 = e.clientY
@@ -573,13 +585,14 @@ export function ProjectTimeline(p: Props) {
         const [t, b] = [Math.min(inRows(y0), inRows(my)), Math.max(inRows(y0), inRows(my))]
         const el = boxRef.current
         if (el) Object.assign(el.style, { display: 'block', left: `${l - r.left}px`, top: `${t - r.top}px`, width: `${rt - l}px`, height: `${b - t}px` })
-        const hits = (all: typeof tileBoxes) => all.filter((x) => x.r.right > l && x.r.left < rt && x.r.bottom > t && x.r.top < b).map((x) => x.id)
-        const tileHits = hits(tileBoxes)
-        const kind = tileHits.length || (add && selIds(sel, 'clip').length) ? 'clip' : 'layer'
-        const ids = [...new Set([...(add ? selIds(sel, kind) : []), ...(kind === 'clip' ? tileHits : hits(layerBoxes))])]
-        if (`${kind}:${ids}` === shown) return
-        shown = `${kind}:${ids}`
-        setSelected(!ids.length ? null : ids.length > 1 ? { kind, id: ids[0], ids } : { kind, id: ids[0] })
+        // Markers sit in the ruler, above the rows: a box dragged up into it picks those too.
+        const up = Math.min(y0, my) < r.top + RULER_H ? Math.min(y0, my) : t
+        const hits = boxes.filter((x) => x.r.right > l && x.r.left < rt && x.r.bottom > (x.item.kind === 'marker' ? up : t) && x.r.top < b).map((x) => x.item)
+        const all = new Map([...kept, ...hits].map((x) => [pickKey(x), x]))
+        const now = [...all.keys()].join()
+        if (now === shown) return
+        shown = now
+        setSelected(selOf([...all.values()], true))
       },
       () => {
         if (boxRef.current) boxRef.current.style.display = 'none'
@@ -1293,11 +1306,12 @@ export function ProjectTimeline(p: Props) {
     if (e.shiftKey || e.metaKey) {
       e.preventDefault()
       e.stopPropagation()
-      setSelected(toggleSel(live.current.selected, 'clip', t.key))
+      setSelected(toggleItem(live.current.selected, { kind: 'clip', id: t.key }))
       p.onFocusClip(t.clip.id)
       return boxSelect(e)
     }
-    const group = selIds(live.current.selected, 'clip')
+    // Picked with other things, the clips move on their own: what's on them goes along with its footage.
+    const group = itemsOf(live.current.selected).flatMap((x) => (x.kind === 'clip' ? [x.id] : []))
     if (group.length > 1 && group.includes(t.key)) return pressGroup(t, group, e)
     const x0 = e.clientX
     const y0 = e.clientY
@@ -1686,6 +1700,7 @@ export function ProjectTimeline(p: Props) {
   // press twice quickly to open it on a closer timeline.
   const pressZoom = (i: number, z: Zoom) => (e: React.PointerEvent) => {
     const c = clips[i]
+    if ((e.shiftKey || e.metaKey) && pressPicked({ kind: 'zoom', id: z.id, clip: c.id }, 0, e)) return
     const x0 = e.clientX
     const down = { clientX: e.clientX, altKey: e.altKey }
     const p0 = P(i, z.t)
@@ -1853,6 +1868,7 @@ export function ProjectTimeline(p: Props) {
   // edge stays under the pointer even though the block plays faster or slower than the rest.
   const dragSpeed = (i: number, s: SpeedSection, mode: 'move' | 'l' | 'r') => (e: React.PointerEvent) => {
     const c = clips[i]
+    if (mode === 'move' && (e.shiftKey || e.metaKey) && pressPicked({ kind: 'speed', id: s.id, clip: c.id }, 0, e)) return
     setSelected({ kind: 'speed', id: s.id, clip: c.id })
     const pos = speedPos(i, s)
     if (!pos) return
@@ -1899,10 +1915,67 @@ export function ProjectTimeline(p: Props) {
     )
   }
 
+  // ---- Several things at once ----------------------------------------------------------------
+  // A right-click on a block that isn't picked picks it; on one of several, they all stay picked.
+  const pressRight = (item: Sel, e: React.PointerEvent) => {
+    e.stopPropagation() // the row behind would clear what's picked
+    if (!isPicked(live.current.selected, item.kind, item.id)) setSelected(item)
+  }
+  // Shift- or ⌘-click on a block picks it with the others, or takes it out. Pressing one of several
+  // picked blocks and dragging moves them all together, keeping their timing to each other (clips,
+  // zooms and speed sections stay with the footage); without a drag, it picks just that one.
+  // Returns whether it took the press.
+  const pressPicked = (item: Sel, start: number, e: React.PointerEvent) => {
+    const sel = live.current.selected
+    if (e.shiftKey || e.metaKey) {
+      e.preventDefault()
+      e.stopPropagation()
+      blurField()
+      setSelected(toggleItem(sel, item))
+      return true
+    }
+    if (!isGroup(sel) || !isPicked(sel, item.kind, item.id, item.clip)) return false
+    const doc = { edit: project, layers: p.layers, markers: p.markers }
+    const put = (x: GroupDoc) => {
+      setProject(() => x.edit)
+      p.setLayers(() => x.layers)
+      p.setMarkers(() => x.markers)
+    }
+    const x0 = e.clientX
+    const rect = ref.current!.getBoundingClientRect()
+    let moved = false
+    let cancelled = false
+    p.onSeek(start)
+    track(
+      e,
+      (x) => {
+        if (!moved && Math.abs(x - x0) < 4) return
+        moved = true
+        const to = moveGroup(doc, sel, ((x - x0) / rect.width) * vlen, len)
+        put(to)
+        p.onSeek(clamp(start + to.d, 0, len))
+      },
+      () => {
+        if (!moved) return setSelected(item)
+        if (cancelled) return
+        const ids = new Set(itemsOf(sel).filter((x) => x.kind === 'layer').map((x) => x.id))
+        if (ids.size) p.setLayers((ls) => ownTracks(ls, ids))
+      },
+      () => {
+        cancelled = true
+        if (moved) put(doc)
+        p.onSeek(start)
+      },
+    )
+    return true
+  }
+
   // ---- Text and sounds -------------------------------------------------------------------
   const patchText = (id: string, patch: Partial<TextOverlay>) =>
     setProject((x) => ({ ...x, overlays: x.overlays.map((o) => (o.id === id ? { ...o, ...patch } : o)) }))
   const dragText = (o: TextOverlay, mode: 'move' | 'l' | 'r') => (e: React.PointerEvent) => {
+    if (e.button !== 0) return pressRight({ kind: 'text', id: o.id }, e)
+    if (mode === 'move' && pressPicked({ kind: 'text', id: o.id }, o.start, e)) return
     setSelected({ kind: 'text', id: o.id })
     const orig = { start: o.start, end: o.end }
     const span = orig.end - orig.start
@@ -1926,6 +1999,8 @@ export function ProjectTimeline(p: Props) {
   }
   // Blur and spotlight boxes sit in the Text lane and move like text.
   const dragMask = (m: MaskBox, mode: 'move' | 'l' | 'r') => (e: React.PointerEvent) => {
+    if (e.button !== 0) return pressRight({ kind: 'mask', id: m.id }, e)
+    if (mode === 'move' && pressPicked({ kind: 'mask', id: m.id }, m.start, e)) return
     setSelected({ kind: 'mask', id: m.id })
     const span = m.end - m.start
     const snapTo = mode === 'move' ? (t: number) => t : snapper()
@@ -1950,6 +2025,8 @@ export function ProjectTimeline(p: Props) {
   }
   const dragSound = (c: SoundCue) => (e: React.PointerEvent) => {
     e.stopPropagation()
+    if (e.button !== 0) return pressRight({ kind: 'sound', id: c.id }, e)
+    if (pressPicked({ kind: 'sound', id: c.id }, c.t, e)) return
     setSelected({ kind: 'sound', id: c.id })
     const orig = c.t
     const snapTo = snapper()
@@ -1973,6 +2050,7 @@ export function ProjectTimeline(p: Props) {
   const dragAudio = (a: ClipAudio, mode: 'move' | 'l' | 'r') => (e: React.PointerEvent) => {
     if (e.button !== 0) return
     e.stopPropagation()
+    if (mode === 'move' && pressPicked({ kind: 'audio', id: a.id }, a.start, e)) return
     setSelected({ kind: 'audio', id: a.id })
     const dur = p.layerMedia(a.media)?.duration ?? a.offset + (a.end - a.start) * a.rate
     const span = a.end - a.start
@@ -2007,6 +2085,7 @@ export function ProjectTimeline(p: Props) {
   const dragMusic = (m: MusicItem, mode: 'move' | 'l' | 'r') => (e: React.PointerEvent) => {
     if (e.button !== 0) return
     e.stopPropagation()
+    if (mode === 'move' && pressPicked({ kind: 'music', id: m.id }, m.start, e)) return
     setSelected({ kind: 'music', id: m.id })
     const orig = { start: m.start, end: musicEnd(m, len), offset: m.offset }
     const span = orig.end - orig.start
@@ -2035,18 +2114,48 @@ export function ProjectTimeline(p: Props) {
 
   // The dots at the top of a music bar set how long it fades in and out: drag one along the bar.
   const [fading, setFading] = useState<{ id: string; which: 'in' | 'out' } | null>(null)
-  const dragFade = (m: MusicItem, which: 'in' | 'out') => (e: React.PointerEvent) => {
+  const dragFade = (kind: 'music' | 'audio', m: { id: string; fadeIn: number; fadeOut: number }, span: number, which: 'in' | 'out') => (e: React.PointerEvent) => {
     if (e.button !== 0) return
-    setSelected({ kind: 'music', id: m.id })
-    const span = musicEnd(m, len) - m.start
+    setSelected({ kind, id: m.id })
     const key = which === 'in' ? 'fadeIn' : 'fadeOut'
     const v0 = Math.min(m[key], span)
     const most = Math.max(0, span - Math.min(span, which === 'in' ? m.fadeOut : m.fadeIn))
     setFading({ id: m.id, which })
     startDrag(
       e,
-      (dt) => patchMusic(m.id, { [key]: Math.round(clamp(v0 + (which === 'in' ? dt : -dt), 0, most) * 20) / 20 }),
+      (dt) => {
+        const v = Math.round(clamp(v0 + (which === 'in' ? dt : -dt), 0, most) * 20) / 20
+        if (kind === 'music') patchMusic(m.id, { [key]: v })
+        else patchAudio(m.id, { [key]: v || undefined })
+      },
       () => setFading(null),
+    )
+  }
+  // A sound block's fades: the shaded corners, and the dots once there's room to tell them apart.
+  const fadeMarks = (kind: 'music' | 'audio', m: { id: string; fadeIn: number; fadeOut: number }, span: number) => {
+    const px = (span / vlen) * w
+    const fi = clamp(m.fadeIn / span, 0, 1) * px
+    const fo = clamp(m.fadeOut / span, 0, 1) * px
+    return (
+      <>
+        {(fi > 1 || fo > 1) && (
+          <svg className="fade-shape" width={px} height="100%" viewBox={`0 0 ${px} 36`} preserveAspectRatio="none" aria-hidden>
+            <path d={`M0 0H${fi}L0 36ZM${px} 0H${px - fo}L${px} 36Z`} />
+          </svg>
+        )}
+        {px >= 72 &&
+          (['in', 'out'] as const).map((k) => (
+            <span
+              key={k}
+              className={`fade-dot ${k}`}
+              style={{ [k === 'in' ? 'left' : 'right']: clamp(k === 'in' ? fi : fo, 20, px - 20) - 12 }}
+              title={`Fade ${k} ${(k === 'in' ? m.fadeIn : m.fadeOut).toFixed(1)}s. Drag to change it`}
+              onPointerDown={dragFade(kind, m, span, k)}
+            >
+              {fading?.id === m.id && fading.which === k && <span className="vol-readout">{(k === 'in' ? m.fadeIn : m.fadeOut).toFixed(1)}s</span>}
+            </span>
+          ))}
+      </>
     )
   }
 
@@ -2054,6 +2163,7 @@ export function ProjectTimeline(p: Props) {
   // Press a marker to go there; drag it to move it (the playhead follows).
   const pressMarker = (m: Marker) => (e: React.PointerEvent) => {
     if (e.button !== 0) return
+    if (pressPicked({ kind: 'marker', id: m.id }, m.t, e)) return
     setSelected({ kind: 'marker', id: m.id })
     p.onSeek(m.t)
     startDrag(e, (dt) => {
@@ -2077,13 +2187,7 @@ export function ProjectTimeline(p: Props) {
     if (e.button !== 0) return
     window.clearTimeout(collapseTimer.current)
     // Shift- or ⌘-click picks several layers; dragging one of them moves them all in time.
-    if (mode === 'move' && (e.shiftKey || e.metaKey)) {
-      e.preventDefault()
-      e.stopPropagation()
-      blurField()
-      setSelected(toggleSel(live.current.selected, 'layer', l.id))
-      return
-    }
+    if (mode === 'move' && pressPicked({ kind: 'layer', id: l.id }, l.start, e)) return
     const group = selIds(live.current.selected, 'layer')
     if (mode === 'move' && group.length > 1 && group.includes(l.id)) return dragLayers(l, group, e)
     if (mode === 'move' || !group.includes(l.id)) setSelected({ kind: 'layer', id: l.id })
@@ -2284,6 +2388,12 @@ export function ProjectTimeline(p: Props) {
   const nudgeVolume = (db: number) => {
     const k = Math.pow(10, db / 20)
     const step = (v: number, max = 1) => Math.round(clamp(v > 0 ? v * k : db > 0 ? 0.05 : 0, 0, max) * 1000) / 1000
+    if (grouped) {
+      const up = <T extends { id: string; volume: number }>(kind: Sel['kind'], max: number) => (x: T): T => (has(kind, x.id) ? { ...x, volume: step(x.volume, max) } : x)
+      setProject((x) => ({ ...x, music: x.music.map(up('music', 1.5)), sounds: x.sounds.map(up('sound', 2)), ...(x.audio ? { audio: x.audio.map(up('audio', 1)) } : {}) }))
+      p.setLayers((ls) => ls.map((l) => (has('layer', l.id) ? { ...l, sound: { ...l.sound, volume: step(l.sound.volume) } } : l)))
+      return
+    }
     if (selected?.kind === 'audio') {
       const a = (project.audio ?? []).find((x) => x.id === selected.id)
       if (a) patchAudio(a.id, { volume: step(a.volume) })
@@ -2304,7 +2414,21 @@ export function ProjectTimeline(p: Props) {
     const sel = live.current.selected
     if (!sel) return
     const cur = live.current
-    if (sel.kind === 'clip') {
+    if (isGroup(sel)) {
+      const items = itemsOf(sel)
+      const keys = items.flatMap((x) => (x.kind === 'clip' ? [x.id] : []))
+      const ts = tilesOf(cur.clips, cur.lay)
+      // The clips go first (that starts the undo step). With every clip picked nothing goes: a video needs one.
+      if (keys.length) cur.onDeleteTiles(keys)
+      if (keys.length && ts.every((x) => keys.includes(x.key))) return
+      const inClips = items.filter((x) => (x.kind === 'zoom' || x.kind === 'speed') && x.clip)
+      for (const id of new Set(inClips.map((x) => x.clip!)))
+        cur.setClipEdit(id, (e) => ({ ...e, zooms: e.zooms.filter((z) => !isPicked(sel, 'zoom', z.id, id)), speeds: e.speeds.filter((s) => !isPicked(sel, 'speed', s.id, id)) }))
+      cur.setProject((x) => dropFromEdit(x, sel))
+      cur.setLayers((ls) => ls.filter((l) => !isPicked(sel, 'layer', l.id)))
+      cur.setMarkers((ms) => ms.filter((m) => !isPicked(sel, 'marker', m.id)))
+      cur.setSelected(null)
+    } else if (sel.kind === 'clip') {
       const keys = selIds(sel, 'clip')
       if (keys.length > 1) return cur.onDeleteTiles(keys)
       const t = tilesOf(cur.clips, cur.lay).find((x) => x.key === sel.id)
@@ -2513,6 +2637,7 @@ export function ProjectTimeline(p: Props) {
   const selText = selected?.kind === 'text' ? project.overlays.find((o) => o.id === selected.id) : undefined
   const selMask = selected?.kind === 'mask' ? (project.boxes ?? []).find((m) => m.id === selected.id && m.kind === 'blur') : undefined
   const selSound = selected?.kind === 'sound' ? project.sounds.find((s) => s.id === selected.id) : undefined
+  const selAudio = selected?.kind === 'audio' ? (project.audio ?? []).find((a) => a.id === selected.id) : undefined
   const selMusic = selected?.kind === 'music' ? project.music.find((m) => m.id === selected.id) : undefined
   const selLayer = selected?.kind === 'layer' ? p.layers.find((l) => l.id === selected.id) : undefined
   const selMarker = selected?.kind === 'marker' ? p.markers.find((m) => m.id === selected.id) : undefined
@@ -2663,24 +2788,24 @@ export function ProjectTimeline(p: Props) {
           // On a clip that isn't selected yet, the menu is for that clip (it gets selected).
           const key = (e.target as Element).closest<HTMLElement>('.ptl-clip')?.dataset.key
           let sel: Sel | undefined
-          if (key && !selKeys.includes(key)) {
+          if (key && !has('clip', key)) {
             sel = { kind: 'clip', id: key }
             setSelected(sel)
           }
           // On a marker, the menu is for that marker (its name, YouTube chapters).
           const mk = (e.target as Element).closest<HTMLElement>('.tl-marker')?.dataset.id
-          if (mk) {
+          if (mk && !has('marker', mk)) {
             sel = { kind: 'marker', id: mk }
             setSelected(sel)
           }
           // On a block of detached audio or a layer, for that (Mute / Unmute).
           const au = (e.target as Element).closest<HTMLElement>('.tl-block.caudio')?.dataset.id
-          if (au) {
+          if (au && !has('audio', au)) {
             sel = { kind: 'audio', id: au }
             setSelected(sel)
           }
           const ly = (e.target as Element).closest<HTMLElement>('.tl-block.layer')?.dataset.id
-          if (ly && !selLayerIds.includes(ly)) {
+          if (ly && !has('layer', ly)) {
             sel = { kind: 'layer', id: ly }
             setSelected(sel)
           }
@@ -2739,7 +2864,8 @@ export function ProjectTimeline(p: Props) {
               <button
                 key={m.id}
                 data-id={m.id}
-                className={`tl-marker ${selected?.kind === 'marker' && selected.id === m.id ? 'on' : ''}`}
+                data-pick={pickKey({ kind: 'marker', id: m.id })}
+                className={`tl-marker ${has('marker', m.id) ? 'on' : ''}`}
                 style={{ left: lp(m.t) }}
                 title={`${m.label ? `${m.label}, at` : 'Marker at'} ${fmt(m.t)}. Click to name it or go there, drag to move it, Delete to remove it.`}
                 aria-label={`${m.label ?? 'Marker'} at ${fmt(m.t)}`}
@@ -2772,7 +2898,7 @@ export function ProjectTimeline(p: Props) {
             <div key={r} className="ov-row" style={{ top: r * OV_ROW, height: OV_ROW }} />
           ))}
           {p.layers.map((l) => {
-            const on = selLayerIds.includes(l.id)
+            const on = has('layer', l.id)
             if (!inV(l.start) && !inV(l.end) && !(l.start < vs && l.end > vs + vlen)) return null
             const info = p.layerMedia(l.media)
             const moving = drag?.kind === 'layer' && drag.id === l.id
@@ -2783,6 +2909,7 @@ export function ProjectTimeline(p: Props) {
                 key={l.id}
                 className={`tl-block glides layer ${on ? 'on' : ''} ${moving ? 'moving' : ''} ${moving && drag.zone === 'main' ? 'leaving' : ''}`}
                 data-id={l.id}
+                data-pick={pickKey({ kind: 'layer', id: l.id })}
                 style={{ ...blockAt(l.start, l.end), top, height: OV_H, bottom: 'auto' }}
                 onPointerDown={dragLayer(l, 'move')}
                 title={`${info?.name ?? l.media}, on top of the video. Double-click for its settings. Drag to move it, up or down to change its track, into the main row to put it back in the sequence. Drag its edges to choose when it shows.`}
@@ -2796,7 +2923,8 @@ export function ProjectTimeline(p: Props) {
                 {info && (
                   <Waveform media={l.media} on={info.hasSound && l.sound.on} a={l.offset} b={l.offset + (l.end - l.start) * l.rate} rate={l.rate} widthPx={((l.end - l.start) / vlen) * w} />
                 )}
-                <span className="ptl-name">{info?.name ?? l.media}</span>
+                <span className="ptl-name">{on && ((l.end - l.start) / vlen) * w >= LEN_FITS ? `${lenText(l.end - l.start)} · ` : ''}{info?.name ?? l.media}</span>
+                {on && ((l.end - l.start) / vlen) * w < LEN_FITS && <LenTag s={l.end - l.start} left={((l.start - vs) / vlen) * w} px={((l.end - l.start) / vlen) * w} view={w} />}
                 {info?.hasSound && !drag && (
                   <VolumeLine value={l.sound.volume} muted={!l.sound.on} onChange={(v) => p.setLayers((ls) => ls.map((x) => (x.id === l.id ? { ...x, sound: { ...x.sound, volume: v } } : x)))} onGesture={p.onGesture} />
                 )}
@@ -2845,7 +2973,7 @@ export function ProjectTimeline(p: Props) {
             e.currentTarget.style.cursor = e.target === e.currentTarget && edgeNear(e.clientX) ? 'ew-resize' : ''
           }}>
           {tiles.map((t, k) => {
-            const on = selKeys.includes(t.key)
+            const on = has('clip', t.key)
             // Out of sight: not drawn. While something is dragged, trimmed or sliding into place, a
             // screen's width either side is drawn too, so clips slide in from the edges. (Not all of
             // them: on a long video that made the first moment of a trim stick.)
@@ -2868,6 +2996,7 @@ export function ProjectTimeline(p: Props) {
                 key={t.key}
                 className={`ptl-clip ${on ? 'on' : ''} ${moving ? 'moving placeholder' : ''} ${drag ? 'shuffling' : ''} ${lifting ? 'lifting' : ''}`}
                 data-key={t.key}
+                data-pick={pickKey({ kind: 'clip', id: t.key })}
                 style={box}
                 onPointerDown={pressTile(t, k)}
                 title="Drag to move. Double-click for settings."
@@ -2945,6 +3074,7 @@ export function ProjectTimeline(p: Props) {
                     />
                   </>
                 )}
+                {on && !drag && !trim && <LenTag s={t.end - t.start} left={((t.start - vs) / vlen) * w} px={tilePx} view={w} />}
                 {on && !drag && (
                   <>
                     {!trim && tilePx >= 76 && (
@@ -3101,21 +3231,23 @@ export function ProjectTimeline(p: Props) {
             {joinLines}
             {clipAudio.map((a) => {
               if (a.start >= len) return null
-              const on = selected?.kind === 'audio' && selected.id === a.id
+              const on = has('audio', a.id)
               const info = p.layerMedia(a.media)
               return (
                 <div
                   key={a.id}
-                  className={`tl-block glides caudio ${on ? 'on' : ''} ${a.muted ? 'muted' : ''}`}
+                  className={`tl-block glides caudio ${on ? 'on' : ''} ${a.muted ? 'muted' : ''} ${fading?.id === a.id ? 'fading' : ''}`}
+                  data-pick={pickKey({ kind: 'audio', id: a.id })}
                   data-id={a.id}
                   style={blockAt(a.start, Math.min(a.end, len))}
                   onPointerDown={dragAudio(a, 'move')}
-                  title={`${info?.name ?? a.media}'s sound${a.muted ? ', muted' : ''}. Drag to move it, its ends to trim it, the line to change its volume. Right-click to mute it.`}
+                  title={`${info?.name ?? a.media}'s sound${a.muted ? ', muted' : ''}. Drag to move it, its ends to trim it, the line to change its volume, the dots to fade. Right-click to mute it.`}
                 >
                   <Waveform media={a.media} on a={a.offset} b={a.offset + (a.end - a.start) * a.rate} rate={a.rate} widthPx={((a.end - a.start) / vlen) * w} />
                   <VolumeLine value={a.volume} muted={a.muted} onChange={(v) => patchAudio(a.id, { volume: v })} onGesture={p.onGesture} />
                   <span className={`edge l ${on ? 'bar' : ''}`} title="Drag to start its sound later or sooner" onPointerDown={dragAudio(a, 'l')} />
                   <span className={`edge r ${on ? 'bar' : ''}`} title="Drag to stop its sound sooner or later" onPointerDown={dragAudio(a, 'r')} />
+                  {fadeMarks('audio', { id: a.id, ...audioFades(a, Math.min(a.end, len) - a.start) }, Math.min(a.end, len) - a.start)}
                 </div>
               )
             })}
@@ -3158,10 +3290,11 @@ export function ProjectTimeline(p: Props) {
               const pos = zoomPos(i, z)
               if (!pos) return null
               const r = resolveZoom(z, defaults)
-              const on = selZoomIdx === i && selZoom?.id === z.id
+              const alone = selZoomIdx === i && selZoom?.id === z.id
+              const on = alone || has('zoom', z.id, c.id)
               // Selected, a zoom opens in place: its zoom in, hold and zoom out, with the lines
               // between them to drag. Nothing else on the timeline moves.
-              const open = on
+              const open = alone
               const span = zoomSpan(z, defaults)
               // Where its parts meet, along the block.
               const at = (x: number) => ((PX(i, clamp(x, span.start, span.end)) - pos.pa) / Math.max(pos.pb - pos.pa, 1e-6)) * 100
@@ -3172,6 +3305,7 @@ export function ProjectTimeline(p: Props) {
               return (
                 <div
                   key={`${c.id}:${z.id}`}
+                  data-pick={pickKey({ kind: 'zoom', id: z.id, clip: c.id })}
                   className={`tl-block glides zoom ${on ? 'on' : ''} ${focusView && !on ? 'hidden' : ''}`}
                   style={blockAt(pos.pa, pos.pb)}
                   onPointerDown={pressZoom(i, z)}
@@ -3224,11 +3358,12 @@ export function ProjectTimeline(p: Props) {
             c.edit.speeds.map((s) => {
               const pos = speedPos(i, s)
               if (!pos) return null
-              const on = selSpeedIdx === i && selected?.id === s.id
+              const on = has('speed', s.id, c.id)
               const g = speedGhost?.key === `${c.id}:${s.id}` ? speedGhost : null
               return (
                 <div
                   key={`${c.id}:${s.id}`}
+                  data-pick={pickKey({ kind: 'speed', id: s.id, clip: c.id })}
                   className={`tl-block glides speed ${s.rate < 1 ? 'slow' : ''} ${on ? 'on' : ''} ${g ? 'pending' : ''}`}
                   style={blockAt(g ? g.pa : pos.pa, g ? g.pb : pos.pb)}
                   onPointerDown={dragSpeed(i, s, 'move')}
@@ -3248,10 +3383,10 @@ export function ProjectTimeline(p: Props) {
           ))}
           {joinLines}
           {project.overlays.map((o) => {
-            const on = selected?.kind === 'text' && selected.id === o.id
+            const on = has('text', o.id)
             if (o.start >= len || (!on && !near(o.start, o.end))) return null
             return (
-              <div key={o.id} className={`tl-block glides text ${on ? 'on' : ''}`} style={{ ...blockAt(o.start, o.end), top: (textRow.get(o.id) ?? 0) * (LANE_H + TEXT_GAP) + 4, bottom: 'auto', height: LANE_H - 8 }} onPointerDown={dragText(o, 'move')} title="Drag to move it. Click to change the text and look.">
+              <div key={o.id} data-pick={pickKey({ kind: 'text', id: o.id })} className={`tl-block glides text ${on ? 'on' : ''}`} style={{ ...blockAt(o.start, o.end), top: (textRow.get(o.id) ?? 0) * (LANE_H + TEXT_GAP) + 4, bottom: 'auto', height: LANE_H - 8 }} onPointerDown={dragText(o, 'move')} title="Drag to move it. Click to change the text and look.">
                 <span className={`edge l ${on ? 'bar' : ''}`} title="Drag to change when the text appears" onPointerDown={dragText(o, 'l')} />
                 <span className="tl-text">{o.text}</span>
                 <span className={`edge r ${on ? 'bar' : ''}`} title="Drag to change when the text goes" onPointerDown={dragText(o, 'r')} />
@@ -3259,12 +3394,12 @@ export function ProjectTimeline(p: Props) {
             )
           })}
           {(project.boxes ?? []).map((m) => {
-            const on = selected?.kind === 'mask' && selected.id === m.id
+            const on = has('mask', m.id)
             if (m.start >= len || (!on && !near(m.start, m.end))) return null
             // Its keys show once there's room to tell them apart.
             const keyRoom = (((m.end - m.start) / vlen) * w) / Math.max(1, m.keys?.length ?? 1) >= 9
             return (
-              <div key={m.id} className={`tl-block text tl-mask ${m.kind} ${on ? 'on' : ''}`} style={{ ...blockAt(m.start, m.end), top: blurTop(blurRow.get(m.id) ?? 0), bottom: 'auto', height: BLUR_ROW }} onPointerDown={dragMask(m, 'move')} title="Drag to move it. Move and resize the box on the video.">
+              <div key={m.id} data-pick={pickKey({ kind: 'mask', id: m.id })} className={`tl-block text tl-mask ${m.kind} ${on ? 'on' : ''}`} style={{ ...blockAt(m.start, m.end), top: blurTop(blurRow.get(m.id) ?? 0), bottom: 'auto', height: BLUR_ROW }} onPointerDown={dragMask(m, 'move')} title="Drag to move it. Move and resize the box on the video.">
                 <span className={`edge l ${on ? 'bar' : ''}`} onPointerDown={dragMask(m, 'l')} />
                 <span className="tl-text">{MASK_TITLES[m.kind]}</span>
                 {keyRoom && m.keys?.map((k) => (k.t >= m.start && k.t <= m.end ? <span key={k.t} className="mask-key" style={{ left: `${((k.t - m.start) / (m.end - m.start)) * 100}%` }} /> : null))}
@@ -3278,40 +3413,22 @@ export function ProjectTimeline(p: Props) {
           {joinLines}
           {project.music.map((m) => {
             const end = musicEnd(m, len)
-            const on = selected?.kind === 'music' && selected.id === m.id
+            const on = has('music', m.id)
             if (m.start >= len || (!on && !near(m.start, end))) return null
-            const px = ((end - m.start) / vlen) * w
-            const fi = clamp(m.fadeIn / (end - m.start), 0, 1) * px
-            const fo = clamp(m.fadeOut / (end - m.start), 0, 1) * px
             return (
               <div
                 key={m.id}
+                data-pick={pickKey({ kind: 'music', id: m.id })}
                 className={`tl-block glides music ${on ? 'on' : ''} ${fading?.id === m.id ? 'fading' : ''}`}
                 style={{ ...blockAt(m.start, end), top: cueRow + 4 }}
                 title="Music. Drag to move it, its ends to make it longer or shorter, the line for volume, the dots to fade."
                 onPointerDown={dragMusic(m, 'move')}
               >
-                {(fi > 1 || fo > 1) && (
-                  <svg className="fade-shape" width={px} height="100%" viewBox={`0 0 ${px} 36`} preserveAspectRatio="none" aria-hidden>
-                    <path d={`M0 0H${fi}L0 36ZM${px} 0H${px - fo}L${px} 36Z`} />
-                  </svg>
-                )}
                 <span className="tl-text">♪ {soundTitle(m.sound, p.library)}</span>
                 <VolumeLine value={m.volume} max={1.5} onChange={(v) => patchMusic(m.id, { volume: v })} onGesture={p.onGesture} />
                 <span className={`edge l ${on ? 'bar' : ''}`} title="Drag to start it later or sooner" onPointerDown={dragMusic(m, 'l')} />
                 <span className={`edge r ${on ? 'bar' : ''}`} title="Drag to stop it sooner or later" onPointerDown={dragMusic(m, 'r')} />
-                {px >= 72 &&
-                  (['in', 'out'] as const).map((k) => (
-                    <span
-                      key={k}
-                      className={`fade-dot ${k}`}
-                      style={{ [k === 'in' ? 'left' : 'right']: clamp(k === 'in' ? fi : fo, 20, px - 20) - 12 }}
-                      title={`Fade ${k} ${(k === 'in' ? m.fadeIn : m.fadeOut).toFixed(1)}s. Drag to change it`}
-                      onPointerDown={dragFade(m, k)}
-                    >
-                      {fading?.id === m.id && fading.which === k && <span className="vol-readout">{(k === 'in' ? m.fadeIn : m.fadeOut).toFixed(1)}s</span>}
-                    </span>
-                  ))}
+                {fadeMarks('music', m, end - m.start)}
               </div>
             )
           })}
@@ -3324,9 +3441,9 @@ export function ProjectTimeline(p: Props) {
           )}
           {project.sounds.map((c) => {
             if (c.t < 0 || c.t >= len) return null
-            const on = selected?.kind === 'sound' && selected.id === c.id
+            const on = has('sound', c.id)
             return (
-              <div key={c.id} className={`tl-block glides cue ${on ? 'on' : ''}`} style={{ left: lp(c.t) }} onPointerDown={dragSound(c)} title="Drag to move it">
+              <div key={c.id} data-pick={pickKey({ kind: 'sound', id: c.id })} className={`tl-block glides cue ${on ? 'on' : ''}`} style={{ left: lp(c.t) }} onPointerDown={dragSound(c)} title="Drag to move it">
                 <span className="tl-text">{soundTitle(c.sound, p.library)}</span>
               </div>
             )
@@ -3525,6 +3642,15 @@ export function ProjectTimeline(p: Props) {
             total={total}
             style={popPlace(selMarker.t, RULER_H, Math.min(300, w))}
             onLabel={(label) => p.setMarkers((ms) => ms.map((m) => (m.id === selMarker.id ? { ...m, label: label || undefined } : m)))}
+          />
+        )}
+        {selAudio && w > 0 && (
+          <ClipAudioPopover
+            key={selAudio.id}
+            audio={selAudio}
+            name={`${p.layerMedia(selAudio.media)?.name ?? selAudio.media}’s sound`}
+            style={popPlace((selAudio.start + Math.min(selAudio.end, total)) / 2, shownTops.audio + AUDIO_H)}
+            onChange={(patch) => patchAudio(selAudio.id, patch)}
           />
         )}
         {selMusic && w > 0 && (

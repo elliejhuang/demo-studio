@@ -17,6 +17,8 @@ export interface ClipAudio {
   rate: number // 1 is normal speed
   volume: number // 0 to 1
   muted?: boolean // left out: it plays
+  fadeIn?: number // seconds it takes to come up (left out: none)
+  fadeOut?: number // and to go
   // A recorder take's mic.wav or system.wav (left out: the video file's own sound).
   track?: TrackSource
 }
@@ -61,6 +63,12 @@ export function detachAudio(edit: EditState, media: string, at: number, info: So
 // Where a block's sound comes from in its recording: recording time a to b, at its rate.
 export const clipAudioRun = (c: ClipAudio) => ({ a: c.offset, b: r6(c.offset + (c.end - c.start) * c.rate), rate: c.rate })
 
+// A block's fades, no longer than the `len` seconds it plays: the fade in first, the fade out in what's left.
+export function audioFades(c: Pick<ClipAudio, 'fadeIn' | 'fadeOut'>, len: number) {
+  const fadeIn = Math.min(Math.max(0, c.fadeIn ?? 0), len)
+  return { fadeIn, fadeOut: Math.min(Math.max(0, c.fadeOut ?? 0), len - fadeIn) }
+}
+
 // The blocks as sources for the export's mix (and the preview, see clipAudioPlays): the ones
 // that play, cut off at the end of the video and at the end of their recording.
 export function clipAudioSources(list: ClipAudio[] | undefined, total: number, infoOf: (media: string) => SoundInfo | null): (AudioSource & { id: string })[] {
@@ -74,7 +82,8 @@ export function clipAudioSources(list: ClipAudio[] | undefined, total: number, i
     const limit = tr ? tr.start + tr.duration : info.duration
     const b = Math.min(run.b, limit, c.offset + (total - c.start) * c.rate)
     if (b - run.a <= 1e-3) continue
-    out.push({ id: c.id, media: c.media, at: c.start, volume: c.volume, runs: [{ a: run.a, b: r6(b), rate: c.rate }], ...(tr ? { file: tr.file, start: tr.start, track: tr.source } : {}) })
+    const { fadeIn, fadeOut } = audioFades(c, (b - run.a) / c.rate)
+    out.push({ id: c.id, media: c.media, at: c.start, volume: c.volume, runs: [{ a: run.a, b: r6(b), rate: c.rate }], ...(fadeIn ? { fadeIn } : {}), ...(fadeOut ? { fadeOut } : {}), ...(tr ? { file: tr.file, start: tr.start, track: tr.source } : {}) })
   }
   return out
 }
@@ -111,6 +120,8 @@ export function normalizeClipAudio(raw: unknown): ClipAudio[] {
       rate: n(c.rate) && c.rate! > 0 ? c.rate! : 1,
       volume: n(c.volume) ? Math.min(1, Math.max(0, c.volume!)) : 1,
       ...(c.muted === true ? { muted: true } : {}),
+      ...(n(c.fadeIn) && c.fadeIn! > 0 ? { fadeIn: c.fadeIn } : {}),
+      ...(n(c.fadeOut) && c.fadeOut! > 0 ? { fadeOut: c.fadeOut } : {}),
       ...(c.track === 'mic' || c.track === 'system' ? { track: c.track } : {}),
     })
   }

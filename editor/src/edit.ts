@@ -140,6 +140,12 @@ export function fmt(t: number): string {
   return `${m}:${s.toFixed(1).padStart(4, '0')}`
 }
 
+// How long something is: 2.25s, or 1:04.50 from a minute up.
+export function lenText(t: number): string {
+  const c = Math.round(t * 100)
+  return c < 6000 ? `${(c / 100).toFixed(2)}s` : `${Math.floor(c / 6000)}:${((c % 6000) / 100).toFixed(2).padStart(5, '0')}`
+}
+
 // Cuts with the footage from s to e given back.
 export function subtractRange(cuts: Section[], s: number, e: number): Section[] {
   const out: Section[] = []
