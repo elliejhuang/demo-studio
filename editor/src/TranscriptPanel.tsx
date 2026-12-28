@@ -99,7 +99,7 @@ export function TranscriptPanel(p: TranscriptProps) {
 
   // ---- Keeping a word in view. Only the words scroll, never the page. ----------------------
   const box = () => list.current?.closest<HTMLElement>('.acc-scroll') ?? null
-  const heldUntil = useRef(0) // she scrolled: leave the words where she put them for a moment
+  const heldUntil = useRef(0) // scrolled by hand: leave the words there for a moment
   const show = (i: number, how: 'near' | 'top' | 'smooth') => {
     const go = (again: boolean) => {
       const s = box()

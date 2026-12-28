@@ -1,8 +1,11 @@
 // Remove pauses: which silences in a clip's sound are pauses inside talking, the only ones it
 // takes out. The server finds the quiet stretches in the voice band (300 to 3400 Hz, so music
 // and hum under the talking count less); this picks the short ones with talking close on both
-// sides. Long quiet stretches (a montage, a time-lapse, making something without talking) and
-// the quiet at a clip's start or end are never touched.
+// sides. Long quiet stretches (a montage, a time-lapse, making something without talking) are
+// never touched, nor the quiet at a clip's start or end, except between two talking clips (Tight).
+
+import type { ClipState } from './clipOps'
+import { keptPieces } from './sequence.js'
 
 export interface Quiet {
   start: number
@@ -19,7 +22,7 @@ export const PAUSE_PAD = 0.1 // kept at each side of a pause so words aren't cli
 
 // Gentle takes out only the short pauses (0.5 to 1 s), keeping 0.1 s each side. Tight also
 // takes out longer gaps inside talking (up to 3 s) and leaves about 0.15 s in all, for a
-// faster, talking-to-camera pace. Custom takes the shortest and longest set by hand, keeping
+// faster, talking-to-camera pace, and shortens the quiet between two talking clips. Custom takes the shortest and longest set by hand, keeping
 // Gentle's 0.1 s each side. All need talking on both sides.
 export type PauseMode = 'gentle' | 'tight' | 'custom'
 export interface PauseLengths {
@@ -123,4 +126,46 @@ export function talkPauses(quiet: Quiet[], from: number, to: number, lengths: Pa
     out.push({ start: s.start + pad, end: s.end - pad })
   }
   return out
+}
+
+// ---- Between clips ------------------------------------------------------------------------------
+// Tight also shortens the quiet where one talking clip meets the next: the end of the first and the
+// start of the second, down to JOIN_KEEP in all. The start and the end of the video are never touched,
+// nor a clip nobody talks in, one with a transition, or one sped up there.
+export const JOIN_KEEP = 0.3
+export function tightenJoins(clips: ClipState[], ids: ReadonlySet<string>, quietOf: (c: ClipState) => Quiet[], lengths: PauseLengths = PAUSE_MODES.tight) {
+  const out = [...clips]
+  let count = 0
+  let removed = 0
+  // What shows of a clip, or null when its edge shouldn't be moved.
+  const shown = (c: ClipState, at: 'start' | 'end') => {
+    const e = c.edit
+    const pieces = keptPieces(e)
+    const p = at === 'end' ? pieces[pieces.length - 1] : pieces[0]
+    if (!ids.has(c.id) || !p || !e.videoSound.on || !talkPauses(quietOf(c), e.trim.start, e.trim.end)) return null
+    return e.speeds.some((s) => s.rate !== 1 && s.start < p.b && s.end > p.a) ? null : p
+  }
+  for (let i = 1; i < out.length; i++) {
+    const a = shown(out[i - 1], 'end')
+    const b = shown(out[i], 'start')
+    const t = out[i].transition
+    if (!a || !b || (t && (t.kind !== 'cut' || t.soundEarly || t.soundLate))) continue
+    const last = quietOf(out[i - 1]).find((s) => s.start < a.b && s.end >= a.b - 0.02)
+    const first = quietOf(out[i]).find((s) => s.end > b.a && s.start <= b.a + 0.02)
+    // A piece that is quiet from end to end is a look, not a pause.
+    if ((last && last.start <= a.a) || (first && first.end >= b.b)) continue
+    const tail = last ? a.b - last.start : 0
+    const head = first ? first.end - b.a : 0
+    if (tail + head < Math.max(lengths.shortest, JOIN_KEEP + 0.05) - MEASURE_SLACK || tail + head > lengths.longest + MEASURE_SLACK) continue
+    const half = JOIN_KEEP / 2
+    const offTail = Math.max(0, tail - Math.max(half, JOIN_KEEP - head))
+    const offHead = Math.max(0, head - Math.max(half, JOIN_KEEP - tail))
+    const cut = (c: ClipState, trim: { start: number; end: number }) => ({ ...c, edit: { ...c.edit, trim, cuts: c.edit.cuts.filter((k) => k.end > trim.start && k.start < trim.end) } })
+    const r3 = (v: number) => Math.round(v * 1000) / 1000
+    if (offTail) out[i - 1] = cut(out[i - 1], { start: out[i - 1].edit.trim.start, end: r3(a.b - offTail) })
+    if (offHead) out[i] = cut(out[i], { start: r3(b.a + offHead), end: out[i].edit.trim.end })
+    count++
+    removed += offTail + offHead
+  }
+  return { clips: out, count, removed }
 }

@@ -22,6 +22,7 @@ import { Waveform } from './Waveform'
 import { chapters, chapterTime } from './chapters'
 import { isHiddenKey, parseKeyId, trackSound, withTrackSound, type KeyPress, type TrackSource } from './recorder'
 import { KeyPopover, KeyTicks, TakeSoundRows } from './RecorderTimeline'
+import type { View } from './place'
 import { insertRow, readOrder, ROW_IDS, ROW_NAMES, sameOrder, ORDER_KEY, type RowId } from './rows'
 import { audioFades, volumeLabel, type ClipAudio } from './detach'
 import { canGroup, dropFromEdit, isGroup, isPicked, itemsOf, moveGroup, ownTracks, pickKey, selOf, toggleItem, unpickKey, type GroupDoc } from './groupSel'
@@ -105,6 +106,7 @@ export interface ClipMeta {
 type Phase = 'start' | 'move' | 'end'
 
 interface Props {
+  place?: React.RefObject<View | null> // the stretch it opens on, kept up to date (usePlace.ts)
   total: number
   time: number // while playing it lags a little: `clock` is exact
   clock: PlayClock
@@ -179,6 +181,7 @@ interface Props {
   fps?: number
   // Auto colour for a clip (its settings card has an Auto button by the colour steppers).
   onAutoColor?: (clipId: string) => void
+  onAudioTransition?: (clipId: string) => void
   autoColoring?: boolean
 }
 
@@ -276,7 +279,10 @@ export function ProjectTimeline(p: Props) {
     return false
   }
   // Zoomed-in stretch of the timeline (+ / - keys, pinch or ⌘-scroll; 0 fits it again), or null to show everything.
-  const [win, setWin] = useState<{ vs: number; len: number } | null>(null)
+  const [win, setWin] = useState<View | null>(p.place?.current ?? null)
+  useEffect(() => {
+    if (p.place) p.place.current = win
+  }, [win, p.place])
   // The card over a cut: opens on hover (or focus), and stays a moment after the pointer leaves
   // so it can travel into the card. A click pins it open until you press elsewhere.
   const [cutCard, setCutCard] = useState<{ key: string; pinned: boolean } | null>(null)
@@ -1031,8 +1037,11 @@ export function ProjectTimeline(p: Props) {
   const followT = useRef<number | null>(null)
   const phLine = useRef<HTMLDivElement>(null)
   const phGrip = useRef<HTMLDivElement>(null)
+  const opening = useRef(!!win) // it opens on the view it was left with, a moment before the playhead gets there
   const follow = (t: number) => {
     if (!win || focusView || dragging) return
+    if (opening.current && t < win.vs) return
+    opening.current = false
     const max = lastVs(win.len)
     const vs = win.vs
     if (!p.playing) {
@@ -2747,7 +2756,7 @@ export function ProjectTimeline(p: Props) {
                 <SnapGlyph />
               </button>
               {p.undo && (
-                <button type="button" className="ptl-theme ptl-undo" disabled={!p.undo.can} onClick={p.undo.run} aria-label="Undo" title="Undo the last change (⌘Z)">
+                <button type="button" className="ptl-theme ptl-undo" disabled={!p.undo.can} onClick={p.undo.run} aria-label="Undo" title="Undo the last change (⌘Z). ⇧⌘Z brings it back">
                   <UndoGlyph />
                 </button>
               )}
@@ -2914,6 +2923,8 @@ export function ProjectTimeline(p: Props) {
             const moving = drag?.kind === 'layer' && drag.id === l.id
             const t = moving && drag.zone === 'track' ? drag.track : (l.track ?? 0)
             const top = trackTop(t) - ovTop + 3
+            const named = !info || !clips.some((c) => c.media === l.media)
+            const long = on && ((l.end - l.start) / vlen) * w >= LEN_FITS
             return (
               <div
                 key={l.id}
@@ -2933,7 +2944,8 @@ export function ProjectTimeline(p: Props) {
                 {info && (
                   <Waveform media={l.media} on={info.hasSound && l.sound.on} a={l.offset} b={l.offset + (l.end - l.start) * l.rate} rate={l.rate} widthPx={((l.end - l.start) / vlen) * w} />
                 )}
-                <span className="ptl-name">{on && ((l.end - l.start) / vlen) * w >= LEN_FITS ? `${lenText(l.end - l.start)} · ` : ''}{info?.name ?? l.media}</span>
+                {/* From the same recording as the main row, the name says nothing: the frames show instead. */}
+                {(named || long) && <span className="ptl-name">{[long && lenText(l.end - l.start), named && (info?.name ?? l.media)].filter(Boolean).join(' · ')}</span>}
                 {on && ((l.end - l.start) / vlen) * w < LEN_FITS && <LenTag s={l.end - l.start} left={((l.start - vs) / vlen) * w} px={((l.end - l.start) / vlen) * w} view={w} />}
                 {info?.hasSound && !drag && (
                   <VolumeLine value={l.sound.volume} muted={!l.sound.on} onChange={(v) => p.setLayers((ls) => ls.map((x) => (x.id === l.id ? { ...x, sound: { ...x.sound, volume: v } } : x)))} onGesture={p.onGesture} />
@@ -3137,12 +3149,14 @@ export function ProjectTimeline(p: Props) {
               const prev = tiles[n]
               if (!inV(t.start)) return null
               const cut = prev.clip.id === t.clip.id
+              // Zoomed out on a long video, the buttons would cover each other and the clips.
+              const tight = (Math.min(prev.end - prev.start, t.end - t.start) / vlen) * w < 24
               // Its card comes right after it, so Tab goes from the cut into Undo cut.
               if (cut)
                 return (
                   <Fragment key={`join-${t.key}`}>
                     <button
-                      className={`ptl-cut ${cutCard?.key === t.key ? 'on' : ''}`}
+                      className={`ptl-cut ${cutCard?.key === t.key ? 'on' : ''} ${tight ? 'tight' : ''}`}
                       style={{ left: lp(t.start) }}
                       aria-label={`Cut, ${(t.a - prev.b).toFixed(1)}s taken out`}
                       aria-expanded={cutCard?.key === t.key}
@@ -3190,7 +3204,7 @@ export function ProjectTimeline(p: Props) {
               return (
                 <button
                   key={`join-${t.key}`}
-                  className={`ptl-joint clip ${kind} ${shift ? 'shift' : ''} ${on ? 'on' : ''}`}
+                  className={`ptl-joint clip ${kind} ${shift ? 'shift' : ''} ${on ? 'on' : ''} ${tight ? 'tight' : ''}`}
                   style={{ left: lp(t.start) }}
                   title={[kind === 'none' ? 'Transition' : `${kind === 'dissolve' ? 'Dissolve' : 'Dip to black'}, ${tr!.duration.toFixed(1)}s`, tr?.soundEarly ? `sound ${tr.soundEarly}s early` : '', tr?.soundLate ? `sound runs on ${tr.soundLate}s` : ''].filter(Boolean).join(', ')}
                   aria-label="Transition"
@@ -3531,6 +3545,7 @@ export function ProjectTimeline(p: Props) {
             transition={selJoin.t.clip.transition}
             style={popPlace(selJoin.t.start, mainBottom, Math.min(300, w))}
             onTransition={(transition) => p.patchClip(selJoin.t.clip.id, { transition })}
+            onAudio={p.onAudioTransition && p.meta(selJoin.t.clip).hasSound && selJoin.t.clip.edit.videoSound.on ? () => p.onAudioTransition!(selJoin.t.clip.id) : undefined}
             onPointerEnter={() => window.clearTimeout(joinTimer.current)}
             onPointerLeave={leaveJoin}
           />
@@ -3907,7 +3922,7 @@ function ClipsPopover(props: {
               value={Math.round(vol * 100)}
               mixed={volMixed}
               min={0}
-              max={100}
+              max={Math.max(100, Math.round(vol * 100))}
               step={10}
               unit="%"
               onChange={(v) => withSound((c) => ({ ...c, edit: { ...c.edit, videoSound: { ...c.edit.videoSound, volume: Math.round(v) / 100 } } }))}
@@ -4062,6 +4077,7 @@ function JoinPopover(props: {
   transition: Transition | undefined
   style: React.CSSProperties
   onTransition: (t: Transition | undefined) => void
+  onAudio?: () => void // the next clip's first words start under this one (voice.ts)
   // Opened by hovering the join: it stays while the pointer is on it (or on its way to it).
   onPointerEnter?: () => void
   onPointerLeave?: () => void
@@ -4089,6 +4105,13 @@ function JoinPopover(props: {
           </button>
         ))}
       </div>
+      {props.onAudio && (
+        <div className="row-actions">
+          <button className="reset-btn" onClick={props.onAudio} title="The next clip's first words start before its picture, with no dead air">
+            Audio transition
+          </button>
+        </div>
+      )}
       <div className="pop-fields">
         {look && <Slider label="Length" value={look.duration} min={0.2} max={2} step={0.1} unit="s" onChange={(duration) => set({ duration })} />}
         <Slider label="Sound starts early" value={t?.soundEarly ?? 0} min={0} max={SOUND_SHIFT_MAX} step={0.25} unit="s" onChange={(soundEarly) => set({ soundEarly })} />
@@ -4312,7 +4335,7 @@ function VolumeLine(props: { value: number; max?: number; muted?: boolean; label
         y0 = ev.clientY
         shift = ev.shiftKey
       }
-      const next = Math.round(clamp(base - (ev.clientY - y0) * per * (shift ? 0.25 : 1), 0, max) * 100) / 100
+      const next = Math.round(clamp(base - (ev.clientY - y0) * per * (shift ? 0.25 : 1), 0, Math.max(max, v0)) * 100) / 100
       if (next === last) return
       last = next
       setDrag(next)

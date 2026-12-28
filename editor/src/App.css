@@ -4310,6 +4310,11 @@ body.box-dragging * {
   outline-offset: -2px;
   border-radius: 6px;
 }
+/* Too narrow for it: the clip gets the click. Tab still reaches it. */
+.ptl-cut.tight:not(.on, :focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}
 /* Its card: white, no border, no pointer. */
 .cut-card {
   position: absolute;
@@ -6386,6 +6391,37 @@ details.more > .fields {
   gap: 16px;
   margin-top: 12px;
 }
+/* What looks like a mistake before exporting (ExportChecks.tsx). */
+.export-checks {
+  display: grid;
+  gap: 4px;
+  max-height: 148px; /* half a row shows there are more */
+  margin: 8px -8px 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.export-checks button {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease-out;
+}
+.export-checks button:hover {
+  background: #e5e5e5;
+}
+.export-checks .muted {
+  font-variant-numeric: tabular-nums;
+}
 .export-more-body > .reset-btn {
   justify-self: start;
 }
@@ -6639,13 +6675,18 @@ details.more > .fields {
   width: 10px;
   height: 10px;
 }
-.ptl .ptl-clips:hover .ptl-joint.clip,
+.ptl .ptl-clips:hover .ptl-joint.clip:not(.tight),
 .ptl .ptl-joint.clip.on,
 .ptl .ptl-joint.clip.dissolve,
 .ptl .ptl-joint.clip.dip,
 .ptl .ptl-joint.clip.shift,
 .ptl .ptl-joint.clip:focus-visible {
   opacity: 1;
+}
+
+/* Zoomed out: a hidden join doesn't take a click meant for the clip under it. */
+.ptl .ptl-joint.clip.tight:not(.on, .dissolve, .dip, .shift, :focus-visible) {
+  pointer-events: none;
 }
 
 /* The new length and the change while an edge is dragged (above the clip, by the edge). */
@@ -7758,4 +7799,125 @@ aside li.active {
 .weight-field output {
   width: 72px;
   text-align: right;
+}
+
+/* ---- 28 Dec: a narrow window keeps the buttons to two rows ----
+   feedback: "as compact as possible vertically". Play, the time and the icons share the first row. */
+@media (max-width: 1239px) {
+  .transport .icons-host {
+    order: 1;
+  }
+  .transport .tools-host {
+    order: 2;
+    flex-basis: 100%;
+  }
+  .transport .tl-toolbar {
+    gap: 0;
+  }
+  .transport .tools-host .tl-toolbar > button {
+    padding: 0 8px;
+  }
+}
+
+/* ---- 28 Dec: Swap shot ----
+   feedback: "choose a diff clip from this video ... send me the board of some of the frames ill choose one". */
+.floating-card:has(> .swap-board) {
+  width: 780px; /* two rows of six: low enough to sit under the clip, clear of the video */
+  max-width: calc(100vw - 16px);
+}
+.swap-board {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
+}
+.swap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.swap-head .chips {
+  margin: 0;
+}
+.swap-done {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: #eee;
+  color: #1a1a1a;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.swap-done:hover {
+  background: #e5e5e5;
+}
+.swap-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+.swap-shot {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #eee;
+  cursor: pointer;
+}
+.swap-shot .ptl-thumb {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+}
+.swap-shot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 2px transparent;
+  transition: box-shadow 0.12s ease-out;
+}
+.swap-shot:hover::after {
+  box-shadow: inset 0 0 0 2px rgba(91, 91, 240, 0.45);
+}
+.swap-shot.on::after,
+.swap-shot:focus-visible::after {
+  box-shadow: inset 0 0 0 2px #5b5bf0;
+}
+.swap-shot:focus-visible {
+  outline: none;
+}
+.swap-used {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 12px;
+  line-height: 16px;
+}
+/* A blur's name keeps off the edge of its block. */
+.ptl .tl-lane .tl-block.tl-mask > .tl-text {
+  margin-left: 6px;
+}
+
+/* "Reduce motion" in macOS: things still fade and change colour, but nothing slides, grows or loops.
+   (An animation-name alone does nothing to an element with no duration, so this only reaches real animations.) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-property: opacity, color, background-color, border-color, outline-color, box-shadow, fill, stroke !important;
+    animation-name: fade-in !important;
+    animation-iteration-count: 1 !important;
+  }
 }

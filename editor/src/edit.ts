@@ -46,7 +46,7 @@ export interface EditState {
 
 export interface VideoSound {
   on: boolean
-  volume: number // 0 to 1
+  volume: number // 0 to 8, 1 is as recorded
 }
 
 export { DEFAULT_VIDEO_SOUND } from './sequence.js'

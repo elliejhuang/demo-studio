@@ -279,7 +279,7 @@ function problems(spec, current, media) {
     }
     if (e.videoSound !== undefined) {
       const v = e.videoSound
-      if (typeof v?.on !== 'boolean' || !inRange(v.volume, 0, 1)) out.push(`${at}.edit.videoSound must be {on: true/false, volume 0 to 1}`)
+      if (typeof v?.on !== 'boolean' || !inRange(v.volume, 0, 8)) out.push(`${at}.edit.videoSound must be {on: true/false, volume 0 to 8 (1 is as recorded)}`)
     }
     // A recorder take's mic.wav and system.wav, and the shortcuts taken out (no pill).
     for (const k of ['micSound', 'systemSound']) {
@@ -465,7 +465,7 @@ function problems(spec, current, media) {
         if (!inRange(c.start, 0, total) || !num(c.end) || !(c.end > c.start)) out.push(`${at} needs start inside the video (0 to ${total.toFixed(2)}) and end after it`)
         if (!inRange(c.offset, 0, rec.video.duration)) out.push(`${at}.offset must be inside its recording (0 to ${rec.video.duration})`)
         if (!inRange(c.rate, 0.1, 16)) out.push(`${at}.rate must be between 0.1 and 16`)
-        if (!inRange(c.volume, 0, 1)) out.push(`${at}.volume must be between 0 and 1`)
+        if (!inRange(c.volume, 0, 8)) out.push(`${at}.volume must be between 0 and 8 (1 is as recorded)`)
         for (const k of ['fadeIn', 'fadeOut']) if (c[k] !== undefined && !inRange(c[k], 0, c.end - c.start)) out.push(`${at}.${k} must be between 0 and its length, or left out (no fade)`)
         if (c.muted !== undefined && c.muted !== true) out.push(`${at}.muted must be true, or left out (it plays)`)
         if (c.track !== undefined && !['mic', 'system'].includes(c.track)) out.push(`${at}.track must be mic or system (a take's sound file), or left out (the video's own sound)`)

@@ -181,4 +181,7 @@ export interface VersionInfo {
   createdAt: string
   status?: ReviewStatus
   revision?: number
+  auto?: boolean // kept by itself (server/autoVersions.ts)
+  clips?: number
+  seconds?: number
 }

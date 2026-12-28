@@ -8,10 +8,16 @@ function ago(iso: string) {
   if (s < 60) return 'just now'
   if (s < 3600) return `${Math.floor(s / 60)}m ago`
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`
-  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  return new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
 
-// Review status picker plus a small version history: save a named snapshot, or go back to one.
+// " · 13:10 · 208 clips"
+function sizeText(v: VersionInfo) {
+  const s = Math.round(v.seconds ?? 0)
+  return `${s ? ` · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : ''}${v.clips ? ` · ${v.clips} clip${v.clips === 1 ? '' : 's'}` : ''}`
+}
+
+// Review status picker plus a small version history: save a named snapshot, or go back to one (some are kept by themselves: server/autoVersions.ts).
 export function Versions({
   name,
   status,
@@ -207,7 +213,7 @@ export function Versions({
           {list === null ? (
             <p className="muted small">Loading…</p>
           ) : list.length === 0 ? (
-            <p className="muted small">No versions yet. Save one to mark a point you can come back to.</p>
+            <p className="muted small">No versions yet. One is kept by itself when you start editing, and every 10 minutes after that.</p>
           ) : (
             <ul>
               {list.map((v) => (
@@ -217,7 +223,8 @@ export function Versions({
                     <span className="muted small">
                       {' '}
                       · {ago(v.createdAt)}
-                      {v.status ? ` · ${STATUS_LABEL[v.status]}` : ''}
+                      {sizeText(v)}
+                      {v.status && !v.auto ? ` · ${STATUS_LABEL[v.status]}` : ''}
                     </span>
                   </span>
                   {confirmN === v.n ? (

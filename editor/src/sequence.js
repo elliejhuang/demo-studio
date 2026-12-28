@@ -668,6 +668,8 @@ function follow(from, to, opts) {
   const keep = opts.keep ?? (() => false)
   const where = new Map(to.clips.map((c, i) => [c.id, i]))
   const fromIds = new Set(from.clips.map((c) => c.id))
+  // A clip pasted in shows the same footage as the one it was copied from, but the original's footage isn't there.
+  const copies = new Set(opts.copies)
   // Whether clip c still plays recording time r (inside its trim, not in a cut).
   const plays = (c, r) => r >= c.edit.trim.start - 1e-6 && r <= c.edit.trim.end + 1e-6 && !inSection(c.edit.cuts, r)
   // Where the footage at T plays now, or null when it no longer plays (trimmed or cut away).
@@ -677,7 +679,7 @@ function follow(from, to, opts) {
     if (j !== undefined && plays(to.clips[j], r)) return projectTime(lb, to.clips, j, r)
     // Its footage went to a new clip of the same recording (a clip split in two, or a piece of
     // it moved somewhere else): follow it there.
-    const k = to.clips.findIndex((c) => !fromIds.has(c.id) && c.media === was.media && plays(c, r))
+    const k = to.clips.findIndex((c) => !fromIds.has(c.id) && !copies.has(c.id) && c.media === was.media && plays(c, r))
     return k >= 0 ? projectTime(lb, to.clips, k, r) : null
   }
   const map = (T) => {
@@ -735,7 +737,32 @@ function follow(from, to, opts) {
     for (let k = i; k <= n; k++) if (to.clips[j + k - i]?.id !== from.clips[k].id || to.clips[j + k - i].edit !== from.clips[k].edit) return null
     return lb.slots[j].start - la.slots[i].start
   }
+  // A box that ran right to the edge of its footage is still wanted when more of that footage is
+  // shown (a clip dragged longer, part of a cut put back): the project time it now has to reach,
+  // or null when nothing was added there. `way` is 1 for its end and -1 for its start. It stops
+  // where the footage was already showing before.
+  const grown = (T, way) => {
+    const { index, r } = locate(la, from.clips, T)
+    if (index < 0) return null
+    const was = from.clips[index]
+    const pieces = keptPieces(was.edit)
+    const n = pieces.findIndex((p) => r >= p.a - 1e-6 && r <= p.b + 1e-6)
+    if (n < 0) return null
+    const edge = way > 0 ? pieces[n].b : pieces[n].a
+    if (Math.abs(projectTime(la, from.clips, index, edge) - T) > 2 / 60) return null
+    let j = where.get(was.id) ?? -1
+    if (j < 0 || !plays(to.clips[j], r)) j = to.clips.findIndex((c) => !fromIds.has(c.id) && !copies.has(c.id) && c.media === was.media && plays(c, r))
+    if (j < 0) return null
+    const now = keptPieces(to.clips[j].edit).find((p) => r >= p.a - 1e-6 && r <= p.b + 1e-6)
+    if (!now) return null
+    const reach = way > 0 ? Math.min(now.b, pieces[n + 1]?.a ?? Infinity) : Math.max(now.a, pieces[n - 1]?.b ?? -Infinity)
+    if ((reach - edge) * way < 1e-3) return null
+    // Just inside the clip, so the time is this clip's own and not the next one's.
+    return projectTime(lb, to.clips, j, r) + (outputTime(to.clips[j].edit, reach) - outputTime(to.clips[j].edit, r))
+  }
   const followBox = (fromList) => {
+    // Where each piece that plays begins: a clip, or its footage after a cut.
+    const starts = to.clips.flatMap((c, i) => keptPieces(c.edit).map((p) => lb.slots[i].start + outputTime(c.edit, p.a)))
     const taken = new Set([...(fromList ?? []), ...(to.edit.boxes ?? [])].map((x) => x.id))
     return (o) => {
       if (keep('box', o)) return [o]
@@ -767,14 +794,23 @@ function follow(from, to, opts) {
         if (!prev || t < prev.t - 1e-3 || t - prev.t > BOX_JOIN) runs.push((run = []))
         run.push({ ...p, t, i })
       })
+      let before = -Infinity // where the last stretch ends now
       const spans = runs.map((r) => {
         const a = r[0]
         const z = r[r.length - 1]
         let start = a.t
         let end = z.t + (was.end - z.s <= 2e-6 ? was.end - z.s : 0)
         // Where the footage was cut off, the box reaches right to the edge of its clip.
-        if (a.i > 0) start = lb.slots.find((x) => start >= x.start && start - x.start <= 2 * STEP)?.start ?? start
+        if (a.i > 0) start = starts.find((x) => start >= x && start - x <= 2 * STEP) ?? start
         if (z.i < pts.length - 1) end = lb.slots.find((x) => end <= x.end + 1e-6 && x.end - end <= 2 * STEP)?.end ?? end
+        // Each stretch can grow, not only the first: the clip after a join can be the one that starts earlier now.
+        // Not one the stretch before it has already grown up to, nor the frame or so of a box that ends on a join.
+        if (a.i === 0) start = grown(was.start, -1) ?? start
+        else if (Math.abs(before - start) <= 2 * STEP) start = before
+        else if (before < start && end - start >= 0.05) start = Math.max(before, grown(a.at, -1) ?? start)
+        const more = grown(Math.min(z.at, last), 1)
+        if (more !== null && more > end) end = more
+        before = end
         const exact = (v, w) => (Math.abs(v - w) < 1e-6 ? w : round6(v))
         return { r, start: exact(start, was.start), end: exact(end, was.end) }
       })

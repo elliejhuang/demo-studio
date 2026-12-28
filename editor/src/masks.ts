@@ -141,6 +141,25 @@ export function maskOpacity(m: MaskBox, T: number): number {
   return clamp(Math.min((T - m.start) / f, (m.end - T) / f), 0, 1)
 }
 
+// A blur that starts or stops within a frame or so of a cut reaches the cut. Without this, a clip's last frame can
+// flash what the blur is there to hide. Only for drawing: the box itself isn't changed. The last answer is kept, as
+// it's asked for on every frame.
+export const CUT_REACH = 0.05
+let reached: { boxes: MaskBox[]; slots: readonly { start: number; end: number }[]; out: MaskBox[] } | null = null
+export function reachCuts(boxes: MaskBox[], slots: readonly { start: number; end: number }[]): MaskBox[] {
+  if (reached && reached.boxes === boxes && reached.slots === slots) return reached.out
+  const out = boxes.map((m) => {
+    if (m.kind !== 'blur') return m
+    const first = slots.find((s) => m.start >= s.start && m.start < s.end)
+    const last = slots.find((s) => m.end > s.start && m.end <= s.end)
+    const start = first && m.start - first.start < CUT_REACH ? first.start : m.start
+    const end = last && last.end - m.end < CUT_REACH ? last.end : m.end
+    return start === m.start && end === m.end ? m : { ...m, start, end }
+  })
+  reached = { boxes, slots, out }
+  return out
+}
+
 // A new box around a spot (x, y on the picture), a third of the picture wide, kept inside it.
 // A blur can be an oval for a face (a little taller than it is wide on screen) and stronger or
 // weaker than the default (`look`).

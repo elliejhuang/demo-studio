@@ -8,6 +8,8 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { EXPORT_RATES } from './editing'
 import { GIF_SIZES, gifEstimate, sizeLabel } from './gif'
 import { exportFiles, goLabel, X_FREE, type ExportFor } from './exportFor'
+import { ExportChecks } from './ExportChecks'
+import type { Finding } from './findings'
 import { Seg } from './StyleBits'
 import { Toggle } from './ui'
 
@@ -81,6 +83,8 @@ export interface ExportPanelProps {
   result?: ReactNode // after an export: Show in Finder, Copy
   soundField?: ReactNode // Save sound as M4A
   frame: () => string | null // the stage's current picture, to show at once
+  checks: Finding[] // what looks like a mistake, if anything
+  onCheck: (t: number) => void
   onGo: () => void
 }
 
@@ -132,6 +136,7 @@ export function ExportPanel(p: ExportPanelProps) {
         </ul>
         {p.to === 'x' && !p.gif && p.total > X_FREE && <span className="chip-sub">Over 2:20, so X needs Premium to post it</span>}
       </div>
+      <ExportChecks list={p.checks} onGo={p.onCheck} />
       <button className="btn primary export-go" data-export-youtube onClick={p.onGo} title={`Makes: ${files.join('; ')}`}>
         {goLabel(p.gif, p.width, p.to)}
       </button>
@@ -194,7 +199,7 @@ export function ExportPanel(p: ExportPanelProps) {
                   </div>
                 </div>
                 <div className="export-field" title="Brings the sound to YouTube's level (-14 LUFS). The preview plays your sound as it is.">
-                  <Toggle on={p.loudness} onChange={p.onLoudness} label="Even out loudness" />
+                  <Toggle on={p.loudness} onChange={p.onLoudness} label="YouTube loudness" />
                 </div>
                 <div className="export-field" title="Fades the sound in and out over 10 ms at every cut, so a cut that lands on a word or noise doesn't click. Leave off to keep click sounds and hard cuts crisp.">
                   <Toggle on={p.joinFades} onChange={p.onJoinFades} label="Soften audio cuts" />

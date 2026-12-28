@@ -3,6 +3,7 @@
 // their own, and the clip goes quiet. Each block plays one stretch of a recording at one speed,
 // from project time `start` to `end`, like a layer's sound with no picture.
 import type { AudioSource, Overhang } from './audio'
+import { LOUDEST } from './boost'
 import type { EditState } from './edit'
 import { keptRuns, outputTime } from './sequence.js'
 import { trackKey, trackSound, type RecTrack, type TrackSource } from './recorder'
@@ -15,7 +16,7 @@ export interface ClipAudio {
   end: number // and ends
   offset: number // recording time it plays from
   rate: number // 1 is normal speed
-  volume: number // 0 to 1
+  volume: number // 0 to 8, 1 is as recorded
   muted?: boolean // left out: it plays
   fadeIn?: number // seconds it takes to come up (left out: none)
   fadeOut?: number // and to go
@@ -118,7 +119,7 @@ export function normalizeClipAudio(raw: unknown): ClipAudio[] {
       end: c.end!,
       offset: c.offset!,
       rate: n(c.rate) && c.rate! > 0 ? c.rate! : 1,
-      volume: n(c.volume) ? Math.min(1, Math.max(0, c.volume!)) : 1,
+      volume: n(c.volume) ? Math.min(LOUDEST, Math.max(0, c.volume!)) : 1,
       ...(c.muted === true ? { muted: true } : {}),
       ...(n(c.fadeIn) && c.fadeIn! > 0 ? { fadeIn: c.fadeIn } : {}),
       ...(n(c.fadeOut) && c.fadeOut! > 0 ? { fadeOut: c.fadeOut } : {}),

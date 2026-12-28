@@ -176,7 +176,7 @@ try {
   void row
 } catch (e) { console.log('FAIL  the test stopped:', e.message); bad++ } finally {
   await browser?.close(); vite?.kill()
-  fs.rmSync(REC, { recursive: true, force: true }); fs.rmSync(FILE, { force: true })
+  fs.rmSync(REC, { recursive: true, force: true }); fs.rmSync(FILE, { force: true }); fs.rmSync(FILE.replace(/\.json$/, '.versions'), { recursive: true, force: true })
 }
 console.log(bad ? `${bad} failed` : 'all passed')
 process.exit(bad ? 1 : 0)

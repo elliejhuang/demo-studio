@@ -28,7 +28,11 @@ const project = JSON.stringify({
   ],
   edit: { overlays: [{ id: 't', preset: 'plain', text: 'Hello', x: 0.5, y: 0.6, align: 'center', size: 6, color: '#ffffff', start: 1, end: 1.7, fadeIn: 0.2, fadeOut: 0.2 }], sounds: [], music: [], boxes: [{ id: 'b', kind: 'blur', start: 5.4, end: 5.9, x: 0.4, y: 0.4, w: 0.2, h: 0.3 }] },
   look: { kind: 'solid', colorA: '#777777', colorB: '#777777', angle: 0, solid: '#777777', image: null, blur: 0, ratio: 'auto', padding: 0, radius: 0, shadow: 0, cursor: { smoothing: 'off', size: 1, hideIdle: false, press: false } },
-  fades: { in: 0.4, out: 0.4 }, comments: [], markers: [], layers: [],
+  fades: { in: 0.4, out: 0.4 }, comments: [], markers: [],
+  layers: [ // footage over the video: filling it, and in a corner with the video moved over for it
+    { id: 'l1', media: B, start: 2.5, end: 3, offset: 1, rate: 1, box: { x: 0, y: 0, w: 1, h: 1 }, fit: 'fill', radius: 0, shadow: 0, opacity: 1, sound: { on: false, volume: 1 }, track: 0 },
+    { id: 'l2', media: A, start: 11.2, end: 12.2, offset: 2, rate: 1, box: { x: 0.55, y: 0.1, w: 0.4, h: 0.4 }, mainBox: { x: 0.05, y: 0.1, w: 0.45, h: 0.45 }, fit: 'fill', radius: 0, shadow: 0, opacity: 1, sound: { on: false, volume: 1 }, track: 0 },
+  ],
 })
 const servers = []
 let fail = 0

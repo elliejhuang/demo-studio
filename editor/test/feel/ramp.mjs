@@ -86,6 +86,9 @@ function setup() {
   ]
   rich.edit = { overlays: [{ id: 'tx1', start: 1, end: 3, text: 'Title', x: 0.5, y: 0.85, size: 3, weight: 'bold', preset: 'plain', align: 'center', fadeIn: 0.3, fadeOut: 0.3 }, { id: 'tx2', start: 2, end: 5, text: 'After', x: 0.3, y: 0.45, size: 3, weight: 'bold', preset: 'plain', align: 'center', fadeIn: 0.3, fadeOut: 0.3 }, { id: 'tx3', start: 7, end: 9, text: 'Later', x: 0.5, y: 0.85, size: 3, weight: 'bold', preset: 'plain', align: 'center', fadeIn: 0.3, fadeOut: 0.3 }], sounds: [{ id: 'sd1', t: 4, sound: 'builtin/pop', volume: 1 }], music: [], boxes: [] }
   rich.layers = [{ id: 'ly1', media: RICH, start: 2, end: 6, offset: 0, rate: 1, box: { x: 0.55, y: 0.55, w: 0.4, h: 0.4 }, fit: 'fit', radius: 2, shadow: 0.5, opacity: 1, sound: { on: false, volume: 1 }, layout: 'pip-bottom-right', track: 0 }]
+  // ...and a clip from another recording: that one keeps its name (Ellie, 28 Dec: no names on clips from the main recording).
+  const other = { ...rich, layers: [...rich.layers, { ...rich.layers[0], id: 'ly2', media: WIDE, start: 7, end: 11, offset: 0 }] }
+  fs.writeFileSync(path.join(PRJ, `${PREFIX}other.json`), JSON.stringify(other))
   fs.writeFileSync(path.join(PRJ, `${RICH}.json`), JSON.stringify(rich))
   richDoc = JSON.stringify(rich)
 }
@@ -374,13 +377,16 @@ const checks = [
     const grew = clip0 && (await ev(() => window.__r.rect(document.querySelector('.ptl-clip')).w)) / clip0 >= 1.5
     return [!!grew && Math.abs(b.t.x - a.x) <= 1 && Math.abs(b.t.w - a.w) <= 1 && b.over <= 1, `first clip ${clip0.toFixed(0)}px → ${(await ev(() => window.__r.rect(document.querySelector('.ptl-clip')).w)).toFixed(0)}px (needs ≥1.5×); timeline ${a.x.toFixed(0)}/${a.w.toFixed(0)} → ${b.t.x.toFixed(0)}/${b.t.w.toFixed(0)}px; sideways overflow ${b.over}px`]
   }],
-  ['Layer lane is short, like a title label', `a layer's block is ${T.ontopMinPx}px up to ${T.ontopMaxShare * 100}% of the clip row's height and carries its name inside`, async () => {
-    await open(RICH)
+  ['Layer lane is short, like a title label', `a layer's block is ${T.ontopMinPx}px up to ${T.ontopMaxShare * 100}% of the clip row's height; one from the main row's recording shows its frames and no name, one from another recording carries its name inside`, async () => {
+    await open(`${PREFIX}other`)
     const r = await ev(() => ({ l: window.__r.rect(document.querySelector('.tl-block.layer')), c: window.__r.rect(document.querySelector('.ptl-clips')) }))
     if (!r.l) return [false, 'no layer block']
-    const nm = await ev(() => { const n = document.querySelector('.tl-block.layer .ptl-name'); const b = document.querySelector('.tl-block.layer'); if (!n) return null; const q = n.getBoundingClientRect(), z = b.getBoundingClientRect(); return { text: n.textContent.trim(), fits: q.top >= z.top - 0.5 && q.bottom <= z.bottom + 0.5 && q.left >= z.left - 0.5 && q.right <= z.right + 0.5 } })
-    const named = !!nm && nm.text.length > 0 && nm.fits
-    return [r.l.h >= T.ontopMinPx && r.l.h <= r.c.h * T.ontopMaxShare && named, `layer block ${r.l.h.toFixed(0)}px, clip row ${r.c.h.toFixed(0)}px (${((r.l.h / r.c.h) * 100).toFixed(0)}%); name label ${nm ? `"${nm.text}" fits ${nm.fits}` : 'missing'}`]
+    const look = (id) => ev((id) => { const b = document.querySelector(`.tl-block.layer[data-id="${id}"]`); if (!b) return null; const n = b.querySelector('.ptl-name'), z = b.getBoundingClientRect(), q = n?.getBoundingClientRect(); return { frames: [...b.querySelectorAll('.ptl-frame')].filter((f) => f.style.backgroundImage).length, title: b.title.length, text: n?.textContent.trim() ?? '', fits: !!q && q.top >= z.top - 0.5 && q.bottom <= z.bottom + 0.5 && q.left >= z.left - 0.5 && q.right <= z.right + 0.5 } }, id)
+    let same = await look('ly1')
+    for (let i = 0; i < 20 && same && !same.frames; i++) { await sleep(250); same = await look('ly1') }
+    const other = await look('ly2')
+    const named = !!same && !same.text && same.frames > 0 && same.title > 0 && !!other && other.text.length > 0 && other.fits
+    return [r.l.h >= T.ontopMinPx && r.l.h <= r.c.h * T.ontopMaxShare && named, `layer block ${r.l.h.toFixed(0)}px, clip row ${r.c.h.toFixed(0)}px (${((r.l.h / r.c.h) * 100).toFixed(0)}%); same recording: ${JSON.stringify(same)}; other recording: ${JSON.stringify(other)}`]
   }],
   ['Lane rows drag to reorder', 'dragging the Speed label below the Text row swaps their order, and the labels show a grip at rest', async () => {
     await open(RICH)
