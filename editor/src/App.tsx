@@ -198,7 +198,7 @@ function Studio() {
   useEffect(() => {
     refresh()
       .then((list) => {
-        // A link can name the project (?project=Name); otherwise the newest opens.
+        // A link can name the project (?project=Name); otherwise the one last edited opens.
         const asked = new URLSearchParams(window.location.search).get('project')
         if (list.length) setSelected((list.find((p) => p.name === asked) ?? list[0]).name)
       })

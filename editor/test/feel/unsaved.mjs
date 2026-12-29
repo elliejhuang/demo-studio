@@ -50,6 +50,17 @@ try {
   const blockSaves = () => page.route('**/api/projects/**', (r) => (r.request().method() === 'PUT' ? r.abort() : r.continue()))
   const cutOne = async () => { const c = await tile(2).boundingBox(); await tile(2).click({ position: { x: c.width / 2, y: 40 } }); await page.waitForTimeout(150); await page.keyboard.press('Delete'); await until(async () => (await page.locator('.ptl-clip').count()) === 2) }
 
+  // The editor took its own slow save for someone else's, and asked which version to keep.
+  await step('two saves in a row', async () => {
+    await open(); let slow = 0
+    await page.route('**/api/projects/**', async (r) => { if (r.request().method() !== 'PUT') return r.continue(); const res = await r.fetch(); slow++; await sleep(1500); await r.fulfill({ response: res }) })
+    for (const y of [40, 60]) { await tile(0).click({ position: { x: 40, y } }); await page.keyboard.press('Meta+d'); void page.evaluate(() => void window.__studioSave()); await page.waitForTimeout(400) }
+    await page.waitForTimeout(4500)
+    const n = JSON.parse(fs.readFileSync(FILE, 'utf8')).clips.length, banner = await page.locator('.notice.warn').count()
+    ok('an edit made while a slow save is on its way is saved, with no question', slow >= 2 && n === 5 && !banner, `${slow} saves, ${n} clips on disk, ${banner} banners`)
+    await page.unroute('**/api/projects/**')
+  })
+
   await step('closing right after an edit', async () => {
     let kept = 0; for (let n = 0; n < 4; n++) { await load(); await cutOne(); await page.goto('about:blank'); await sleep(500); await visit(); if (await until(() => disk().clips.length === 2, 7000)) kept++ }
     ok('a long project closed right after an edit keeps the edit', kept === 4, `${kept} of 4`)

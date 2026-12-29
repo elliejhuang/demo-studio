@@ -1,4 +1,5 @@
-import { memo, useRef } from 'react'
+import { memo, useId, useRef } from 'react'
+import { shapePath, type CutShape } from './blurShapes'
 import { blurLook, boxAt, maskOpacity, MASK_TITLES, type MaskBox } from './masks'
 
 // Blur and spotlight boxes, drawn inside the clip's picture (so the zoom camera moves them with
@@ -15,6 +16,7 @@ export const MaskLayer = memo(function MaskLayer(props: {
   register: (id: string) => (el: HTMLElement | null) => void
   onPress?: (m: MaskBox, e: React.PointerEvent) => void
 }) {
+  const layer = useId()
   return (
     <>
       {props.masks.map((m) => (
@@ -26,6 +28,13 @@ export const MaskLayer = memo(function MaskLayer(props: {
         >
           {m.kind === 'spotlight' && <SpotDim m={m} aspect={props.aspect} />}
           {m.kind === 'blur' && <div className="mask-glass" />}
+          {m.kind === 'blur' && isCut(m.shape) && (
+            <svg className="mask-cut" width="0" height="0" aria-hidden>
+              <mask id={`${layer}${m.id}`} maskContentUnits="objectBoundingBox" x="0" y="0" width="1" height="1">
+                <g />
+              </mask>
+            </svg>
+          )}
           <div
             className="mask-hit"
             style={m.kind === 'blur' ? { inset: 0 } : place(m)}
@@ -37,6 +46,27 @@ export const MaskLayer = memo(function MaskLayer(props: {
     </>
   )
 })
+
+const isCut = (shape: MaskBox['shape']): shape is CutShape => shape !== undefined && shape !== 'rect' && shape !== 'ellipse'
+
+// A cut-out shape's mask: solid over the shape, then rings around it fading to nothing over the
+// soft edge `f` (the box is 1 tall and `aspect` wide). Written only when it changes.
+const RINGS = 12
+const cutDrawn = new WeakMap<Element, string>()
+function drawCut(g: Element, shape: CutShape, aspect: number, f: number) {
+  const key = `${shape} ${aspect.toFixed(4)} ${f.toFixed(4)}`
+  if (cutDrawn.get(g) === key) return
+  cutDrawn.set(g, key)
+  const d = shapePath(shape, aspect)
+  let rings = ''
+  for (let i = 1; i < RINGS; i++) {
+    const t = i / RINGS
+    const c = Math.round(255 * t * t * (3 - 2 * t))
+    rings += `<path d="${d}" fill="none" stroke="rgb(${c},${c},${c})" stroke-width="${(2 * f * (1 - t)).toFixed(5)}" stroke-linejoin="round"/>`
+  }
+  g.setAttribute('transform', `scale(${1 / (aspect + 2 * f)} ${1 / (1 + 2 * f)}) translate(${f} ${f})`)
+  g.innerHTML = `${rings}<path d="${d}" fill="#fff"/>`
+}
 
 const place = (m: MaskBox) => ({ left: `${m.x * 100}%`, top: `${m.y * 100}%`, width: `${m.w * 100}%`, height: `${m.h * 100}%` })
 
@@ -101,8 +131,11 @@ export function paintMasks(els: Map<string, HTMLElement>, masks: MaskBox[], T: n
     setStyle(glass, 'webkitBackdropFilter', blur)
     // The soft edge: solid over the box, fading to nothing over `f` outside it.
     const fl = `${f.toFixed(3)}cqw`
-    const mask =
-      look.shape === 'ellipse'
+    const cut = isCut(look.shape) ? el.querySelector('mask') : null
+    if (cut && isCut(look.shape)) drawCut(cut.firstElementChild!, look.shape, boxAspect, look.feather)
+    const mask = cut
+      ? `url("#${cut.id}")`
+      : look.shape === 'ellipse'
         ? `radial-gradient(closest-side, #000 ${(look.stop * 100).toFixed(2)}%, rgba(0,0,0,0.5) ${((look.stop + (1 - look.stop) * 0.5) * 100).toFixed(2)}%, transparent 100%)`
         : `linear-gradient(to right, transparent, #000 ${fl}, #000 calc(100% - ${fl}), transparent), linear-gradient(to bottom, transparent, #000 ${fl}, #000 calc(100% - ${fl}), transparent)`
     setStyle(glass, 'maskImage', mask)

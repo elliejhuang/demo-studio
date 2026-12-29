@@ -1008,7 +1008,7 @@ export function Preview({
       }
       el.muted = exportMode || !data.video.hasAudio || !l.sound.on
       el.volume = clamp(l.sound.volume * masterGainAt(T, doc.fades, total), 0, 1)
-      setFilter(el, pictureFilter(undefined, look.grade, look.gradeStrength))
+      setFilter(el, pictureFilter(l.color, look.grade, look.gradeStrength))
       if (exportMode) continue
       const still = data.source.kind === 'image'
       const dur = data.video.duration
@@ -1916,7 +1916,11 @@ export function Preview({
   // on disk matches the editor.
   // What's still waiting, not what failed: a save cut off by closing the page must not replace the later edit kept then.
   const keepPending = () => pending.current !== null && keepUnsaved(name, stamp.current, pending.current, writing.current)
-  const saveNow = async (): Promise<boolean> => {
+  // One at a time: a save sent before the last one was answered would still carry the old revision, and be refused as if
+  // someone else had saved.
+  const saving = useRef<Promise<boolean>>(Promise.resolve(true))
+  const saveNow = () => (saving.current = saving.current.then(saveOnce))
+  const saveOnce = async (): Promise<boolean> => {
     window.clearTimeout(saveTimer.current)
     const body = pending.current ?? (knownRev.current === 0 ? lastSaved.current : null)
     if (body === null) return true
@@ -3930,7 +3934,7 @@ export function Preview({
   const active = clips[activeIdx] ?? clips[0]
   const ghostClip = ghostIdx !== null ? clips[ghostIdx] : undefined
   // The warmth filters the clips' colour and the look refer to.
-  const warmths = warmthsInUse(clips.map((c) => c.color), look.grade, look.gradeStrength)
+  const warmths = warmthsInUse([...clips, ...doc.layers].map((c) => c.color), look.grade, look.gradeStrength)
   const fillW = 96
   // A box that reaches out past the recording area into the frame's padding: the area stops
   // clipping what's on it (see .screen.spill). Projects without one draw exactly as before.
@@ -4690,6 +4694,7 @@ export function Preview({
       <div className="work" ref={workRef}>
           <ProjectTimeline
             place={leftOff}
+            picAspect={(t) => aspectOf(clips[lay.slots.findIndex((s) => t < s.end)] ?? clips[0])}
             undo={{ can: canUndo, run: undo }}
             hosts={{ transport: transportEl, tools: mode === 'edit' ? (sides ? sideToolsEl : stripToolsEl) : null, icons: sides ? sideIconsEl : stripIconsEl }}
             transport={

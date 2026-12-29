@@ -16,16 +16,22 @@ test('a project is in one folder at a time, and null takes it out', () => {
   assert.deepEqual(moveProject(F(), 'P3', 'a')[1].projects, ['P3'])
 })
 
-test('folders by name, projects in list order, no project lost or shown twice', () => {
+// Folders used to go by name. The last edited one now comes first, by request.
+test('the folder last worked in is first, projects in list order, no project lost or shown twice', () => {
   const projects = ['P4', 'P2', 'P3', 'P1'].map((name) => ({ name }))
   const { groups, loose } = groupProjects(projects, F())
-  assert.deepEqual(groups.map((g) => [g.folder.name, g.items.map((p) => p.name)]), [['joy', ['P3']], ['Work', ['P2', 'P1']]])
+  assert.deepEqual(groups.map((g) => [g.folder.name, g.items.map((p) => p.name)]), [['Work', ['P2', 'P1']], ['joy', ['P3']]])
   assert.deepEqual(loose.map((p) => p.name), ['P4'])
+})
+
+test('empty folders come last, by name', () => {
+  const { groups } = groupProjects([{ name: 'P3' }], [{ id: '1', name: 'Zed', projects: [] }, { id: '2', name: 'abc', projects: [] }, ...F()])
+  assert.deepEqual(groups.map((g) => g.folder.name), ['joy', 'abc', 'Work', 'Zed'])
 })
 
 test('a project that is gone is not shown, and an empty folder stays', () => {
   const { groups } = groupProjects([{ name: 'P1' }], F())
-  assert.deepEqual(groups.map((g) => g.items.length), [0, 1])
+  assert.deepEqual(groups.map((g) => g.items.length), [1, 0])
 })
 
 test('a renamed project stays in its folder', () => {

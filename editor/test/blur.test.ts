@@ -75,7 +75,7 @@ test('normalizeMask: keeps shape, amount, feather and sorted keys; x, y, w, h ar
   const s = normalizeMask({ ...raw, kind: 'spotlight' })!
   assert.equal(s.keys, undefined)
   assert.equal(s.shape, undefined)
-  assert.equal(normalizeMask({ ...raw, shape: 'star' })!.shape, undefined)
+  assert.equal(normalizeMask({ ...raw, shape: 'blob' })!.shape, undefined)
 })
 
 test('placing a box: without keys it moves; with keys it changes or adds the key at the playhead', () => {
@@ -273,14 +273,14 @@ test('review.mjs apply: checks a blur’s shape, amount, feather and keys, and r
         ...proj.edit,
         blurs: [],
         boxes: [
-          { id: 'a', kind: 'blur', start: 1, end: 3, x: 0.1, y: 0.1, w: 0.1, h: 0.1, shape: 'star', amount: 0, feather: 2, keys: [{ t: 2, x: 0.1, y: 0.1, w: 0.1, h: 0.1 }, { t: 2, x: 0.1, y: 0.1, w: 0, h: 0.1 }, { t: 40, x: 0.1, y: 0.1, w: 0.1, h: 0.1 }] },
+          { id: 'a', kind: 'blur', start: 1, end: 3, x: 0.1, y: 0.1, w: 0.1, h: 0.1, shape: 'blob', amount: 0, feather: 2, keys: [{ t: 2, x: 0.1, y: 0.1, w: 0.1, h: 0.1 }, { t: 2, x: 0.1, y: 0.1, w: 0, h: 0.1 }, { t: 40, x: 0.1, y: 0.1, w: 0.1, h: 0.1 }] },
           { id: 'b', kind: 'spotlight', start: 1, end: 3, x: 0.1, y: 0.1, w: 0.1, h: 0.1, shape: 'ellipse' },
         ],
       },
     }
     const no = apply(root, bad)
     assert.notEqual(no.status, 0)
-    for (const want of ['edit.blurs is not a list', '.shape must be rect or ellipse', '.amount must be 1 to 100', '.feather must be 0 to 1', 'keys[1].t must come after', 'keys[1] needs x, y, w, h', 'keys[2].t must be a time inside the video', 'edit.boxes[1]: shape are for a blur only'])
+    for (const want of ['edit.blurs is not a list', '.shape must be rect, ellipse, pill, heart, star, flower or cloud', '.amount must be 1 to 100', '.feather must be 0 to 1', 'keys[1].t must come after', 'keys[1] needs x, y, w, h', 'keys[2].t must be a time inside the video', 'edit.boxes[1]: shape are for a blur only'])
       assert.ok(no.stderr.includes(want), `missing "${want}" in:\n${no.stderr}`)
 
     const good = { ...proj, edit: { ...proj.edit, boxes: [{ ...walker(), amount: 35, feather: 0.2 }] } }

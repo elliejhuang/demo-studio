@@ -11,7 +11,8 @@ import { keyedBox } from './sequence.js'
 // video (which aren't zoomed), and turn a box dragged there back into the picture's fractions.
 
 export type MaskKind = 'blur' | 'spotlight'
-export type MaskShape = 'rect' | 'ellipse'
+export type MaskShape = 'rect' | 'ellipse' | 'pill' | 'heart' | 'star' | 'flower' | 'cloud'
+export const MASK_SHAPES: MaskShape[] = ['rect', 'ellipse', 'pill', 'heart', 'star', 'flower', 'cloud']
 // Where a blur is at one moment (project time t). Between keys it moves in a straight line, so
 // it can follow a face; before the first key and after the last it stays put.
 export interface MaskKey {
@@ -33,7 +34,7 @@ export interface MaskBox {
   // Blur only (left out: the default). A spotlight is always a round-cornered box that stays put.
   shape?: MaskShape // left out: rect
   amount?: number // how strong: the blur radius as a percent of the box's shorter side (left out: BLUR_AMOUNT)
-  feather?: number // the soft edge, outside the box, as a fraction of its shorter side (left out: BLUR_FEATHER)
+  feather?: number // the soft edge, outside the box, as a fraction of its shorter side (left out: BLUR_FEATHER, or CUT_FEATHER)
   keys?: MaskKey[] // sorted by t, each t inside start..end. With keys, they place the box and x, y, w, h are the first key's.
 }
 
@@ -47,6 +48,7 @@ export const BLUR_AMOUNT = 15
 export const BLUR_STRONG = 35
 export const BLUR_AMOUNT_RANGE = [1, 100] as const
 export const BLUR_FEATHER = 0.25
+export const CUT_FEATHER = 0.08 // a heart, star, flower or cloud: crisp enough to read as one
 export const KEY_SNAP = 0.05 // seconds: a change this close to a key changes that key
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 const r4 = (v: number) => Math.round(v * 10000) / 10000
@@ -58,7 +60,7 @@ export function normalizeMask(m: unknown): MaskBox | null {
   if (typeof v.id !== 'string' || !n(v.start) || !n(v.end) || !(v.end! > v.start!) || ![v.x, v.y, v.w, v.h].every(n) || !(v.w! > 0) || !(v.h! > 0)) return null
   const out: MaskBox = { id: v.id, kind: v.kind === 'spotlight' ? 'spotlight' : 'blur', start: v.start!, end: v.end!, x: v.x!, y: v.y!, w: v.w!, h: v.h! }
   if (out.kind !== 'blur') return out
-  if (v.shape === 'ellipse' || v.shape === 'rect') out.shape = v.shape
+  if (MASK_SHAPES.includes(v.shape!)) out.shape = v.shape
   if (n(v.amount)) out.amount = clamp(v.amount, BLUR_AMOUNT_RANGE[0], BLUR_AMOUNT_RANGE[1])
   if (n(v.feather)) out.feather = clamp(v.feather, 0, 1)
   if (Array.isArray(v.keys)) {
@@ -120,17 +122,21 @@ export function removeKey(m: MaskBox, T: number): MaskBox {
 export const shiftMask = (m: MaskBox, dt: number): MaskBox =>
   m.keys?.length ? { ...m, start: m.start + dt, end: m.end + dt, keys: m.keys.map((k) => ({ ...k, t: Math.round((k.t + dt) * 1e6) / 1e6 })) } : { ...m, start: m.start + dt, end: m.end + dt }
 
+// How soft a blur's edge is: its own, or its shape's.
+export const featherOf = (m: MaskBox) => m.feather ?? (!m.shape || m.shape === 'rect' || m.shape === 'ellipse' || m.shape === 'pill' ? BLUR_FEATHER : CUT_FEATHER)
+
 // A blur's look, in the units the paint loop needs. `boxAspect` is the box's width / height on
 // screen. Radius and feather are fractions of the box's shorter side; `stop` is where an oval's
 // solid middle ends, as a fraction of its feathered outline, so the whole box stays fully blurred.
 export function blurLook(m: MaskBox, boxAspect: number) {
   const amount = m.amount ?? BLUR_AMOUNT
-  const feather = m.feather ?? BLUR_FEATHER
+  const shape = m.shape ?? 'rect'
+  const feather = featherOf(m)
   // With the box's height as 1, its width is boxAspect.
   const short = Math.min(boxAspect, 1)
   const f = feather * short
   const stop = Math.max(boxAspect / (boxAspect + 2 * f), 1 / (1 + 2 * f))
-  return { shape: m.shape ?? 'rect', radius: (amount / 100) * short, feather: f, stop }
+  return { shape, radius: (amount / 100) * short, feather: f, stop }
 }
 
 // How much a box shows at project time T: 0 or 1 for a blur, fading at the ends for a spotlight.

@@ -117,6 +117,8 @@ export interface Layer {
   mainBox?: Box
   // Which overlay track it sits on: 0 is just above the main video; higher is drawn on top.
   track?: number
+  // Like a clip's: brightness, contrast, saturation and warmth, -100 to 100 (left out: as recorded).
+  color?: ClipColor
   // Plays in step with recording `media` (a camera bubble): while a clip of it plays at
   // recording time r, it shows its own time r - start. Hidden while other recordings play.
   follow?: { media: string; start: number }

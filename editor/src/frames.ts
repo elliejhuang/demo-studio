@@ -16,20 +16,21 @@ export type FilmSlot = { k: number; x: number; t: number }
 // either side) are listed; `leftPx` is the tile's left edge from the view's. Each shows the moment
 // at its middle, rounded to a step that halves as you zoom in, so frames made at one zoom are
 // used again at the next instead of being made afresh.
-export function filmSlots(o: { a: number; b: number; widthPx: number; leftPx: number; viewPx: number; frameW: number }): FilmSlot[] {
-  const { a, b, widthPx, leftPx, viewPx, frameW } = o
+export function filmSlots(o: { a: number; b: number; widthPx: number; leftPx: number; viewPx: number; frameW: number; from?: number }): FilmSlot[] {
+  const { a, b, widthPx, leftPx, viewPx, frameW, from = a } = o
   if (!(frameW > 0) || !(widthPx > 0) || !(b > a)) return []
-  const n = Math.ceil(widthPx / frameW - 1e-9)
+  const x0 = ((from - a) / (b - a)) * widthPx // where the first picture begins: at the tile's edge, unless it's counted from elsewhere
+  const n = Math.ceil((widthPx - x0) / frameW - 1e-9)
   const margin = Math.max(0, viewPx) * 0.5
-  const first = Math.max(0, Math.floor((-leftPx - margin) / frameW))
-  const last = Math.min(n - 1, Math.floor((viewPx - leftPx + margin) / frameW))
+  const first = Math.max(Math.floor(-x0 / frameW + 1e-9), Math.floor((-leftPx - margin - x0) / frameW))
+  const last = Math.min(n - 1, Math.floor((viewPx - leftPx + margin - x0) / frameW))
   const q = frameStep(((b - a) / widthPx) * frameW)
   const out: FilmSlot[] = []
   for (let k = first; k <= last; k++) {
-    const x = k * frameW
+    const x = x0 + k * frameW
     const mid = (x + Math.min(widthPx, x + frameW)) / 2
     const t = a + (mid / widthPx) * (b - a)
-    out.push({ k, x, t: Math.min(Math.max(Math.round(t / q) * q, a), b) })
+    out.push({ k, x, t: Math.min(Math.max(Math.round(t / q) * q, Math.min(a, from), 0), b) })
   }
   return out
 }

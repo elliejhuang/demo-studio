@@ -510,6 +510,10 @@ export function normalizeLayer(raw, clips = []) {
   if (preset) out.layout = preset
   if (isBox(raw.mainBox)) out.mainBox = raw.mainBox
   if (Number.isInteger(raw.track) && raw.track >= 0) out.track = Math.min(raw.track, 50)
+  if (raw.color && typeof raw.color === 'object') {
+    const color = Object.fromEntries(['brightness', 'contrast', 'saturation', 'warmth'].map((k) => [k, Math.round(clamp(num(raw.color[k], 0), -100, 100))]).filter(([, v]) => v))
+    if (Object.keys(color).length) out.color = color
+  }
   if (raw.follow && typeof raw.follow.media === 'string') out.follow = { media: raw.follow.media, start: Math.max(0, num(raw.follow.start, 0)) }
   return out
 }

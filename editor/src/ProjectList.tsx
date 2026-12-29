@@ -178,6 +178,7 @@ export function ProjectList({ projects, selected, onSelect, onRename, onRemove, 
           />
         ) : confirming === n ? (
           <div className="confirm-row" onKeyDown={(e) => e.key === 'Escape' && setConfirming(null)}>
+            <button onClick={() => setConfirming(null)}>Cancel</button>
             <button
               className="danger"
               autoFocus
@@ -188,7 +189,6 @@ export function ProjectList({ projects, selected, onSelect, onRename, onRemove, 
             >
               Delete
             </button>
-            <button onClick={() => setConfirming(null)}>Cancel</button>
           </div>
         ) : (
           <button
