@@ -6,7 +6,8 @@ import { CaptionPopover, type CaptionPopProps } from './CaptionsPanel'
 import { fmt } from './edit'
 import { FontField } from './FontField'
 import { WeightField } from './WeightField'
-import { addKey, BLUR_AMOUNT, BLUR_AMOUNT_RANGE, keyNear, removeKey, type MaskBox, type MaskShape } from './masks'
+import { addKey, BLUR_AMOUNT, BLUR_AMOUNT_RANGE, featherOf, keyNear, removeKey, type MaskBox } from './masks'
+import { pickOf, SHAPE_PICKS, shapePath, withShape, type ShapePick } from './blurShapes'
 import { FONT_PX_MAX, FONT_PX_MIN, fontPx, realignedX, sizeOfPx, TEXT_COLORS, TEXT_PRESETS, TRACKING_MAX, TRACKING_MIN, type TextAlign, type TextOverlay } from './overlay'
 import { LAYOUT_LIST, LAYOUT_TITLES, LayoutIcon } from './Layers'
 import { useReveal } from './Timeline'
@@ -293,26 +294,28 @@ const presetColor = (o: TextOverlay) => (o.preset === 'light' ? '#1a1a1f' : '#ff
 // put; Add key here pins where it is at the playhead, and after that moving it on the video
 // changes (or adds) the key at the playhead, so it can follow a face.
 export const MASK_POP_W = 300
-export function MaskPopover(props: { mask: MaskBox; time: number; now: () => number; style: React.CSSProperties; onChange: (f: (m: MaskBox) => MaskBox) => void }) {
+export function MaskPopover(props: { mask: MaskBox; aspect: number; time: number; now: () => number; style: React.CSSProperties; onChange: (f: (m: MaskBox) => MaskBox) => void }) {
   const { mask: m, time, onChange } = props
   const ref = useReveal(props.style)
   const keys = m.keys ?? []
   const here = keyNear(m, time)
+  const picked = pickOf(m, props.aspect)
   return (
     <div className="tl-pop mask-pop" style={props.style} ref={ref}>
       <div className="pop-head">
         <strong>Blur at {fmt(m.start)}</strong>
         <span className="muted small">{(m.end - m.start).toFixed(1)}s</span>
       </div>
-      <div className="chips">
-        {MASK_SHAPES.map((x) => (
-          <button key={x.id} className={(m.shape ?? 'rect') === x.id ? 'on' : ''} onClick={() => onChange((b) => ({ ...b, shape: x.id }))}>
-            {x.title}
+      <div className="chips shape-chips" role="group" aria-label="Shape">
+        {SHAPE_PICKS.map((x) => (
+          <button key={x.id} className={picked === x.id ? 'on' : ''} aria-label={x.title} aria-pressed={picked === x.id} title={x.title} onClick={() => onChange((b) => withShape(b, x.id, props.aspect))}>
+            <ShapeIcon shape={x.id} />
           </button>
         ))}
       </div>
       <div className="pop-fields">
         <Slider label="Strength" value={m.amount ?? BLUR_AMOUNT} min={BLUR_AMOUNT_RANGE[0]} max={BLUR_AMOUNT_RANGE[1]} step={1} unit="" onChange={(v) => onChange((b) => ({ ...b, amount: Math.round(v) }))} />
+        <Slider label="Soft edge" value={Math.round(featherOf(m) * 100)} min={0} max={100} step={1} unit="" onChange={(v) => onChange((b) => ({ ...b, feather: Math.round(v) / 100 }))} />
       </div>
       <div className="pop-actions mask-keys">
         <span className="muted small">{keys.length ? `${keys.length} ${keys.length === 1 ? 'key' : 'keys'}` : 'Stays put'}</span>
@@ -329,7 +332,21 @@ export function MaskPopover(props: { mask: MaskBox; time: number; now: () => num
     </div>
   )
 }
-const MASK_SHAPES: { id: MaskShape; title: string }[] = [
-  { id: 'ellipse', title: 'Oval' },
-  { id: 'rect', title: 'Box' },
-]
+// The shape itself, filled.
+function ShapeIcon({ shape }: { shape: ShapePick }) {
+  return (
+    <svg width="18" height="18" viewBox="-9 -9 18 18" fill="currentColor" aria-hidden>
+      {shape === 'ellipse' ? (
+        <ellipse rx="5.6" ry="7" />
+      ) : shape === 'circle' ? (
+        <circle r="6.5" />
+      ) : shape === 'rect' ? (
+        <rect x="-6" y="-6" width="12" height="12" rx="1.5" />
+      ) : shape === 'pill' ? (
+        <rect x="-8" y="-4" width="16" height="8" rx="4" />
+      ) : (
+        <path d={shapePath(shape, shape === 'cloud' ? 1.3 : 1)} transform={shape === 'cloud' ? 'translate(-8 -6) scale(12.3)' : 'translate(-7.5 -7.5) scale(15)'} />
+      )}
+    </svg>
+  )
+}

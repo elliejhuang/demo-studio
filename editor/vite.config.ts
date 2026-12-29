@@ -264,6 +264,17 @@ function projectFiles(): string[] {
 // imported (a folder's creation time, which renames and saves leave alone, so the list doesn't
 // reshuffle while you edit). The project file's own time is the fallback; it changes on every
 // save, so it is only used when none of the recordings can be found.
+// When a project was last saved. The list puts the latest first.
+function editedAt(name: string, spec: unknown): number {
+  const at = Date.parse(String((spec as { updatedAt?: unknown } | null)?.updatedAt ?? ''))
+  if (Number.isFinite(at)) return at
+  try {
+    return fs.statSync(path.join(PROJECTS, `${name}.json`)).mtimeMs
+  } catch {
+    return 0
+  }
+}
+
 function createdAt(name: string, media: string[]): number {
   let t = Infinity
   for (const m of media) {
@@ -664,18 +675,18 @@ function recordingsPlugin(): Plugin {
         if (url.pathname === '/api/projects' && req.method === 'GET') {
           const files = projectFiles()
           const used = new Set<string>()
-          const list: { name: string; clips: number; created: number; thumb: ThumbInfo | null }[] = []
+          const list: { name: string; clips: number; created: number; edited: number; thumb: ThumbInfo | null }[] = []
           for (const n of files) {
             const spec = readSpec(n)
             if (isV3(spec)) {
               // Its clips, and footage it only shows over them or plays the sound of.
               for (const m of allMediaOf(n, spec)) used.add(m)
-              list.push({ name: n, clips: spec.clips.length, created: createdAt(n, spec.clips.map((c) => String(c.media))), thumb: thumbInfo(n, spec) })
-            } else if (hasRecording(n)) list.push({ name: n, clips: 1, created: createdAt(n, [n]), thumb: thumbInfo(n, spec) })
+              list.push({ name: n, clips: spec.clips.length, created: createdAt(n, spec.clips.map((c) => String(c.media))), edited: editedAt(n, spec), thumb: thumbInfo(n, spec) })
+            } else if (hasRecording(n)) list.push({ name: n, clips: 1, created: createdAt(n, [n]), edited: editedAt(n, spec), thumb: thumbInfo(n, spec) })
           }
           const recs = fs.existsSync(RECORDINGS) ? fs.readdirSync(RECORDINGS).filter(hasRecording) : []
-          for (const r of recs) if (!files.includes(r) && !used.has(r) && !importedAsClip(r)) list.push({ name: r, clips: 1, created: createdAt(r, [r]), thumb: thumbInfo(r, null) })
-          return sendJson(200, list.sort((a, b) => b.created - a.created || (a.name < b.name ? 1 : a.name > b.name ? -1 : 0)))
+          for (const r of recs) if (!files.includes(r) && !used.has(r) && !importedAsClip(r)) list.push({ name: r, clips: 1, created: createdAt(r, [r]), edited: createdAt(r, [r]), thumb: thumbInfo(r, null) })
+          return sendJson(200, list.sort((a, b) => b.edited - a.edited || b.created - a.created || (a.name < b.name ? 1 : a.name > b.name ? -1 : 0)))
         }
         // A new project made of recordings that already exist (several files imported at once).
         if (url.pathname === '/api/projects' && req.method === 'POST') {

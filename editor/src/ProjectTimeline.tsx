@@ -106,6 +106,7 @@ export interface ClipMeta {
 type Phase = 'start' | 'move' | 'end'
 
 interface Props {
+  picAspect: (t: number) => number // the width / height of the picture playing at project time t
   place?: React.RefObject<View | null> // the stretch it opens on, kept up to date (usePlace.ts)
   total: number
   time: number // while playing it lags a little: `clock` is exact
@@ -379,16 +380,19 @@ export function ProjectTimeline(p: Props) {
 
   // While a clip's edge is dragged the scale holds still, so the edge stays under the pointer.
   const [frozen, setFrozen] = useState<number | null>(null)
-  const [trim, setTrim] = useState<{ key: string; which: 'l' | 'r'; r: number; len0: number } | null>(null)
-  // Trimming a clip's start works like iMovie: the clip's end and everything after it stay put
-  // and the clips before it slide along instead. The whole view moves by how much the clip
-  // grew or shrank; after letting go it glides back to the start (settleShift).
-  const [settleShift, setSettleShift] = useState(0)
+  const [trim, setTrim] = useState<{ key: string; which: 'l' | 'r'; r: number; len0: number; a0: number } | null>(null)
+  // Trimming a clip's start moves only its edge: the ruler, the clips before it and everything after it stay
+  // where they are, so you can see how far it has come from where it was (the part taken off stays there, faded).
+  // `slide` is how much longer the clip is now than when the drag began, and `at` is its start: whatever comes
+  // after `at` is drawn that much earlier. After letting go it runs down to 0 (glideBack), which closes the gap.
+  const [settle, setSettle] = useState<{ key: string; by: number } | null>(null)
   const trimShift = (() => {
     if (!trim || trim.which !== 'l') return 0
     const t = tiles.find((x) => x.key === trim.key)
     return t ? t.end - t.start - trim.len0 : 0
   })()
+  const slideKey = trim?.which === 'l' ? trim.key : settle?.key
+  const slide = { at: tiles.find((x) => x.key === slideKey)?.start ?? Infinity, by: trim ? trimShift : (settle?.by ?? 0) }
   const shiftRef = useRef(0)
   shiftRef.current = trimShift
   // The scale never shrinks while the project is open: trimming, cutting or removing clips
@@ -414,20 +418,24 @@ export function ProjectTimeline(p: Props) {
   // Fitted to the whole video, the clips row keeps a little room at its end for dropping files.
   const room = w > 200 ? (len * END_ROOM) / (w - END_ROOM) : 0
   const view = focusView ?? win ?? { vs: 0, len: len + room }
-  const vs = view.vs + trimShift + settleShift
+  // A clip that grows past the left of the view (the first one has nowhere else to go) moves everything right instead.
+  const vs = slide.by > 0 && slide.at >= view.vs ? Math.min(view.vs, slide.at - slide.by) : view.vs
   const vlen = Math.max(view.len, 0.01)
-  const frac = (t: number) => (t - vs) / vlen
+  // Where something that starts at t is drawn, and something that ends there (a clip ending where the trimmed one starts stays put).
+  const placed = (t: number) => (t >= slide.at - 1e-6 ? t - slide.by : t)
+  const placedEnd = (t: number) => (t > slide.at + 1e-6 ? t - slide.by : t)
+  const frac = (t: number) => (placed(t) - vs) / vlen
   const lp = (t: number) => `${frac(t) * 100}%`
-  const lw = (a: number, b: number) => `${((b - a) / vlen) * 100}%`
+  const lw = (a: number, b: number) => `${((placedEnd(b) - placed(a)) / vlen) * 100}%`
   // Whether a stretch is on screen, or close enough to be a moment away: the rest isn't drawn.
-  const near = (a: number, b: number, beside = 0.1) => b >= vs - vlen * beside && a <= vs + vlen * (1 + beside)
+  const near = (a: number, b: number, beside = 0.1) => placedEnd(b) >= vs - vlen * beside && placed(a) <= vs + vlen * (1 + beside)
   // Zooming and scrolling place everything at once: blocks only glide when they themselves move.
-  const lastView = useRef({ vs, vlen })
-  const viewMoved = lastView.current.vs !== vs || lastView.current.vlen !== vlen
+  const lastView = useRef({ vs, vlen, by: slide.by })
+  const viewMoved = lastView.current.vs !== vs || lastView.current.vlen !== vlen || lastView.current.by !== slide.by
   useLayoutEffect(() => {
-    lastView.current = { vs, vlen }
+    lastView.current = { vs, vlen, by: slide.by }
   })
-  const inV = (t: number) => t >= vs - 1e-6 && t <= vs + vlen + 1e-6
+  const inV = (t: number) => placed(t) >= vs - 1e-6 && placed(t) <= vs + vlen + 1e-6
   // A block from a to b: where it sits, and how wide its edge handles are. On a narrow block
   // the handles shrink (to a quarter of it each, at least 4px), so its middle is always there
   // to grab and move it without changing its length.
@@ -1559,16 +1567,12 @@ export function ProjectTimeline(p: Props) {
     return best && { t: best.t, side: best.side }
   }
 
-  // Trimming works like iMovie: the clip stays where it is while you drag its edge, the bar
-  // moves to the new in or out point and the part that will go is greyed out. Letting go cuts it
-  // and closes the gap. Dragging out past the edge brings back footage trimmed earlier (the clip
-  // grows as you go). Esc puts it back as it was.
   // For a moment after letting go, the clips slide into place instead of jumping.
   const [settling, setSettling] = useState(false)
   const settleTimer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(settleTimer.current), [])
-  // Trimming works like Final Cut's magnetic timeline: the edge follows the pointer and the clips
-  // after it slide along as you drag, with the new length and the change shown by the edge.
+  // Trimming: the edge follows the pointer, with the new length and the change shown by it. From the end, the clips
+  // after it slide along; from the start, everything else holds still until you let go (see `slide` above).
   // With snapping on (Option skips it) the edge snaps to the playhead and markers within 8px,
   // with the snap line shown. Esc puts it back as it was. Pressing an edge selects the clip.
   const glideRaf = useRef(0)
@@ -1577,34 +1581,34 @@ export function ProjectTimeline(p: Props) {
     cancelAnimationFrame(glideRaf.current)
     window.clearTimeout(glideTimer.current)
   }, [])
-  const glideBack = (from: number) => {
+  const glideBack = (key: string, from: number) => {
     cancelAnimationFrame(glideRaf.current)
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return setSettleShift(0)
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return setSettle(null)
     const t0 = performance.now()
     const step = (now: number) => {
       const k = Math.min(1, (now - t0) / 240)
-      const e = 1 - Math.pow(1 - k, 3)
-      setSettleShift(k >= 1 ? 0 : from * (1 - e))
+      setSettle(k >= 1 ? null : { key, by: from * Math.pow(1 - k, 3) })
       if (k < 1) glideRaf.current = requestAnimationFrame(step)
     }
-    setSettleShift(from)
+    setSettle({ key, by: from })
     glideRaf.current = requestAnimationFrame(step)
     // If frames don't come (a hidden tab), it still ends at the start.
     window.clearTimeout(glideTimer.current)
     glideTimer.current = window.setTimeout(() => {
       cancelAnimationFrame(glideRaf.current)
-      setSettleShift(0)
+      setSettle(null)
     }, 320)
   }
   const trimTile = (t: Tile, which: 'l' | 'r') => (e: React.PointerEvent) => {
     cancelAnimationFrame(glideRaf.current)
     window.clearTimeout(glideTimer.current)
-    setSettleShift(0)
+    setSettle(null)
     if (!selKeys.includes(t.key)) setSelected({ kind: 'clip', id: t.key })
     p.onTrimTile(t, which, 'start', 0)
     setFrozen(len)
     const edge0 = which === 'l' ? t.start : t.end
     const len0 = t.end - t.start
+    const widest0 = widest.current
     const snapOn = prefOn('snapping')
     const targets = [snapAt.current ?? live.current.time, ...p.markers.map((m) => m.t)]
     const thr = (8 / Math.max(w, 1)) * vlen
@@ -1627,21 +1631,19 @@ export function ProjectTimeline(p: Props) {
           if (hit !== null) dt = hit - edge0
         }
         const r = p.onTrimTile(t, which, 'move', dt)
-        // On a start trim the view moves by how much the clip changed, so the line is drawn
-        // where the target now sits.
-        // On a start trim the view moves with the clip's length, so the clip's start (and the line
-        // on it) stays at the same time, edge0, while it sits on screen where the target is.
+        // On a start trim the clip still starts at edge0, drawn where the pointer (and the target it's on) is.
         setSnap(hit !== null ? { t: which === 'l' ? edge0 : hit, hit: true } : null)
-        setTrim(r === null ? null : { key: t.key, which, r, len0 })
+        setTrim(r === null ? null : { key: t.key, which, r, len0, a0: t.a })
       },
       () => {
         window.removeEventListener('keydown', esc, true)
         const shift = cancelled ? 0 : shiftRef.current
+        if (cancelled) widest.current = widest0 // stretched and put back: the scale goes back too
         setTrim(null)
         setSnap(null)
         setFrozen(null)
         window.clearTimeout(settleTimer.current)
-        if (shift) glideBack(shift)
+        if (shift) glideBack(t.key, shift)
         else {
           setSettling(true)
           settleTimer.current = window.setTimeout(() => setSettling(false), 260)
@@ -2580,7 +2582,7 @@ export function ProjectTimeline(p: Props) {
   const steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300]
   const labelStep = steps.find((s) => vlen / s <= 10) ?? 600
   const labels: number[] = []
-  for (let t = Math.ceil(vs / labelStep - 1e-9) * labelStep; t <= vs + vlen + 1e-6; t += labelStep) labels.push(round(t))
+  for (let t = Math.ceil(vs / labelStep - 1e-9) * labelStep; t <= vs + vlen + 1e-6; t += labelStep) if (t >= -1e-9) labels.push(round(t))
 
   const joins = tiles.slice(1).map((t) => t.start)
   // One drawing with every join in it, the same in each lane: a long video has hundreds of joins,
@@ -2592,7 +2594,7 @@ export function ProjectTimeline(p: Props) {
       return d ? <svg className="ptl-joins" aria-hidden><path d={d} /></svg> : null
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [joinsKey, vs, vlen, w],
+    [joinsKey, vs, vlen, w, slide.at, slide.by],
   )
   // Auto zooms you removed, as small dotted buttons at their click to add them back (for clicks
   // you didn't hide). Small, so they don't get in the way of adding other zooms around them; ones
@@ -2871,9 +2873,9 @@ export function ProjectTimeline(p: Props) {
               <span key={`m${i}`} className="tl-comment" style={{ left: lp(m) }} title="Comment" />
             ))}
           {labels
-            .filter((t) => frac(t) * w < w - 40)
+            .filter((t) => ((t - vs) / vlen) * w < w - 40)
             .map((t) => (
-              <span key={t} className="tl-label" style={{ left: lp(t) }}>
+              <span key={t} className="tl-label" style={{ left: `${((t - vs) / vlen) * 100}%` }}>
                 {fmt(t)}
               </span>
             ))}
@@ -3023,7 +3025,7 @@ export function ProjectTimeline(p: Props) {
                 onPointerDown={pressTile(t, k)}
                 title="Drag to move. Double-click for settings."
               >
-                <Filmstrip src={m.src} a={t.a} b={t.b} widthPx={tilePx} leftPx={((t.start - vs) / vlen) * w} viewPx={w} />
+                <Filmstrip src={m.src} a={t.a} b={t.b} widthPx={tilePx} leftPx={frac(t.start) * w} viewPx={w} from={trim?.which === 'l' && trim.key === t.key ? trim.a0 : undefined} />
                 <Waveform media={t.clip.media} on={near(t.start, t.end) && ((m.hasSound && t.clip.edit.videoSound.on) || (!!m.tracks?.includes('mic') && trackSound(t.clip.edit, 'mic').on))} a={t.a} b={t.b} speeds={t.clip.edit.speeds} widthPx={((t.end - t.start) / vlen) * w} />
                 {/* Its sound's volume (the video's own, or a take's mic), one move away. */}
                 {(m.hasSound || m.tracks?.includes('mic')) && !t.clip.edit.soundDetached && !drag && tilePx >= 24 && (
@@ -3068,6 +3070,12 @@ export function ProjectTimeline(p: Props) {
                     }}
                   />
                 ) : null}
+                {/* Trimmed from the start: what has been taken off, still in its place until you let go. */}
+                {trim?.which === 'l' && trim.key === t.key && trimShift < -1e-6 && (
+                  <span className="ptl-taken" style={{ width: (-trimShift / vlen) * w }} aria-hidden>
+                    <Filmstrip src={m.src} a={trim.a0} b={t.a} widthPx={(-trimShift / vlen) * w} leftPx={(frac(t.start) + trimShift / vlen) * w} viewPx={w} from={trim.a0} />
+                  </span>
+                )}
                 {/* The part a trim will take away, greyed out until you let go. */}
                 {cutAway && (
                   <span
@@ -3643,6 +3651,7 @@ export function ProjectTimeline(p: Props) {
           <MaskPopover
             key={selMask.id}
             mask={selMask}
+            aspect={p.picAspect(selMask.start)}
             time={phT}
             now={() => live.current.time}
             style={popPlace((selMask.start + selMask.end) / 2, textTop + textH, Math.min(MASK_POP_W, w || MASK_POP_W))}
@@ -4225,7 +4234,9 @@ function blurField() {
 // the tile's height in device pixels, so they're drawn 1:1 (sharp on a Retina screen), and only
 // for the part of the tile in view. Zooming in asks for more frames; until a new one is ready its
 // slot shows the nearest frame already made, so nothing flickers blank.
-function Filmstrip({ src, a, b, widthPx, leftPx, viewPx }: { src: string; a: number; b: number; widthPx: number; leftPx: number; viewPx: number }) {
+// `from`: the recording time the pictures are counted from. While a clip's start is dragged it's where the clip began, so
+// the edge passes over pictures that hold still. Otherwise they start at the clip's own edge.
+function Filmstrip({ src, a, b, widthPx, leftPx, viewPx, from }: { src: string; a: number; b: number; widthPx: number; leftPx: number; viewPx: number; from?: number }) {
   const ref = useRef<HTMLSpanElement>(null)
   const [box, setBox] = useState({ h: 0, aspect: 0 })
   useLayoutEffect(() => {
@@ -4245,7 +4256,7 @@ function Filmstrip({ src, a, b, widthPx, leftPx, viewPx }: { src: string; a: num
     }
   }, [src])
   const fw = box.h * (box.aspect || 16 / 9)
-  const slots = filmSlots({ a, b, widthPx, leftPx, viewPx, frameW: fw })
+  const slots = filmSlots({ a, b, widthPx, leftPx, viewPx, frameW: fw, from })
   return (
     <span className="ptl-strip" ref={ref}>
       {box.h > 0 &&

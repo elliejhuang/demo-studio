@@ -1306,8 +1306,9 @@ aside li .confirm-row {
   flex: 1;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  padding: 4px 8px 4px 12px;
+  padding: 4px 8px;
   font-size: 13px;
   animation: fade-in 0.12s ease-out;
 }
@@ -4787,6 +4788,17 @@ aside[hidden] {
 .ptl-trimmed.r {
   border-radius: 0 8px 8px 0;
 }
+/* What a trim from the start has taken off: the same pictures, faded, still in their place beside the edge. */
+.ptl-taken {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 100%;
+  overflow: hidden;
+  border-radius: 8px 0 0 8px;
+  opacity: 0.35;
+  pointer-events: none;
+}
 /* Letting go closes the gap with a quick slide rather than a jump. */
 .ptl-clips.settling .ptl-clip {
   transition: left 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -6202,6 +6214,21 @@ details.more > .fields {
 }
 .mask-pop .pop-head .small {
   margin: 0;
+}
+.chips.shape-chips {
+  gap: 4px;
+  margin: 0;
+}
+.chips.shape-chips button {
+  flex: 1;
+  padding: 0;
+  color: #676767;
+}
+.chips.shape-chips button.on {
+  color: #5b5bf0;
+}
+.mask-cut {
+  position: absolute;
 }
 .mask-pop .mask-keys {
   justify-content: space-between;

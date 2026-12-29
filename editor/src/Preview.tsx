@@ -4690,6 +4690,7 @@ export function Preview({
       <div className="work" ref={workRef}>
           <ProjectTimeline
             place={leftOff}
+            picAspect={(t) => aspectOf(clips[lay.slots.findIndex((s) => t < s.end)] ?? clips[0])}
             undo={{ can: canUndo, run: undo }}
             hosts={{ transport: transportEl, tools: mode === 'edit' ? (sides ? sideToolsEl : stripToolsEl) : null, icons: sides ? sideIconsEl : stripIconsEl }}
             transport={

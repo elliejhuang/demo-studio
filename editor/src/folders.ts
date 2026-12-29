@@ -48,12 +48,15 @@ export const folderOf = (folders: Folder[], project: string): Folder | undefined
 
 export const renameInFolders = (folders: Folder[], from: string, to: string): Folder[] => folders.map((f) => ({ ...f, projects: f.projects.map((p) => (p === from ? to : p)) }))
 
-// What the sidebar shows: folders by name, each with its projects in the list's own order (newest
-// first), then the projects in no folder. A saved name with no project any more is left out.
+// What the sidebar shows: folders, each with its projects in the list's own order (last edited first), then the
+// projects in no folder. The folder you last worked in comes first; empty ones are last, by name. A saved name with
+// no project any more is left out.
 export function groupProjects<P extends { name: string }>(projects: P[], folders: Folder[]): { groups: { folder: Folder; items: P[] }[]; loose: P[] } {
   const groups = [...folders]
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
     .map((folder) => ({ folder, items: projects.filter((p) => folder.projects.includes(p.name)) }))
+  const at = (g: { items: P[] }) => (g.items.length ? projects.indexOf(g.items[0]) : Infinity)
+  groups.sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)))
   const placed = new Set(folders.flatMap((f) => f.projects))
   return { groups, loose: projects.filter((p) => !placed.has(p.name)) }
 }

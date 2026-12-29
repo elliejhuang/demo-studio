@@ -432,9 +432,9 @@ function problems(spec, current, media) {
         if (!placed(m)) out.push(`${at} needs x, y, w, h as fractions of the clip's picture (0 to 1 is the picture)`)
         const blurOnly = ['shape', 'amount', 'feather', 'keys'].filter((k) => m[k] !== undefined)
         if (m.kind !== 'blur' && blurOnly.length) out.push(`${at}: ${blurOnly.join(', ')} are for a blur only`)
-        if (m.shape !== undefined && !['rect', 'ellipse'].includes(m.shape)) out.push(`${at}.shape must be rect or ellipse (left out: rect)`)
+        if (m.shape !== undefined && !['rect', 'ellipse', 'pill', 'heart', 'star', 'flower', 'cloud'].includes(m.shape)) out.push(`${at}.shape must be rect, ellipse, pill, heart, star, flower or cloud (left out: rect)`)
         if (m.amount !== undefined && !inRange(m.amount, 1, 100)) out.push(`${at}.amount must be 1 to 100, the blur's radius as a percent of the box's shorter side (left out: 15; a label wants about 35)`)
-        if (m.feather !== undefined && !inRange(m.feather, 0, 1)) out.push(`${at}.feather must be 0 to 1, the soft edge outside the box as a fraction of its shorter side (left out: 0.25)`)
+        if (m.feather !== undefined && !inRange(m.feather, 0, 1)) out.push(`${at}.feather must be 0 to 1, the soft edge outside the box as a fraction of its shorter side (left out: 0.25, or 0.08 for a heart, star, flower or cloud)`)
         if (m.keys !== undefined) {
           if (!Array.isArray(m.keys) || !m.keys.length) out.push(`${at}.keys must be a list of { t, x, y, w, h } (or left out)`)
           else
