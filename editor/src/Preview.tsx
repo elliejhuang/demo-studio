@@ -1916,7 +1916,11 @@ export function Preview({
   // on disk matches the editor.
   // What's still waiting, not what failed: a save cut off by closing the page must not replace the later edit kept then.
   const keepPending = () => pending.current !== null && keepUnsaved(name, stamp.current, pending.current, writing.current)
-  const saveNow = async (): Promise<boolean> => {
+  // One at a time: a save sent before the last one was answered would still carry the old revision, and be refused as if
+  // someone else had saved.
+  const saving = useRef<Promise<boolean>>(Promise.resolve(true))
+  const saveNow = () => (saving.current = saving.current.then(saveOnce))
+  const saveOnce = async (): Promise<boolean> => {
     window.clearTimeout(saveTimer.current)
     const body = pending.current ?? (knownRev.current === 0 ? lastSaved.current : null)
     if (body === null) return true
