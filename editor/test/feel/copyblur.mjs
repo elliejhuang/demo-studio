@@ -36,7 +36,7 @@ try {
   }
   const shot = async (n) => { if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${n}.png`) }) }
   const tile = (i) => page.locator('.ptl-clip').nth(i)
-  const clock = () => page.evaluate(() => { const m = document.body.innerText.match(/(\d+):(\d+\.\d)\s*\/\s*\d+:\d+/); return m ? +m[1] * 60 + +m[2] : null })
+  const clock = () => page.evaluate(() => { const m = document.querySelector('.ptl-clock')?.textContent.match(/(\d+):(\d+\.\d)/); return m ? +m[1] * 60 + +m[2] : null })
   const only = process.env.ONLY?.split(',')
   const step = async (name, f) => { if (only && !only.some((o) => name.includes(o))) return; try { await f() } catch (e) { ok(name, false, `did not finish: ${String(e.message).split('\n').slice(0, 4).join(' | ')}`) } }
 

@@ -141,7 +141,7 @@ export function ExportPanel(p: ExportPanelProps) {
       </div>
       <ExportChecks list={p.checks} onGo={p.onCheck} />
       <div className={`export-more ${p.more ? 'open' : ''}`}>
-        <button className="more-toggle" aria-expanded={p.more} onClick={() => p.onMore(!p.more)}>
+        <button className="more-toggle" aria-label="More" aria-expanded={p.more} onClick={() => p.onMore(!p.more)}>
           <span>More</span>
           <span className="muted">{p.more ? 'Hide' : 'Show'}</span>
         </button>

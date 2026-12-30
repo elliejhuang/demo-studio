@@ -45,8 +45,8 @@ try {
   await pick.selectOption('Helvetica')
   ok('the text on the video changes', await until(async () => /^"?Helvetica"?,/.test(await face())), await face())
   ok('it is saved', await until(() => saved().font === 'Helvetica'), JSON.stringify(saved().font))
-  const [f, s, p] = await page.evaluate(() => { const q = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, h: r.height } }, pop = document.querySelector('.text-pop'); return [q(pop.querySelector('.text-font select')), q([...pop.querySelectorAll('.pop-trio input')].at(-1).parentElement), q(pop)] })
-  ok('it lines up with Spacing, inside the pop-up', Math.abs(f.t - s.t) <= 1 && Math.abs(f.h - s.h) <= 1 && f.l > s.r && Math.abs(p.r - f.r - 16) <= 1, `top ${f.t.toFixed(0)} and ${s.t.toFixed(0)}, height ${f.h.toFixed(0)} and ${s.h.toFixed(0)}, ${(p.r - f.r).toFixed(0)} px from the edge`)
+  const [f, s, p] = await page.evaluate(() => { const q = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right - (e.matches('.numbox') ? parseFloat(getComputedStyle(e.querySelector('input')).paddingRight) + parseFloat(getComputedStyle(e).paddingRight) : 0), t: r.top, h: r.height } }, pop = document.querySelector('.text-pop'); return [q(pop.querySelector('.text-font select')), q([...pop.querySelectorAll('.pop-trio input')].at(-1).parentElement), q(pop)] })
+  ok('it lines up with Spacing on the right, inside the pop-up', Math.abs(f.r - s.r) <= 1 && Math.abs(f.h - s.h) <= 1 && f.l >= p.l && f.r <= p.r, `right ${f.r.toFixed(0)} and ${s.r.toFixed(0)}, height ${f.h.toFixed(0)} and ${s.h.toFixed(0)}, ${(p.r - f.r).toFixed(0)} px from the edge`)
   if (process.env.FONT_SHOT) await page.screenshot({ path: process.env.FONT_SHOT })
   await pick.selectOption(''); ok('System font puts it back and leaves nothing in the file', (await until(() => !('font' in saved()))) && (await face()) === before, JSON.stringify(saved().font ?? null))
   // Typing a letter in the Font menu picks a font. It must not also run the editor's shortcut (T adds a text, M a marker).
@@ -60,11 +60,11 @@ try {
   const [cf, cpop] = await page.evaluate(() => ['.caption-pop .text-font', '.caption-pop'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return { l: r.left, r: r.right, b: r.bottom, w: r.width } }))
   ok('it sits inside the caption pop-up', cf.l >= cpop.l && cf.r <= cpop.r && cf.b < cpop.b, `${cf.w.toFixed(0)} wide in ${cpop.w.toFixed(0)}`)
   if (process.env.FONT_SHOT) await page.screenshot({ path: process.env.FONT_SHOT.replace('.png', '-captions.png') })
-  // In a short window the text being edited and its whole pop-up are on screen together, and nothing scrolls away.
+  // In a short window the video and the whole pop-up are on screen together (it floats over the video), and nothing scrolls away.
   for (const [w, h] of [[1024, 700], [1024, 600]]) {
     await page.setViewportSize({ width: w, height: h }); await page.reload(); await text.waitFor(); await sleep(500); await text.click(); await pick.waitFor(); await pick.focus(); await sleep(400)
     const [t, q, k] = await page.evaluate(() => { const b = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)] }, e = document.querySelector('.text-pop'); return [b(document.querySelector('.stage-wrap')), b(e), b(e.querySelector('.text-font select'))] })
-    ok(`in a ${w}×${h} window the video and the pop-up are both in view`, t[0] >= 0 && q[0] >= t[1] && q[1] <= h && k[0] >= q[0] && k[1] <= q[1], `video ${t.join('–')}, pop-up ${q.join('–')}, Font ${k.join('–')}`)
+    ok(`in a ${w}×${h} window the video and the pop-up are both in view`, t[0] >= 0 && t[1] <= h && q[0] >= 0 && q[1] <= h && k[0] >= q[0] && k[1] <= q[1], `video ${t.join('–')}, pop-up ${q.join('–')}, Font ${k.join('–')}`)
   }
 } catch (e) { ok('ran to the end', false, String(e.message).split('\n')[0]) } finally {
   await browser?.close(); vite?.kill(); fs.rmSync(REC, { recursive: true, force: true }); for (const f of fs.readdirSync(path.dirname(PRJ))) if (f.startsWith(NAME)) fs.rmSync(path.join(path.dirname(PRJ), f), { recursive: true, force: true })

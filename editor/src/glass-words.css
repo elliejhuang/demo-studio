@@ -11,7 +11,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 30px;
+  height: 28px;
   padding: 0 4px 0 8px;
   border-radius: 4px;
   background: var(--g-fill);
@@ -104,6 +104,7 @@
 }
 .g-dock .tr-words {
   line-height: 20px;
+  overflow-wrap: anywhere;
 }
 .g-dock .tr-words span {
   padding: 2px 0;

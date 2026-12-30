@@ -46,7 +46,7 @@ export function LookControls(p: LookProps) {
           </filter>
         ))}
       </svg>
-      <div className="look-chips" role="group" aria-label="Colour look for the whole video">
+      <div className="look-chips" role="group" aria-label="Color look for the whole video">
         {LOOKS.map((x) => (
           <button
             key={x.id}

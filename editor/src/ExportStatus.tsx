@@ -1,6 +1,6 @@
 // Under the Export button: how far the export is, and what to do with the file once it's made.
 import { useRef } from 'react'
-import { timeLeft } from './ExportRun'
+import { timeLeft } from './timeLeft'
 
 export interface ExportState {
   state: 'idle' | 'running' | 'done' | 'error' | 'cancelled'

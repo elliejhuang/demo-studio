@@ -13,6 +13,11 @@
   color: var(--g-text);
   animation: glass-in 0.16s var(--g-ease);
 }
+/* Shift picks more than one thing: held down, it lets you see and click what's under the panel. */
+.glass-panel.see-through {
+  opacity: 0.15;
+  pointer-events: none;
+}
 /* On light glass a field is a shade darker than its panel, not lighter. */
 .glass-light :is(.glass-panel, .style-pop, .ctx-menu, .status-pop, .swap-board, .help-pop, .g-notices) {
   --g-fill: #1b171214;
@@ -21,7 +26,7 @@
 @keyframes glass-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: scale(0.97);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -55,6 +60,9 @@
   font: inherit;
   color: var(--g-dim);
   cursor: pointer;
+}
+.glass-reset {
+  height: 24px;
 }
 .glass-reset:disabled {
   opacity: 0;

@@ -65,19 +65,42 @@ export function GlassPanel(p: {
       window.removeEventListener('resize', again)
     }
   }, [p.id])
+  // Opened from a tool with the keyboard, the keyboard goes in (and closePanel brings it back).
+  useEffect(() => {
+    const el = ref.current
+    if (!el || !document.activeElement?.matches('[data-tool]:focus-visible')) return
+    const id = requestAnimationFrame(() => !el.contains(document.activeElement) && el.querySelector<HTMLElement>('.glass-body :is(button, input, select, textarea):not(:disabled)')?.focus({ preventScroll: true }))
+    return () => cancelAnimationFrame(id)
+  }, [p.id])
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
+      e.preventDefault() // one thing at a time: a transcript open beside it stays
       latest.current.onClose()
     }
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
   }, [])
+  // Shift picks more than one thing on the video. While it's down (and not for a capital letter), the panel gets out of the way.
+  const [shift, setShift] = useState(false)
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => e.key === 'Shift' && !document.activeElement?.matches('input, textarea, [contenteditable]') && setShift(true)
+    const up = (e: KeyboardEvent) => e.key === 'Shift' && setShift(false)
+    const away = () => setShift(false)
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', away)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', away)
+    }
+  }, [])
   return createPortal(
     <div
       key={p.id}
       ref={ref}
-      className={`glass-panel keeps-sel ${p.className ?? ''}`}
+      className={`glass-panel keeps-sel ${shift ? 'see-through' : ''} ${p.className ?? ''}`}
       data-panel={p.id.split(':')[0]}
       role="dialog"
       aria-label={p.label}

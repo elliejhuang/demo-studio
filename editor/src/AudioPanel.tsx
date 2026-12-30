@@ -406,9 +406,9 @@ export function AudioPanel(props: {
 
       {props.only === 'music' && (
       <div className={`audio-sec ${dropKind === 'music' ? 'drop-on' : ''}`} data-kind="music">
-        <div className="audio-row g-pair">
+        <div className="audio-row g-pair wraps">
           {finder('music')}
-          {finding !== 'music' && importButton('music')}
+          {importButton('music')}
         </div>
         {music.length > 0 && finding !== 'music' && (
           <ul className="audio-list mine" aria-label="Your music">

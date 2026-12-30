@@ -140,6 +140,7 @@ async function drag(a, b) {
 const saved = async (name = P) => { await ev(() => window.__studioSave()); await sleep(150); return JSON.parse(fs.readFileSync(path.join(PRJ, `${name}.json`), 'utf8')) }
 // A real mouse press, so focus moves as it does by hand.
 const press = async (label) => { const q = await ev((l) => window.__t.rect(window.__t.btn(new RegExp(`^${l}`))), label); if (!q) return false; await page.mouse.click(q.x + q.w / 2, q.y + q.h / 2); await sleep(120); return true }
+const pressCut = async () => { await page.locator('.tr-foot button', { hasText: 'Cut' }).click(); await sleep(120) } // the timeline's own cut marks are buttons called Cut too
 const struckNow = () => ev(() => window.__t.words().map((w, i) => (window.__t.isCut(w) && window.__t.struck(w) ? i : -1)).filter((i) => i >= 0))
 const span = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i)
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -160,13 +161,13 @@ const near = (a, b) => Math.abs(a - b) <= 0.15
 const find = async (t) => { await key('Meta+f'); await type(t) }
 
 const checks = [
-  ['Opens in the header', 'box focused by Command-F and by the button; the words move 1 px at most', async () => {
+  ['Opens in the header', 'the box is always there, focused by Command-F and by a click; Esc leaves it; the words move 1 px at most', async () => {
     await open(one())
     const top = () => ev(() => window.__t.rect(window.__t.words()[0]).y)
     const a = await top(); await key('Meta+f'); const b1 = await box(); const b = await top()
     await key('Escape'); const gone = await box()
-    await press('Find a word'); const b2 = await box()
-    return [!!b1?.on && !gone && !!b2?.on && Math.abs(a - b) <= 1, `keys ${!!b1?.on}, closed ${!gone}, button ${!!b2?.on}, moved ${f(Math.abs(a - b))} px`]
+    await page.locator(FIND).click(); const b2 = await box()
+    return [!!b1?.on && !gone?.on && !!b2?.on && Math.abs(a - b) <= 1, `keys ${!!b1?.on}, left ${!gone?.on}, click ${!!b2?.on}, moved ${f(Math.abs(a - b))} px`]
   }],
   ['Typing goes to the first match', '"paint": word 3, "1 of 2", 1.55 s; from word 10 it is the later one; "sand the" is a phrase', async () => {
     await open(one()); await find('paint')
@@ -195,26 +196,26 @@ const checks = [
     return [/no match/i.test(s1) && !p1.length && s2 === '1 of 2' && same(p2, [3]) && !cut.length && !cut2.length && s3 === '', `"${s1}" ${p1.length} picked; "${s2}" ${p2}; emptied "${s3}", ${cut2.length} cut`]
   }],
   ['Cut and carry on', 'word 2 struck alone, Enter goes to 8, Undo puts 2 back', async () => {
-    await open(one()); await find('the'); await press('Cut')
+    await open(one()); await find('the'); await pressCut()
     const [cut, b] = [await struckNow(), await box()]
     await key('Enter'); const p = await picked()
-    await press('Cut'); const both = await struckNow()
+    await pressCut(); const both = await struckNow()
     await key('Escape'); await undo(); const left = await struckNow()
     return [same(cut, [2]) && !!b?.on && same(p, [8]) && same(both, [2, 8]) && same(left, [2]), `cut ${cut}, box ${b?.on ? 'keeps' : 'lost'} the cursor, next ${p}, cut ${both}, after Undo ${left}`]
   }],
-  ['Esc, one thing at a time', 'box closes with the word still picked; Delete cuts it; Esc lets go; Esc closes', async () => {
+  ['Esc, one thing at a time', 'the box lets go, emptied, with the word still picked; Delete cuts it; Esc lets go; Esc closes', async () => {
     await open(one()); await find('blue'); await key('Escape')
     const [b, p] = [await box(), await picked()]
     await key('Delete'); const cut = await struckNow()
     await key('Escape'); const [p2, still] = [await picked(), await ev(() => !!window.__t.list())]
     await key('Escape'); const gone = await ev(() => !window.__t.list())
-    return [!b && same(p, [22]) && same(cut, [22]) && !p2.length && still && gone, `box ${b ? 'open' : 'closed'}, picked ${p}, cut ${cut}, then ${p2.length} picked, then ${gone ? 'closed' : 'open'}`]
+    return [!b?.on && !b?.v && same(p, [22]) && same(cut, [22]) && !p2.length && still && gone, `box ${b?.on ? 'kept' : 'let go'}, picked ${p}, cut ${cut}, then ${p2.length} picked, then ${gone ? 'closed' : 'open'}`]
   }],
   ['Small windows', 'room for 80 px of typing at least, nothing past the panel, at 1440, 1024x600 and 900x800', async () => {
     const out = []; let ok = true
     for (const [w, h] of [[1440, 900], [1024, 600], [900, 800]]) {
       await open(one(), { w, h }); await find('the')
-      const m = await ev((f) => { const e = document.querySelector(f), d = e.closest('.drill'), c = getComputedStyle(e), r = d.getBoundingClientRect(); const over = [...d.querySelectorAll('.drill-head *')].filter((x) => x.getBoundingClientRect().right > r.right + 0.5).length; return { room: e.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight), over, h: d.querySelector('.drill-head').getBoundingClientRect().height } }, FIND)
+      const m = await ev((f) => { const e = document.querySelector(f), d = e.closest('.g-dock'), c = getComputedStyle(e), r = d.getBoundingClientRect(); const over = [...d.querySelectorAll('.tr-find *')].filter((x) => x.getBoundingClientRect().right > r.right + 0.5).length; return { room: e.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight), over, h: d.querySelector('.tr-find').getBoundingClientRect().height } }, FIND)
       if (m.room < 80 || m.over || m.h > 28.5) ok = false
       out.push(`${w}: ${f(m.room, 0)} px, ${m.over} over, ${f(m.h, 0)} high`)
     }

@@ -70,6 +70,40 @@
   padding: 0 0 0 8px;
   border-radius: 4px;
   background: var(--g-fill);
+  overflow: hidden;
+  animation: search-open 0.24s var(--g-ease);
+}
+/* Find music becomes the search box in its own place, and goes back the same way. */
+.glass-panel .audio-search.leaving {
+  animation: search-close 0.16s var(--g-ease) both;
+}
+@keyframes search-open {
+  from {
+    max-width: 50%;
+  }
+  to {
+    max-width: 100%;
+  }
+}
+@keyframes search-close {
+  from {
+    max-width: 100%;
+  }
+  to {
+    max-width: 50%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glass-panel .audio-search,
+  .glass-panel .audio-search.leaving {
+    animation: none;
+  }
+}
+.glass-panel .wraps {
+  flex-wrap: wrap;
+}
+.glass-panel .wraps > .audio-search {
+  flex: 1 0 100%;
 }
 .glass-panel .audio-search input {
   flex: 1;

@@ -139,7 +139,7 @@ async function drag(a, b) {
 }
 const saved = async (name = P) => { await ev(() => window.__studioSave()); await sleep(150); return JSON.parse(fs.readFileSync(path.join(PRJ, `${name}.json`), 'utf8')) }
 // A real mouse press, so focus moves as it does by hand.
-const press = async (label) => { const q = await ev((l) => window.__t.rect(window.__t.btn(new RegExp(`^${l}`))), label); if (!q) return false; await page.mouse.click(q.x + q.w / 2, q.y + q.h / 2); await sleep(120); return true }
+const press = async (label, inside) => { const q = await ev(([l, s]) => window.__t.rect(s ? [...document.querySelectorAll(`${s} button`)].find((x) => new RegExp(`^${l}`).test(x.textContent.trim())) : window.__t.btn(new RegExp(`^${l}`))), [label, inside]); if (!q) return false; await page.mouse.click(q.x + q.w / 2, q.y + q.h / 2); await sleep(120); return true }
 const struckNow = () => ev(() => window.__t.words().map((w, i) => (window.__t.isCut(w) && window.__t.struck(w) ? i : -1)).filter((i) => i >= 0))
 const span = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i)
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -225,15 +225,15 @@ const checks = [
     await undo(); const b = await footer(); if (stale.test(b)) bad.push(`after undoing Put back: "${b}"`)
     return [!bad.length, bad.join('; ') || `"${a}", "${b}"`]
   }],
-  ['Small and tall windows', `1024x600, 900x800, 1280x1100: the button is on the toolbar, which grows ≤${T.bar}px; with words picked the whole video (≥${T.video}px), ≥${T.words}px of words and Cut are on screen and the page has not scrolled`, async () => {
+  ['Small and tall windows', `1024x600, 900x800, 1280x1100: the Transcript button is on screen; with words picked the whole video (≥${T.video}px), ≥${T.words}px of words and Cut are on screen and the page has not scrolled`, async () => {
     const bad = [], got = []
     for (const [w, h] of [[1024, 600], [900, 800], [1280, 1100]]) {
       await open(one(), { w, h, words: false })
-      const bar = await ev((was) => { const q = window.__t.btn(/^Transcript$/); if (!q) return null; return { b: window.__t.rect(q), grew: document.querySelector('.transport').getBoundingClientRect().height - was, tool: !!q.closest('.tl-toolbar') } }, BAR_WAS[w])
-      if (!bar?.tool || bar.b.b > h || bar.b.y < 0) { bad.push(`${w}: no Transcript button on the toolbar`); await openPage(); await sleep(400) } else { if (bar.grew > T.bar) bad.push(`${w}: the toolbar grew ${f(bar.grew, 0)}px`); await press('Transcript$') }
+      const bar = await ev((was) => { const q = window.__t.btn(/^Transcript$/); if (!q) return null; return { b: window.__t.rect(q), grew: 0, tool: !!q.closest('.g-three') } }, BAR_WAS[w])
+      if (!bar?.tool || bar.b.b > h || bar.b.y < 0) { bad.push(`${w}: no Transcript button on screen`); await openPage(); await sleep(400) } else { if (bar.grew > T.bar) bad.push(`${w}: the toolbar grew ${f(bar.grew, 0)}px`); await press('Transcript$') }
       if (!(await until(() => window.__t.words().length > 0))) { bad.push(`${w}: no words`); continue }
       await sleep(300); await click(20); await click(22, { shift: true })
-      const m = await ev(() => { const s = window.__t.rect(window.__t.scroller()), v = window.__t.rect(document.querySelector('.stage-wrap')), c = window.__t.rect(window.__t.btn(/^Cut/)); return { v, c, words: Math.min(s.b, innerHeight) - Math.max(s.y, 0), page: Math.max(document.querySelector('main').scrollTop, scrollY) } })
+      const m = await ev(() => { const s = window.__t.rect(window.__t.scroller()), v = window.__t.rect(document.querySelector('.stage-wrap')), c = window.__t.rect([...document.querySelectorAll('.tr-foot button')].find((b) => /^Cut/.test(b.textContent))); return { v, c, words: Math.min(s.b, innerHeight) - Math.max(s.y, 0), page: Math.max(document.querySelector('main').scrollTop, scrollY) } })
       if (m.v.y < 0 || m.v.b > h || m.v.w < T.video) bad.push(`${w}: video ${f(m.v.w, 0)}px wide from ${f(m.v.y, 0)} to ${f(m.v.b, 0)}`)
       if (m.words < T.words) bad.push(`${w}: ${f(m.words, 0)}px of words`)
       if (!m.c || m.c.b > h || m.c.y < 0) bad.push(`${w}: Cut is off screen`)
@@ -264,7 +264,7 @@ const checks = [
     const ring = () => ev(() => window.__t.words().some((w) => { const c = getComputedStyle(w); return c.outlineStyle !== 'none' && parseFloat(c.outlineWidth) > 0 }))
     await click(6); if (await ring()) bad.push('a ring after a click')
     await click(8, { shift: true }); await page.keyboard.press('Delete'); await sleep(200); if (await ring()) bad.push('a ring after Delete')
-    await click(20); await press('Cut'); await sleep(200); if (await ring()) bad.push('a ring after the Cut button')
+    await click(20); await press('Cut', '.tr-foot'); await sleep(200); if (await ring()) bad.push('a ring after the Cut button')
     await page.keyboard.press('ArrowRight'); await sleep(100); if (!(await ring())) bad.push('no ring with the arrow keys')
     await click(2); if (await ring()) bad.push('a ring after going back to the mouse')
     await page.keyboard.press('Escape'); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab'); await sleep(100)

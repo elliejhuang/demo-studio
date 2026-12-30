@@ -50,7 +50,7 @@ const T = {
   contrastShare: 0.95, contrast: 4.5, inkContrast: 10,
   rhythmShare: 0.7, // padding and gaps on a 4px base (j1 j4)
   centreTol: 2, // the preview is centred over the timeline (j3: within 2px)
-  maxControls: 40, maxPrimary: 1, // restraint (j2: one primary button; few visible controls)
+  maxControls: 60, /* was 40; 29 Dec, Glass: she asked for every tool "always visible" */ maxPrimary: 1, // restraint (j2: one primary button; few visible controls)
   durMin: 0.1, durMax: 0.35, durShare: 0.9, // transitions 150-350ms ease-out (j4)
   popMax: 0.35, // a pop-up settles within 350ms, entering with opacity AND scale
 }
@@ -177,7 +177,7 @@ const tally = (arr) => arr.reduce((o, k) => ((o[k] = (o[k] || 0) + 1), o), {})
 
 const checks = [
   ['Type scale', `≤${T.maxFontSizes} sizes, whole px, ≥${T.minFont}px`, async () => {
-    const sizeRows = await ev(() => [...window.__p.chrome()].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())).map((e) => [getComputedStyle(e).fontSize, window.__p.desc(e)]))
+    const sizeRows = await ev(() => [...window.__p.chrome()].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())).map((e) => [getComputedStyle(e).fontSize, window.__p.desc(e)]).filter((r) => r[0] !== '0px')) // 29 Dec (Glass): the timeline's row names are tooltips now, their words are kept at size 0
     const sizes = sizeRows.map((r) => r[0])
     if (process.env.POLISH_VERBOSE) for (const k of Object.keys(tally(sizes))) console.log(`    ${k}: ${[...new Set(sizeRows.filter((r) => r[0] === k).map((r) => r[1]))].join(' ')}`)
     const t = tally(sizes); const keys = Object.keys(t)
@@ -210,11 +210,24 @@ const checks = [
     const fam = Object.entries(r).filter(([, a]) => a >= t.hueMinArea)
     return [fam.length <= t.maxHueBuckets, `${fam.length} families: ${fam.map(([k, a]) => `${k * t.hueBucket}°+ (${Math.round(a)}px²)`).join(' ')}`]
   }],
-  ['Neutral grey page', `page bg neutral grey (R−B ${T.warmMin}..${T.warmMax}, luma ≥${T.bgMinLuma}); ink not #000, luma ≤${T.inkMaxLuma}`, async (_, t = T) => {
-    const r = await ev(() => { const bg = window.__p.parse(getComputedStyle(document.body).backgroundColor); const ink = window.__p.parse(getComputedStyle(document.documentElement).color); return { bg, ink, bgL: window.__p.luma(bg), inkL: window.__p.luma(ink) } })
-    const d = r.bg.r - r.bg.b
-    const ok = d >= t.warmMin && d <= t.warmMax && r.bgL >= t.bgMinLuma && r.inkL <= t.inkMaxLuma && (r.ink.r + r.ink.g + r.ink.b > 0)
-    return [ok, `bg rgb(${r.bg.r},${r.bg.g},${r.bg.b}) R−B=${d}, luma ${r.bgL.toFixed(2)}; ink rgb(${r.ink.r},${r.ink.g},${r.ink.b}) luma ${r.inkL.toFixed(3)}`]
+  // 29 Dec (Glass, the owner's pick): was a neutral grey page with near-black ink. The page is glass tinted by the video now, so
+  // what matters is that its words read on it: the ink against the page as it's really drawn, at its worst spot.
+  ['Ink reads on the glass', `the page's ink ≥${T.inkContrast}:1 against every part of the glass beside and under the video, measured from the picture`, async (_, t = T) => {
+    const boxes = await ev(() => ['.side-col.left', '.side-col.right', '.g-add', 'aside.projects'].map((q) => document.querySelector(q)).filter(Boolean).map((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } }).filter((r) => r.w > 20))
+    await page.addStyleTag({ content: '.side-col *, .g-add *, aside.projects * { visibility: hidden !important }' })
+    const b64 = (await page.screenshot({ type: 'png' })).toString('base64')
+    const r = await ev(async ({ b64, boxes }) => {
+      for (const s of document.querySelectorAll('style')) if (/visibility: hidden !important/.test(s.textContent)) s.remove()
+      const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob()), k = bmp.width / innerWidth
+      const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height
+      const g = c.getContext('2d'); g.drawImage(bmp, 0, 0)
+      const lin = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4), L = (a, b, d) => 0.2126 * lin(a) + 0.7152 * lin(b) + 0.0722 * lin(d)
+      const ink = window.__p.parse(getComputedStyle(document.querySelector('.g-tool .g-label')).color), li = L(ink.r, ink.g, ink.b)
+      let worst = Infinity, n = 0
+      for (const q of boxes) for (let y = q.y + 8; y < q.y + q.h - 8; y += 12) for (let x = q.x + 8; x < q.x + q.w - 8; x += 12) { const d = g.getImageData(x * k, y * k, 1, 1).data, l = L(d[0], d[1], d[2]); worst = Math.min(worst, (Math.max(l, li) + 0.05) / (Math.min(l, li) + 0.05)); n++ }
+      return { worst, n }
+    }, { b64, boxes })
+    return [r.n > 200 && r.worst >= t.inkContrast, `worst ${r.worst.toFixed(1)}:1 over ${r.n} spots`]
   }],
   ['Text contrast', `≥${T.contrastShare * 100}% of text ≥${T.contrast}:1; main ink ≥${T.inkContrast}:1`, async (_, t = T) => {
     const r = await ev(() => { const out = []; for (const e of window.__p.chrome()) { if (e.closest('[disabled], [aria-disabled="true"]')) continue; if (![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue; const cs = getComputedStyle(e); const fg = window.__p.parse(cs.color); const bg = window.__p.bgOf(e); if (!fg || !bg) continue; let op = 1; for (let x = e; x; x = x.parentElement) op *= parseFloat(getComputedStyle(x).opacity); const f = window.__p.over({ ...fg, a: fg.a * op }, bg); out.push({ ratio: window.__p.ratio(f, bg), color: cs.color, txt: e.textContent.trim().slice(0, 18), d: window.__p.desc(e), bg: `${Math.round(bg.r)},${Math.round(bg.g)},${Math.round(bg.b)}` }) } return out })
@@ -234,11 +247,11 @@ const checks = [
     return [ok4 / v.length >= t.rhythmShare, `${ok4}/${v.length} = ${((ok4 / v.length) * 100).toFixed(0)}%; most common off-grid: ${top}`]
   }],
   // 20 Dec (the owner): the video moved to the right, beside the icon column, so this no longer asks for it centred.
-  ['Preview on the right of the timeline', `video right edge meets the icon column, whose right edge is the timeline's (±${T.centreTol}px)`, async (_, t = T) => {
-    const r = await ev(() => { const s = document.querySelector('.stage-wrap')?.getBoundingClientRect(); const c = document.querySelector('.side-col.right')?.getBoundingClientRect(); const p = document.querySelector('.ptl')?.getBoundingClientRect(); return s && c && p ? { s: s.right, c: c.left, cr: c.right, p: p.right } : null })
-    if (!r) return [false, 'no .stage-wrap, .side-col.right or .ptl']
+  ['Preview between the columns', `the video is centred between the two columns, which are the same width (±${T.centreTol}px)`, async (_, t = T) => {
+    const r = await ev(() => { const s = document.querySelector('.stage-wrap')?.getBoundingClientRect(); const c = document.querySelector('.side-col.right')?.getBoundingClientRect(); const l = document.querySelector('.side-col.left')?.getBoundingClientRect(); return s && c && l ? { s: s.right, sl: s.left, c: c.left, l: l.right, cw: c.width, lw: l.width } : null })
+    if (!r) return [false, 'no .stage-wrap or side columns']
     const gap = r.c - r.s
-    return [gap >= 0 && gap <= 16 && Math.abs(r.cr - r.p) <= t.centreTol, `video ends ${r.s.toFixed(1)}, icons ${r.c.toFixed(1)}–${r.cr.toFixed(1)}, timeline ends ${r.p.toFixed(1)}`]
+    return [gap >= 0 && Math.abs(gap - (r.sl - r.l)) <= t.centreTol && Math.abs(r.cw - r.lw) <= t.centreTol, `gaps ${(r.sl - r.l).toFixed(1)} and ${gap.toFixed(1)}, columns ${r.lw.toFixed(0)} and ${r.cw.toFixed(0)}`]
   }],
   ['Restraint', `≤${T.maxControls} visible controls (outside timeline blocks); ≤${T.maxPrimary} solid-accent button`, async (_, t = T) => {
     const r = await ev(() => { const c = window.__p.chrome().filter((e) => e.matches('button, input, select, textarea, [role="tab"]') && !e.closest('.ptl')); const prim = c.filter((e) => { const b = window.__p.parse(getComputedStyle(e).backgroundColor); if (!b || b.a < 0.9) return false; const h = window.__p.hsl(b); const r = e.getBoundingClientRect(); return h.s > 0.35 && h.l > 0.15 && h.l < 0.9 && r.width * r.height >= 400 }); return { n: c.length, prim: prim.map((e) => (e.textContent || e.getAttribute('aria-label') || e.className).trim().slice(0, 16)) } })
@@ -265,10 +278,10 @@ const checks = [
     }
     return [react >= 3 && eased / react >= 0.8, `${cand.length} tried, ${react} react, ${eased} eased`]
   }],
-  ['Pop-up entrance', `Tools menu fades in AND scales, settled ≤${T.popMax * 1000}ms`, async (_, t = T) => {
+  ['Pop-up entrance', `a settings panel fades in AND scales, settled ≤${T.popMax * 1000}ms`, async (_, t = T) => {
     await page.mouse.move(2, 2); await page.keyboard.press('Escape')
-    const sampler = page.evaluate(() => new Promise((res) => { const rows = []; const t0 = performance.now(); const tick = () => { const m = document.querySelector('.tools-menu'); if (m) { const cs = getComputedStyle(m); const tr = cs.transform; const sc = tr && tr !== 'none' ? Math.sqrt(Math.abs(new DOMMatrix(tr).a * new DOMMatrix(tr).d)) : 1; rows.push({ t: performance.now() - t0, op: parseFloat(cs.opacity), sc }) } if (performance.now() - t0 < 900) requestAnimationFrame(tick); else res(rows) }; requestAnimationFrame(tick) }))
-    await sleep(60); await page.click('.tools-btn').catch(() => {})
+    const sampler = page.evaluate(() => new Promise((res) => { const rows = []; const t0 = performance.now(); const tick = () => { const m = document.querySelector('.glass-panel'); if (m) { const cs = getComputedStyle(m); const tr = cs.transform; const sc = tr && tr !== 'none' ? Math.sqrt(Math.abs(new DOMMatrix(tr).a * new DOMMatrix(tr).d)) : 1; rows.push({ t: performance.now() - t0, op: parseFloat(cs.opacity), sc }) } if (performance.now() - t0 < 900) requestAnimationFrame(tick); else res(rows) }; requestAnimationFrame(tick) }))
+    await sleep(60); await page.click('[data-tool="text"]').catch(() => {})
     const rows = await sampler
     if (!rows.length) return [false, 'menu never appeared']
     const first = rows[0]; const settled = rows.find((r) => r.op >= 0.99 && r.sc >= 0.995)
@@ -279,8 +292,8 @@ const checks = [
   ['Reduced motion', 'prefers-reduced-motion: no transform movement on controls or pop-ups', async () => {
     await page.emulateMedia({ reducedMotion: 'reduce' }); await sleep(100)
     const r = await ev(() => { const els = window.__p.chrome().filter((e) => e.matches('button, a[href], [role="tab"], [role="menuitem"], input, select, summary')); let moves = 0; const ex = []; for (const e of els) { const cs = getComputedStyle(e); const props = cs.transitionProperty.split(',').map((s) => s.trim()); const d = Math.max(...cs.transitionDuration.split(',').map((s) => (s.includes('ms') ? parseFloat(s) / 1000 : parseFloat(s)))); if (d > 0.001 && props.some((p) => p === 'all' || p === 'transform' || p === 'translate' || p === 'scale')) { moves++; if (ex.length < 3) ex.push(String(e.className).slice(0, 20)) } } return { n: els.length, moves, ex } })
-    await page.click('.tools-btn').catch(() => {}); await sleep(30)
-    const pop = await ev(() => { const m = document.querySelector('.tools-menu'); if (!m) return { sc: -1 }; const tr = getComputedStyle(m).transform; return { sc: tr && tr !== 'none' ? new DOMMatrix(tr).a : 1 } })
+    await page.click('[data-tool="text"]').catch(() => {}); await sleep(30)
+    const pop = await ev(() => { const m = document.querySelector('.glass-panel'); if (!m) return { sc: -1 }; const tr = getComputedStyle(m).transform; return { sc: tr && tr !== 'none' ? new DOMMatrix(tr).a : 1 } })
     await page.keyboard.press('Escape'); await page.mouse.click(2, 2)
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     return [r.moves === 0 && pop.sc === 1, `${r.moves}/${r.n} controls transition transform/all ${r.ex.join(',')}; pop-up scale at 30ms = ${pop.sc.toFixed(3)}`]

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Demo Studio "edit by transcript" test (Ellie, 24 Dec 2026: "Edit by transcript, in the editor"). Written before the
 // feature. FROZEN: fix the interface, not the numbers. Run: node test/feel/transcript.mjs   TR_ONLY=<n>[,<n>] runs only those.
-// Contract: a "Transcript" button in Edit's tool list opens it in the column. The words are [role=option] inside one
+// Contract: a "Transcript" button above Export opens it in a panel on the right. The words are [role=option] inside one
 // [role=listbox] named "Transcript"; a cut word's name ends ", cut"; the word at the playhead has aria-current="true";
 // a word said twice has data-rep. Buttons: "Cut", "Put back", "Next repeat", "Previous repeat", "Try again".
 //   1 the words, in timeline order, as paragraphs broken at pauses, with clip names only when there are several clips
@@ -149,20 +149,20 @@ async function drag(a, b) {
   await page.mouse.up(); await sleep(80)
 }
 const saved = async (name = P) => { await ev(() => window.__studioSave()); await sleep(150); return JSON.parse(fs.readFileSync(path.join(PRJ, `${name}.json`), 'utf8')) }
-const press = (label) => ev((l) => { const b = window.__t.btn(new RegExp(`^${l}`)); b?.click(); return !!b }, label)
+const press = (label, inside) => ev(([l, q]) => { const b = q ? [...document.querySelectorAll(`${q} button`)].find((x) => new RegExp(`^${l}`).test(x.textContent.trim())) : window.__t.btn(new RegExp(`^${l}`)); b?.click(); return !!b }, [label, inside]) // the timeline's cut marks are buttons called Cut too
 const cutsOk = (cuts, i, j) => cuts.length === 1 && cuts[0].id && cuts[0].start >= WORDS[i - 1].end - 1e-3 && cuts[0].start <= WORDS[i].t + 1e-3 && cuts[0].end >= WORDS[j].end - 1e-3 && cuts[0].end <= WORDS[j + 1].t + 1e-3
 const struckNow = () => ev(() => window.__t.words().map((w, i) => (window.__t.isCut(w) && window.__t.struck(w) ? i : -1)).filter((i) => i >= 0))
 const span = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i)
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
 const checks = [
-  ['The words, in order, in paragraphs', 'in .side-col.left; every word once, in timeline order; a paragraph per pause; clip names only with 2 clips', async () => {
+  ['The words, in order, in paragraphs', 'in the Transcript side panel; every word once, in timeline order; a paragraph per pause; clip names only with 2 clips', async () => {
     const bad = []
     await open(one())
-    const a = await ev((n) => ({ text: window.__t.words().map(window.__t.text).join(' '), groups: window.__t.list().querySelectorAll('[role="group"]').length, side: !!window.__t.list().closest('.side-col.left'), named: window.__t.list().textContent.includes(n) }), A)
+    const a = await ev((n) => ({ text: window.__t.words().map(window.__t.text).join(' '), groups: window.__t.list().querySelectorAll('[role="group"]').length, side: !!window.__t.list().closest('.g-dock'), named: window.__t.list().textContent.includes(n) }), A)
     if (a.text !== WORDS.map((w) => w.text).join(' ')) bad.push(`text "${a.text.slice(0, 60)}"`)
     if (a.groups !== SENT.length) bad.push(`${a.groups} paragraphs`)
-    if (!a.side) bad.push('not in the left column')
+    if (!a.side) bad.push('not in the side panel')
     if (a.named) bad.push('names the only clip')
     await open([clip('c2', B, 6), clip('c1', A, DUR)])
     await until((n) => window.__t.words().length === n, WORDS.length + OTHER.length)
@@ -208,7 +208,7 @@ const checks = [
       await pick()
       const sel = await ev(() => window.__t.picked())
       if (!same(sel, span(i, j))) { bad.push(`${name}: picked ${sel}`); continue }
-      if (key) await page.keyboard.press(key); else await press('Cut')
+      if (key) await page.keyboard.press(key); else await press('Cut', '.tr-foot')
       await sleep(250)
       const d = await saved()
       if (!cutsOk(d.clips[0].edit.cuts, i, j) || d.clips.length !== 1) bad.push(`${name}: cuts ${JSON.stringify(d.clips.map((c) => c.edit.cuts))}`)
@@ -272,7 +272,7 @@ const checks = [
   }],
   ['States', 'no speech, no sound, no model + Try again, another error + Try again, transcribing with how far; Try again then shows the words', async () => {
     const bad = [], seen = []
-    const txt = () => ev(() => document.querySelector('.side-col.left').textContent.replace(/\s+/g, ' '))
+    const txt = () => ev(() => document.querySelector('.g-dock').textContent.replace(/\s+/g, ' '))
     for (const [name, r, re, again] of [
       ['no speech', { body: { words: [], source: 'video' } }, /no speech/i, false],
       ['no sound', { body: { words: [], source: null } }, /no sound/i, false],
@@ -282,7 +282,7 @@ const checks = [
     ]) {
       reply = r
       await open(one(), { words: false }); await openPage()
-      const ok = await until((s) => new RegExp(s, 'i').test(document.querySelector('.side-col.left').textContent.replace(/\s+/g, ' ')), re.source, 2500)
+      const ok = await until((s) => new RegExp(s, 'i').test(document.querySelector('.g-dock').textContent.replace(/\s+/g, ' ')), re.source, 2500)
       if (!ok) bad.push(`${name}: "${(await txt()).slice(0, 120)}"`); else seen.push(name)
       if (again) {
         reply = null
@@ -335,10 +335,10 @@ const checks = [
     await page.keyboard.press('Delete'); await sleep(250)
     let d = await saved()
     if (d.clips.length !== 1 || !same(await struckNow(), [6, 7, 8]) || Math.abs(d.clips[0].edit.trim.end - DUR) > 0.01) bad.push(`Delete: struck ${await struckNow()}, ${d.clips.length} clips`)
-    const spoken = await ev(() => [...document.querySelectorAll('.side-col.left [role="status"], .side-col.left [aria-live]')].map((e) => e.textContent).join(' '))
+    const spoken = await ev(() => [...document.querySelectorAll('.g-dock [role="status"], .g-dock [aria-live]')].map((e) => e.textContent).join(' '))
     if (!/cut 3 words/i.test(spoken)) bad.push(`spoken "${spoken.slice(0, 60)}"`)
     // Delete right after the mouse pressed Cut still goes to the words.
-    await click(20); await press('Cut'); await sleep(200); await page.keyboard.press('Delete'); await sleep(250)
+    await click(20); await press('Cut', '.tr-foot'); await sleep(200); await page.keyboard.press('Delete'); await sleep(250)
     d = await saved()
     if (d.clips.length !== 1 || !same(await struckNow(), [6, 7, 8, 20])) bad.push(`Delete after the Cut button: struck ${await struckNow()}`)
     if (!(await ev(() => document.activeElement === window.__t.list()))) bad.push('focus left the words after Cut')
@@ -358,17 +358,17 @@ const checks = [
     if (a11y.multi !== 'true' || !a11y.active || !a11y.ring || a11y.tab !== 0) bad.push(JSON.stringify(a11y))
     return [!bad.length, bad.join('; ') || 'all']
   }],
-  ['Layout', `1440x900 and 1280x700: page does not scroll, the panel ends with the video, ≥${T.minWords}px of words, nothing moves >${T.shift}px when words are picked, the tool list clears the timeline; 900 wide: opens under the timeline`, async () => {
+  ['Layout', `1440x900 and 1280x700: page does not scroll, the panel ends with the window, ≥${T.minWords}px of words, nothing moves >${T.shift}px when words are picked, the tool list clears the timeline; 900 wide: opens under the timeline`, async () => {
     const bad = [], got = []
     for (const [w, h] of [[1440, 900], [1280, 700]]) {
       await open(one(), { w, h, words: false })
-      const list = await ev(() => { const b = [...document.querySelectorAll('.tools-host .tl-toolbar > button')].at(-1).getBoundingClientRect(); return { b: b.bottom, tl: document.querySelector('.work').getBoundingClientRect().top } })
+      const list = await ev(() => { const b = [...document.querySelectorAll('.side-col.left .g-tool')].at(-1).getBoundingClientRect(); return { b: b.bottom, tl: document.querySelector('.work').getBoundingClientRect().top } })
       if (list.b > list.tl) bad.push(`${w}: tool list ends ${f(list.b, 0)}, timeline starts ${f(list.tl, 0)}`)
       await openPage(); await until(() => window.__t.words().length > 0)
-      const m = () => ev(() => { const s = window.__t.scroller().getBoundingClientRect(); const w0 = window.__t.words()[0].getBoundingClientRect(); return { page: document.documentElement.scrollHeight - innerHeight, col: document.querySelector('.side-col.left .drill').getBoundingClientRect().bottom, vid: document.querySelector('.stage-wrap').getBoundingClientRect().bottom, sT: s.top, sB: s.bottom, x: w0.left, y: w0.top, tl: document.querySelector('.work').getBoundingClientRect().top } })
+      const m = () => ev(() => { const s = window.__t.scroller().getBoundingClientRect(); const w0 = window.__t.words()[0].getBoundingClientRect(); return { page: document.documentElement.scrollHeight - innerHeight, col: document.querySelector('.g-dock').getBoundingClientRect().bottom, vid: document.querySelector('.stage-wrap').getBoundingClientRect().bottom, sT: s.top, sB: s.bottom, x: w0.left, y: w0.top, tl: document.querySelector('.work').getBoundingClientRect().top } })
       const a = await m(); await click(6); await click(8, { shift: true }); const b = await m()
       if (a.page > 1) bad.push(`${w}: page scrolls ${a.page}px`)
-      if (a.col > a.vid + 4) bad.push(`${w}: panel ends ${f(a.col - a.vid, 0)}px below the video`)
+      if (a.col > h + 1) bad.push(`${w}: panel ends ${f(a.col - h, 0)}px below the window`)
       if (a.sB - a.sT < T.minWords) bad.push(`${w}: ${f(a.sB - a.sT, 0)}px of words`)
       const mv = Math.max(...['sT', 'sB', 'x', 'y', 'tl', 'col'].map((k) => Math.abs(a[k] - b[k])))
       if (mv > T.shift) bad.push(`${w}: moved ${f(mv, 1)}px`)

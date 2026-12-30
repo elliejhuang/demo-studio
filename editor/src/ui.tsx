@@ -44,7 +44,7 @@ export function Slider(props: {
           max={max}
           step={step}
           value={clamp(props.value)}
-          style={{ ['--p' as string]: `${((clamp(props.value) - min) / (max - min || 1)) * 100}%` }}
+          style={{ ['--p' as string]: `${((clamp(props.value) - min) / (max - min || 1)) * 100 || 0}%` }}
           onChange={(e) => props.onChange(tidy(Number(e.target.value)))}
         />
         <label className="numbox">

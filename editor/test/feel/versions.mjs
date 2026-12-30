@@ -36,7 +36,7 @@ try {
   }
   const shot = async (n) => { if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${n}.png`) }) }
   const tile = (i) => page.locator('.ptl-clip').nth(i)
-  const clock = () => page.evaluate(() => { const m = document.body.innerText.match(/(\d+):(\d+\.\d)\s*\/\s*\d+:\d+/); return m ? +m[1] * 60 + +m[2] : null })
+  const clock = () => page.evaluate(() => { const m = document.querySelector('.ptl-clock')?.textContent.match(/(\d+):(\d+\.\d)/); return m ? +m[1] * 60 + +m[2] : null })
   const only = process.env.ONLY?.split(',')
   const step = async (name, f) => { if (only && !only.some((o) => name.includes(o))) return; try { await f() } catch (e) { ok(name, false, `did not finish: ${String(e.message).split('\n').slice(0, 4).join(' | ')}`) } }
 
@@ -52,14 +52,14 @@ try {
     await cut(1, 1); ok('an edit right after keeps no second one', kept().length === 1, `${kept().length} versions`)
   })
   await step('undoing a bad save', async () => {
-    await page.getByRole('button', { name: 'Versions', exact: true }).click(); const row = page.locator('.versions-pop li').first(); await row.waitFor(); await shot('versions-menu')
-    ok('the menu says what it is, how long and how many clips', /Saved by itself.*0:\d\d.*3 clips/s.test(await row.innerText()), (await row.innerText()).replace(/\s+/g, ' '))
+    await page.getByRole('button', { name: 'Versions', exact: true }).click(); const row = page.locator('.glass-panel .version-list li').first(); await row.waitFor(); await shot('versions-menu')
+    ok('the menu says how long it is and how many clips, and its tooltip that it was kept by itself', /0:\d\d.*3 clips/s.test(await row.innerText()) && (await row.locator('.muted').first().getAttribute('title')) === 'Saved by itself', (await row.innerText()).replace(/\s+/g, ' '))
     await row.getByRole('button', { name: 'Restore' }).click(); await row.getByRole('button', { name: 'Replace current' }).click()
     ok('Restore brings the project back', await until(async () => disk().clips.length === 3 && (await page.locator('.ptl-clip').count()) === 3), `${disk().clips.length} clips on disk, ${await page.locator('.ptl-clip').count()} on screen`)
     const v = kept(); ok('what it wrote over is kept too, however soon', v.length === 2 && v[1].auto === true && v[1].spec.clips.length === 1, v.map((x) => `v${x.n} ${x.spec.clips.length} clips`).join(', '))
   })
   await step('one saved by hand', async () => {
-    await page.keyboard.press('Escape'); if (!(await page.locator('.versions-pop').count())) await page.getByRole('button', { name: 'Versions', exact: true }).click()
+    await page.keyboard.press('Escape'); if (!(await page.locator('.glass-panel .version-list').count())) await page.getByRole('button', { name: 'Versions', exact: true }).click()
     await page.getByRole('button', { name: 'Save version' }).click(); await page.getByLabel('Version name').fill('mine'); await page.keyboard.press('Enter'); await until(() => kept().length === 3)
     const v = kept(); ok('a version saved by hand gets its own number and is not marked as kept by itself', v.length === 3 && v[2].label === 'mine' && !v[2].auto && v[2].n === 3, v.map((x) => `v${x.n} ${x.label}`).join(', '))
   })

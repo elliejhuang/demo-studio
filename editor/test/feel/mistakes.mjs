@@ -47,7 +47,7 @@ try {
     const open = await until(() => page.locator('.stage-wrap').isVisible(), 8000); await sleep(700)
     if (open) for (const q of ['.stage-wrap', '.tl-text, [data-lane="text"] button']) await page.locator(q).first().click({ timeout: 800 }).catch(() => {})
     const nan = open ? await page.evaluate(() => { const t = document.body.innerText.match(/.{0,20}NaN.{0,10}/); const s = [...document.querySelectorAll('[style*="NaN"]')].length; return t?.[0] ?? (s ? `${s} styles with NaN` : '') }) : ''
-    const time = open ? (await page.locator('body').innerText()).match(/\/\s*\d+:\d+\.\d/)?.[0] ?? 'no length shown' : ''
+    const time = open ? (await page.locator('.ptl-total').first().innerText()).match(/\d+:\d+\.\d/)?.[0] ?? 'no length shown' : ''
     ok(what, open && !nan && !errs.length && time !== 'no length shown', !open ? `did not open; ${(errs[0] ?? '').slice(0, 110)}` : [nan, errs[0]?.slice(0, 110), time].filter(Boolean).join('; '))
     await page.close()
   }

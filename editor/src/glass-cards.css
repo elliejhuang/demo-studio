@@ -143,3 +143,37 @@
     animation: none;
   }
 }
+
+/* ---- Before any project ---- */
+.glass .first-run {
+  position: absolute;
+  inset: 0;
+  height: max-content;
+  border-radius: 6px;
+  background: none;
+  box-shadow: none;
+}
+.glass .first-run.over {
+  background: var(--g-fill);
+  box-shadow: 0 0 0 2px var(--g-lit);
+}
+.glass .first-run-art {
+  stroke: var(--g-text);
+  stroke-width: 1.5;
+}
+.glass .first-run h2 {
+  font: 500 16px/22px 'SF Pro Display', system-ui, sans-serif;
+  color: var(--g-text);
+}
+.glass .first-run p {
+  font: inherit;
+  color: var(--g-dim);
+}
+.glass .first-run .btn.primary {
+  height: 32px;
+  border-radius: 6px;
+  font: 500 13px/18px 'SF Pro Text', system-ui, sans-serif;
+}
+.glass .first-run .btn.primary:hover:not(:disabled) {
+  background: var(--g-lit);
+}

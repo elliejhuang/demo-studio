@@ -83,7 +83,7 @@
 .projects > ul,
 .projects > ul ul {
   display: grid;
-  gap: 2px;
+  gap: 4px;
 }
 .projects .folder {
   margin-bottom: 8px;

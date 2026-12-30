@@ -39,9 +39,9 @@ try {
   const toast = async (re) => { const l = page.getByText(re).first(); await l.waitFor(); return l.innerText() }
 
   const run = async (mode) => {
-    await page.locator('button.tool-more[aria-label^="Tools"], button:has-text("Tools")').first().click()
+    await page.locator('[data-tool="pauses"]').click()
     await page.getByRole('group', { name: 'Which pauses to remove' }).getByRole('button', { name: mode }).click(); await shot('pauses')
-    await page.getByRole('menuitem', { name: /Remove pauses/ }).click(); return toast(/^Removed|^No /)
+    await page.locator('.pauses-go').click(); return toast(/^Removed|^No /)
   }
   const total = (d) => d.clips.reduce((n, c) => n + c.edit.trim.end - c.edit.trim.start - c.edit.cuts.reduce((m, k) => m + k.end - k.start, 0), 0)
   const said = await run('Tight'); await until(() => saved().clips[0].edit.cuts.length); const d = saved()

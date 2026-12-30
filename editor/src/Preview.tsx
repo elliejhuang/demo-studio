@@ -27,7 +27,7 @@ import {
 } from './look'
 import { ProjectTimeline, type ClipMeta, type LayerMedia } from './ProjectTimeline'
 import { EXPORT_RATES, clipRangeAt, matchFps, rippleDelete, shiftPoint, shiftSpan, shiftSpeed, trimToPlayhead } from './editing'
-import { BOTH_SIDES, glassSizes, TIGHT } from './glassPlace'
+import { BOTH_SIDES, glassSizes, soloColumn, TIGHT } from './glassPlace'
 import { cloneClip, clipRate, moveTileEdge, rearrange, segsOf, selectionAfterSplit, splitClip, tileEdgeAt, tilesOf, uniformRate, wholeClipSpeed, type ClipState, type Seg, type Tile } from './clipOps'
 import {
   assignTracks,
@@ -2538,7 +2538,7 @@ export function Preview({
         return n
       }),
     )
-    showToast(color ? 'Colour evened out. ⌘Z undoes it.' : 'This clip already looks balanced')
+    showToast(color ? 'Color evened out. ⌘Z undoes it.' : 'This clip already looks balanced')
   }
 
   // Holding K: J and L step one frame (slow motion, a frame at a time).
@@ -4396,7 +4396,7 @@ export function Preview({
     { ...opens('color', 'color'), icon: 'look', label: 'Color', value: LOOKS.find((x) => x.id === look.grade && x.id !== 'none')?.title ?? 'None' },
   ]
   const soundTools: Tool[] = [
-    { id: 'clip', icon: 'sound', label: 'Clip', opens: true, on: !!clipCard?.startsWith('clip:'), value: focus.edit.videoSound.on ? pct(focus.edit.videoSound.volume) : 'Muted', title: 'The clip at the playhead: its volume, voice, colour and fit', onPick: setClipAt },
+    { id: 'clip', icon: 'sound', label: 'Clip', opens: true, on: !!clipCard?.startsWith('clip:'), value: focus.edit.videoSound.on ? pct(focus.edit.videoSound.volume) : 'Muted', title: 'The clip at the playhead: its volume, voice, color and fit', onPick: setClipAt },
     { ...opens('music', 'music'), on: panel?.from === 'music' || sel === 'music', icon: 'music', label: 'Music', value: musicNow ? pct(musicNow.volume) : 'None' },
     { ...opens('clicks', 'clicks'), icon: 'cursor', label: 'Click sounds', value: clicksSetting?.onMixed ? 'Mixed' : clicksSetting?.on ? 'On' : 'Off' },
     { ...opens('sounds', 'sounds'), icon: 'level', label: 'My sounds', value: String(library.filter((x) => x.kind === 'sound').length) },
@@ -4570,7 +4570,7 @@ export function Preview({
           Versions
         </button>
       </div>
-      <button className="btn primary export-btn" data-tool="export" aria-haspopup="dialog" aria-expanded={panel?.id === 'export'} onClick={(e) => openPanel('export')(e.currentTarget)}>
+      <button className="btn primary export-btn" data-tool="export" aria-label="Export" aria-haspopup="dialog" aria-expanded={panel?.id === 'export'} onClick={(e) => openPanel('export')(e.currentTarget)}>
         Export
       </button>
       <ExportStatus exp={exp} name={name} onCopy={(f) => void copyExport(f)} />
@@ -4589,7 +4589,7 @@ export function Preview({
     )
 
   return (
-    <div className={`preview glass-window${dock ? ' docked' : ''}${col < TIGHT ? ' tight' : ''}`} ref={previewRef} style={{ '--col': `${col}px`, '--stage-w': `${stageW}px`, '--top': `${top}px` } as React.CSSProperties}>
+    <div className={`preview glass-window${dock ? ' docked' : ''}${col < TIGHT ? ' tight' : ''}${soloColumn(room.w || window.innerWidth, !!dock) ? ' solo' : ''}`} ref={previewRef} style={{ '--col': `${col}px`, '--stage-w': `${stageW}px`, '--top': `${top}px` } as React.CSSProperties}>
       <GlassTint look={look} tone={tone} playing={playing} time={time} onImageLum={setImageLum} name={name} onVideoLum={setVideoLum} />
       <div className="g-main">
         <div className="side-col left">

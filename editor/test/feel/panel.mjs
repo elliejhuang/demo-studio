@@ -24,7 +24,9 @@ const BASELINE = path.join(HERE, 'panel-baseline.json')
 // 20 Dec (the owner, style pass 2): names that left panel-baseline.json because her asks removed those controls:
 //   "angle" (gradient angle fixed at 135), "default" (the Default look menu; a star on a preset replaces it),
 //   "play" and "move through the video" (the Style play row; the timeline now shows in Style for scrubbing),
+//   29 Dec (Glass): "reset all" -> "reset all of style"
 //   "height" -> "bar height" (the browser bar's Height slider became the Bar height number field).
+// 29 Dec (Glass): "colour" and "colour dot" are spelled "color" and "color dot" now.
 const CHROME = process.env.FEEL_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const PREFIX = 'zz-panel-'
 const NAME = `${PREFIX}look`
@@ -96,9 +98,9 @@ const HELPERS = () => {
     if (!n.trim()) n = e.getAttribute('title') || ''
     return n.replace(/\s+/g, ' ').trim().toLowerCase()
   }
-  const controls = (root = document.querySelector('.preview')) => [...root.querySelectorAll(CTRL)].filter((e) => !e.closest(OUT) && (visible(e) || (e.matches('input[type=color]') && visible(e.parentElement))))
+  const controls = (root = null) => [...(root ? [root] : document.querySelectorAll('.glass-panel, .style-pop'))].flatMap((r) => [...r.querySelectorAll(CTRL)]).filter((e) => !e.closest(OUT) && (visible(e) || (e.matches('input[type=color]') && visible(e.parentElement))))
   const byText = (t, group) => {
-    const root = group ? [...document.querySelectorAll(`[aria-label="${group}"]`)].find(visible) : document.querySelector('.preview')
+    const root = group ? [...document.querySelectorAll(`[aria-label="${group}"]`)].find(visible) : [...document.querySelectorAll('.style-pop')].find(visible) ?? document.querySelector('.glass-panel') // what a row opened is in front
     if (!root) return null
     return [...root.querySelectorAll('button, [role=tab]')].find((e) => visible(e) && !e.closest('.side-col.right, .top-actions') && nameOf(e) === t.toLowerCase())
   }
@@ -116,15 +118,17 @@ async function open() {
   await sleep(1200)
 }
 async function mode(m) {
-  await ev((m) => [...document.querySelectorAll('.mode-tabs button')].find((b) => b.textContent.trim() === m)?.click(), m)
+  if (m === 'Style') await tab(0)
   await sleep(350)
 }
+// 29 Dec (Glass, picked by the owner): Style is a group of rows on the left; pressing one opens its settings in a panel floating
+// over the video (.glass-panel), one at a time. There are no Edit / Style tabs. tabs() and tab() read and press those rows.
 // 20 Dec (the owner): the section tabs became an accordion (header buttons with aria-expanded in .side-col.left), so
 // tabs() / tab() read and open those headers. Same helper names, so the walks below are unchanged.
-const SECTION_HEADS = `.side-col.left button[aria-expanded]`
-const tabs = () => ev((sel) => [...document.querySelectorAll(sel)].filter((b) => window.__p.visible(b) && /^(Look|Canvas|Window|Frame|Cursor)$/.test(b.textContent.trim())).map((t) => t.textContent.trim()), SECTION_HEADS)
+const SECTION_HEADS = `.g-group[aria-label="Style"] .g-tool`
+const tabs = () => ev((sel) => [...document.querySelectorAll(sel)].filter((b) => window.__p.visible(b)).map((t) => t.querySelector('.g-label').textContent.trim()), SECTION_HEADS)
 async function tab(i) {
-  await ev(([sel, i]) => { const h = [...document.querySelectorAll(sel)].filter((b) => window.__p.visible(b) && /^(Look|Canvas|Window|Frame|Cursor)$/.test(b.textContent.trim()))[i]; if (h && h.getAttribute('aria-expanded') !== 'true') h.click() }, [SECTION_HEADS, i])
+  await ev(([sel, i]) => { const h = [...document.querySelectorAll(sel)].filter((b) => window.__p.visible(b))[i]; if (h && h.getAttribute('aria-expanded') !== 'true') h.click() }, [SECTION_HEADS, i])
   await sleep(300)
 }
 async function click(text, group) {
@@ -134,7 +138,7 @@ async function click(text, group) {
 }
 // Every state that shows more controls, in an order that keeps them showing.
 // 20 Dec (the owner): the profile picture choices (Colour dot, Initial) live in a pop-over now, so the walk opens it first.
-const WALK = [['Solid'], ['Image'], ['Gradient'], ['Browser', 'Frame around this clip'], ['Profile picture'], ['Colour dot'], ['Initial'], ['More'], ['iPhone', 'Frame around this clip'], ['iPad', 'Frame around this clip'], ['Browser', 'Frame around this clip'], ['Profile picture'], ['Initial']]
+const WALK = [['Solid'], ['Image'], ['Gradient'], ['Browser', 'Frame around this clip'], ['Profile picture'], ['Color dot'], ['Initial'], ['More'], ['iPhone', 'Frame around this clip'], ['iPad', 'Frame around this clip'], ['Browser', 'Frame around this clip'], ['Profile picture'], ['Initial']]
 // Visits every Style section (or the one long page, before the redesign) and every state, and runs `each` there.
 async function everywhere(each, walk = true) {
   const n = Math.max(1, (await tabs()).length)
@@ -149,19 +153,22 @@ async function styleNames() {
   await everywhere(async () => { for (const n of await ev(() => window.__p.controls().map(window.__p.nameOf))) names.add(n) })
   return [...names].filter((n) => n && !/^(less|more) /.test(n)).sort()
 }
-const colRects = () => ev(() => ({ col: window.__p.rect(document.querySelector('.side-col.left')), stage: window.__p.rect(document.querySelector('.stage-wrap')), area: window.__p.rect(document.querySelector('.preview')) }))
+const colRects = () => ev(() => ({ col: window.__p.rect(document.querySelector('.side-col.left')), stage: window.__p.rect(document.querySelector('.stage-wrap')), area: window.__p.rect(document.querySelector('.preview')), right: window.__p.rect(document.querySelector('.side-col.right')), first: window.__p.rect(document.querySelector('.side-col.left .g-top')) }))
 
 // P1 in the page: every .field (label + control) and every switch row, measured.
 const PAIRS = () => {
   const { visible } = window.__p
   const out = []
-  const scope = [...document.querySelectorAll('.preview .field, .preview [role=switch]')].filter((e) => visible(e) && !e.closest('.side-col.right, .top-actions, .export-panel, .ctx-menu'))
+  const scope = [...document.querySelectorAll('.glass-panel .field, .glass-panel [role=switch]')].filter((e) => visible(e) && !e.closest('.side-col.right, .top-actions, .export-panel, .ctx-menu'))
   for (const f of scope) {
     let label, ctl
     if (f.matches('[role=switch]')) {
       const kids = [...f.children].filter(visible)
       if (kids.length < 2) continue
       label = kids[0].getBoundingClientRect(); ctl = kids[kids.length - 1].getBoundingClientRect()
+      const [a, b] = [label, ctl].sort((x, y) => x.width - y.width), row = f.getBoundingClientRect() // Glass: names on the left, switches on the right
+      out.push({ t: (f.textContent || '').trim().slice(0, 24), beside: Math.abs((a.top + a.bottom - b.top - b.bottom) / 2) <= 1 && a.right <= row.right + 1 && b.left >= row.left - 1 ? 0 : 99, above: 0, align: 0, sameRow: true })
+      continue
     } else {
       const kids = [...f.children].filter(visible)
       if (kids.length < 2) continue
@@ -186,34 +193,34 @@ const checks = [
     const missing = base.filter((n) => !now.includes(n))
     return [missing.length === 0, missing.length ? `missing ${missing.length}: ${missing.slice(0, 8).join(' | ')}` : `all ${base.length} present`]
   }],
-  ['Style uses the column beside the video', 'Style sections are an accordion in .side-col.left; every Style control sits left of the video', async () => {
+  ['Style opens from the column, over the video', 'Style rows are in .side-col.left; every Style control is in the one floating panel, inside the window', async () => {
     await open(); await mode('Style')
     if (!(await tabs()).length) return [false, 'no Style section headers']
     const bad = []
     await everywhere(async (w) => {
-      const r = await ev(() => { const s = window.__p.rect(document.querySelector('.stage-wrap')); const col = document.querySelector('.side-col.left'); return window.__p.controls().filter((c) => !c.closest('.style-play')).map((c) => ({ n: window.__p.nameOf(c), inCol: !!col?.contains(c), r: c.getBoundingClientRect().right, s: s.x })) })
-      for (const c of r) if (!c.inCol || c.r > c.s - 8) bad.push(`${c.n} (${w})`)
+      const r = await ev(() => { const p = document.querySelectorAll('.glass-panel'); return window.__p.controls().map((c) => { const r = c.getBoundingClientRect(); return { n: window.__p.nameOf(c), one: p.length === 1, in: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight } }) })
+      for (const c of r) if (!c.one || !c.in) bad.push(`${c.n} (${w})`)
     })
-    return [bad.length === 0, bad.length ? `${bad.length} outside: ${[...new Set(bad)].slice(0, 5).join(' | ')}` : 'all in the column, left of the video']
+    return [bad.length === 0, bad.length ? `${bad.length} outside: ${[...new Set(bad)].slice(0, 5).join(' | ')}` : 'all in one panel, on screen']
   }],
-  ['Video on the right, same spot in Edit and Style', `video right edge within ${T.rightRoom}px of the content's right; left of it is the column; video moves ≤${T.tol}px between modes`, async () => {
+  ['Video between the columns, and still', `the left column ends before the video and the right one starts after it; the video moves ≤${T.tol}px when settings open`, async () => {
     await open()
     const e = await colRects(); await mode('Style'); const s = await colRects()
-    const right = e.area.r - e.stage.r
+    const right = e.right.x - e.stage.r
     const move = Math.max(Math.abs(e.stage.x - s.stage.x), Math.abs(e.stage.y - s.stage.y), Math.abs(e.stage.w - s.stage.w))
-    return [right <= T.rightRoom && e.stage.x >= e.col.r + 8 && move <= T.tol, `right gap ${right.toFixed(0)}px, column ends ${e.col.r.toFixed(0)} / video starts ${e.stage.x.toFixed(0)}, moves ${move.toFixed(1)}px`]
+    return [right >= 8 && e.stage.x >= e.col.r + 8 && move <= T.tol, `gap on the right ${right.toFixed(0)}px, column ends ${e.col.r.toFixed(0)} / video starts ${e.stage.x.toFixed(0)}, moves ${move.toFixed(1)}px`]
   }],
-  ['One column, one width', `column ${T.colW[0]}–${T.colW[1]}px; same left edge and width in Edit and Style, and at 1440 and 1920 (±${T.tol}px); starts level with the video (±${T.topTol}px)`, async () => {
-    await open()
+  ['One column, one width', `with Projects closed: column ${T.colW[0]}–${T.colW[1]}px; same left edge and width in Edit and Style, and at 1440 and 1920 (±${T.tol}px); starts level with the video (±${T.topTol}px)`, async () => {
+    await open(); await page.locator('.side-toggle:visible').first().click(); await sleep(500) // Projects pushes everything over while it's open
     const e = await colRects(); await mode('Style'); const s = await colRects()
     await page.setViewportSize({ width: 1920, height: 1080 }); await sleep(500); const w = await colRects()
-    await page.setViewportSize({ width: 1440, height: 900 }); await sleep(300)
-    const ok = e.col.w >= T.colW[0] && e.col.w <= T.colW[1] && Math.abs(e.col.x - s.col.x) <= T.tol && Math.abs(e.col.w - s.col.w) <= T.tol && Math.abs(w.col.w - e.col.w) <= T.tol && Math.abs(e.col.y - e.stage.y) <= T.topTol
-    return [ok, `edit ${e.col.x.toFixed(0)}+${e.col.w.toFixed(0)}, style ${s.col.x.toFixed(0)}+${s.col.w.toFixed(0)}, 1920 width ${w.col.w.toFixed(0)}, top Δ${(e.col.y - e.stage.y).toFixed(1)}`]
+    await page.setViewportSize({ width: 1440, height: 900 }); await page.locator('.side-toggle:visible').first().click(); await sleep(300)
+    const ok = e.col.w >= T.colW[0] && e.col.w <= T.colW[1] && Math.abs(e.col.x - s.col.x) <= T.tol && Math.abs(e.col.w - s.col.w) <= T.tol && Math.abs(w.col.w - e.col.w) <= T.tol && Math.abs(e.first.y - e.stage.y) <= T.topTol
+    return [ok, `edit ${e.col.x.toFixed(0)}+${e.col.w.toFixed(0)}, style ${s.col.x.toFixed(0)}+${s.col.w.toFixed(0)}, 1920 width ${w.col.w.toFixed(0)}, top Δ${(e.first.y - e.stage.y).toFixed(1)}`]
   }],
   // 20 Dec (the owner): was "section tabs + one tabpanel". Now an accordion: header buttons (aria-expanded), exactly one body open
   // under its header, the open header filled. Same bar (3-7 sections, one open, picking swaps it, shown by fill).
-  ['One section at a time', `${T.tabs[0]}–${T.tabs[1]} section headers (accordion); exactly one open; opening a header selects only it, by fill, and swaps the body`, async () => {
+  ['One section at a time', `${T.tabs[0]}–${T.tabs[1]} rows; exactly one open; pressing a row lights only it, by fill, and swaps the panel`, async () => {
     await open(); await mode('Style')
     const names = await tabs()
     if (names.length < T.tabs[0] || names.length > T.tabs[1]) return [false, `${names.length} headers`]
@@ -222,8 +229,8 @@ const checks = [
     for (let i = 0; i < names.length; i++) {
       await tab(i)
       const r = await ev((sel) => {
-        const hs = [...document.querySelectorAll(sel)].filter((b) => window.__p.visible(b) && /^(Look|Canvas|Window|Frame|Cursor)$/.test(b.textContent.trim()))
-        const bodies = hs.filter((h) => h.getAttribute('aria-expanded') === 'true').map((h) => document.getElementById(h.getAttribute('aria-controls')))
+        const hs = [...document.querySelectorAll(sel)].filter((b) => window.__p.visible(b))
+        const bodies = hs.filter((h) => h.getAttribute('aria-expanded') === 'true').map(() => document.querySelector('.glass-panel'))
         const bg = (e) => getComputedStyle(e).backgroundColor
         const on = hs.findIndex((h) => h.getAttribute('aria-expanded') === 'true')
         return { sel: hs.map((t) => t.getAttribute('aria-expanded') === 'true'), fillOn: on < 0 ? '' : bg(hs[on]), fillOff: bg(hs[(on + 1) % hs.length]), panels: bodies.filter((b) => b && window.__p.visible(b)).length, text: bodies[0]?.textContent.slice(0, 200) ?? '' }
@@ -253,12 +260,12 @@ const checks = [
     await page.setViewportSize({ width: 1440, height: 900 })
     return [bad.length === 0, bad.length ? `${bad.length}: ${bad.slice(0, 4).join(' | ')}` : 'fits everywhere']
   }],
-  ['Labels sit by their controls', `every field and switch: side by side ≤${T.besideGap}px apart, or label above ≤${T.aboveGap}px with left edges within ${T.aboveAlign}px (Style, and Edit's panels)`, async () => {
+  ['Labels sit by their controls', `every field and switch: side by side ≤${T.besideGap}px apart (a switch: at the other end of its row, level with its label), or label above ≤${T.aboveGap}px with left edges within ${T.aboveAlign}px (Style, and Edit's panels)`, async () => {
     const bad = []
     const judge = (list, where) => { for (const p of list) { const ok = p.sameRow ? p.beside >= -1 && p.beside <= T.besideGap : p.above >= -1 && p.above <= T.aboveGap && p.align <= T.aboveAlign; if (!ok) bad.push(`${p.t} (${where}: ${p.sameRow ? `beside ${p.beside.toFixed(0)}` : `above ${p.above.toFixed(0)}, Δx ${p.align.toFixed(0)}`})`) } }
     await open()
     // 20 Dec (the owner): Audio and Auto zoom are settings pages in Edit's column, reached by the arrows on the Zoom and Sound rows; open each so they are still measured.
-    for (const h of ['Auto zoom settings', 'Audio settings: music and sounds']) { await ev((h) => document.querySelector(`button[aria-label="${h}"]`)?.click(), h); await sleep(250); judge(await ev(PAIRS), `edit ${h}`); await ev(() => document.querySelector('button[aria-label="Back to tools"]')?.click()); await sleep(200) }
+    for (const h of ['zooms', 'music', 'clicks', 'clip']) { await page.locator(`[data-tool="${h}"]`).click(); await sleep(250); judge(await ev(PAIRS), h); await page.keyboard.press('Escape'); await sleep(200) }
     await mode('Style')
     let n = 0
     await everywhere(async (w) => { const l = await ev(PAIRS); n += l.length; judge(l, w) })

@@ -36,7 +36,7 @@ try {
   }
   const shot = async (n) => { if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${n}.png`) }) }
   const tile = (i) => page.locator('.ptl-clip').nth(i)
-  const clock = () => page.evaluate(() => { const m = document.body.innerText.match(/(\d+):(\d+\.\d)\s*\/\s*\d+:\d+/); return m ? +m[1] * 60 + +m[2] : null })
+  const clock = () => page.evaluate(() => { const m = document.querySelector('.ptl-clock')?.textContent.match(/(\d+):(\d+\.\d)/); return m ? +m[1] * 60 + +m[2] : null })
   const only = process.env.ONLY?.split(',')
   const step = async (name, f) => { if (only && !only.some((o) => name.includes(o))) return; try { await f() } catch (e) { ok(name, false, `did not finish: ${String(e.message).split('\n').slice(0, 4).join(' | ')}`) } }
 
@@ -65,7 +65,7 @@ try {
   await step('pop-up', async () => {
     await load([face]); await page.locator('.tl-mask').first().click(); await page.locator('.mask-pop').waitFor()
     const got = await page.locator('.mask-pop .shape-chips button').evaluateAll((b) => b.map((x) => [x.getAttribute('aria-label'), x.getBoundingClientRect().top, x.getBoundingClientRect().width]))
-    ok('eight shapes, in one row', JSON.stringify(got.map((g) => g[0])) === JSON.stringify(NAMES) && new Set(got.map((g) => Math.round(g[1]))).size === 1 && got.every((g) => g[2] >= 26), got.map((g) => `${g[0]} ${Math.round(g[2])}px`).join(', '))
+    ok('eight shapes, all one size, in two rows of four', JSON.stringify(got.map((g) => g[0])) === JSON.stringify(NAMES) && new Set(got.map((g) => Math.round(g[1]))).size === 2 && new Set(got.map((g) => Math.round(g[2]))).size === 1 && got.every((g) => g[2] >= 26), got.map((g) => `${g[0]} ${Math.round(g[2])}px`).join(', '))
     ok('the oval is picked', (await btn('Oval').getAttribute('aria-pressed')) === 'true' && (await page.locator('.mask-pop [aria-pressed="true"]').count()) === 1, 'Oval')
     for (const n of ['Circle', 'Box', 'Pill', 'Heart', 'Star', 'Flower', 'Cloud']) {
       await btn(n).click(); await page.waitForTimeout(150)

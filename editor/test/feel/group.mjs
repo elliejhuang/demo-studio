@@ -164,7 +164,7 @@ try {
   ok('playing it, the sound comes up bit by bit to its volume', low >= 4 && Math.abs(Math.max(...vols) - 0.8) < 0.02, `${low} steps on the way, up to ${Math.max(...vols).toFixed(2)}`)
 
   // ---- Clear done
-  await open()
+  await open(); await page.locator('.g-three button', { hasText: 'Comments' }).click()
   const clear = page.getByRole('button', { name: 'Clear done (2)', exact: true })
   await clear.click(); await page.waitForTimeout(300)
   d = await saved()

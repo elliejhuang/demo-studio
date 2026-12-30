@@ -36,6 +36,7 @@ export const DOCK_W = 280 // Transcript or Comments, down the right
 const COLUMN_H = 492 // Style and Sound, or Cut and Clean up, with everything showing
 const ADD_H = 244 // the Add tools, two across
 const LEAST_VIDEO = 160
+const TALLEST = 0.7 // of the window, for a tall video that hasn't been resized
 export const TIGHT = 240 // a column narrower than this drops its shortcuts and wraps its buttons
 // Projects and Transcript (or Comments) side by side leave too little for the video in a window narrower than this: opening
 // one puts the other away.
@@ -43,14 +44,17 @@ export const BOTH_SIDES = 1600
 
 // The columns' width, and the video's. `set` is the share of the window's height you dragged the line to (null: automatic, as
 // tall as the width allows once the timeline has the height it wants).
+// With Transcript or Comments open in a small window, they stand in for the right column, so the video keeps its size.
+export const soloColumn = (room: number, dock: boolean) => dock && room - DOCK_W < 800
+
 export function glassSizes(p: { room: number; vh: number; aspect: number; set: number | null; timeline: number; dock: boolean }) {
   const room = p.room - (p.dock ? DOCK_W : 0)
   const col = Math.round(clamp(room * 0.22, 192, 288))
-  const mid = Math.max(120, room - 2 * col - 2 * GAP)
+  const mid = Math.max(120, soloColumn(p.room, p.dock) ? room - col - 2 * GAP : room - 2 * col - 2 * GAP)
   const under = clamp(p.timeline, ADD_H, Math.max(ADD_H, p.vh * 0.42))
   const most = p.vh - GAP - ADD_H
   const wide = mid / p.aspect
-  const auto = Math.min(wide, p.vh - GAP - under)
+  const auto = Math.min(wide, p.vh - GAP - under, p.vh * TALLEST)
   const h = Math.max(LEAST_VIDEO, Math.min(p.set === null ? auto : p.set * p.vh, wide, most))
   // The tools keep their room even when the video is made small, as long as the timeline has its own.
   const top = Math.max(h, Math.min(COLUMN_H, p.vh - GAP - under))

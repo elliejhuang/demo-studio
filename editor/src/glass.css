@@ -119,6 +119,12 @@ html.glass.glass-light {
 .docked .side-col.right {
   padding-top: 102px;
 }
+.solo .g-main {
+  grid-template-columns: var(--col) minmax(0, 1fr) 0;
+}
+.glass .solo .side-col.right {
+  display: none;
+}
 .glass .stage-block {
   grid-area: 1 / 2;
   position: relative;
@@ -348,50 +354,6 @@ html.glass.glass-light {
   .glass .title-btn:hover {
     background: var(--g-hover);
   }
-}
-
-/* ---- Narrow columns: no shortcuts, closer icons, the buttons in two rows ---- */
-.tight .side-col,
-.tight .g-add {
-  padding-inline: 12px;
-}
-.tight .g-tool {
-  gap: 6px;
-  padding: 0 6px;
-}
-.tight .g-group.two .g-tool {
-  gap: 5px;
-}
-.tight .g-group.two .g-tool:nth-child(n + 7) {
-  padding-right: 0;
-}
-.tight .g-rows {
-  margin: 0 -6px;
-}
-.tight .g-tool kbd {
-  display: none;
-}
-.tight .side-toggle {
-  padding: 0 8px;
-}
-.tight .side-toggle .g-icon {
-  display: none;
-}
-.tight .g-top,
-.tight .g-status {
-  gap: 0;
-}
-.tight .side-col.right .g-actions {
-  grid-template-columns: 1fr 1fr;
-}
-.tight .side-col.right .g-three {
-  display: contents;
-}
-.tight .side-col.right .export-btn {
-  height: 28px;
-}
-.tight .side-col.right .export-status {
-  grid-column: 1 / -1;
 }
 
 /* ---- Transcript, Comments, Versions and Export ---- */

@@ -191,3 +191,12 @@
 .glass .ptl .ptl-cut:is(:hover, .on)::before {
   background: var(--g-text);
 }
+
+/* ---- Where something being dragged will land ---- */
+.glass .ptl :is(.ptl-clip.placeholder, .tl-block.layer.moving),
+.glass .ptl-insert,
+.glass .row-shadow {
+  background: var(--g-over);
+  box-shadow: inset 0 0 0 1.5px var(--g-text);
+  border-radius: 4px;
+}

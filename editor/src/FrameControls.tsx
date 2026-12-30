@@ -68,7 +68,7 @@ export function FrameControls(p: FrameProps) {
     <>
       <Seg label="Frame around this clip" value={p.frameKind} options={FRAMES} onPick={(k) => p.setFrame(k)} />
       {p.setEvery && <Seg label="Which clips get the frame" value={p.every ? 'every' : 'one'} options={REACH} onPick={(r) => p.setEvery!(r === 'every')} />}
-      {p.device && <Seg label="Device colour" value={p.device.color} options={SHADES} onPick={(c) => p.setFrame(p.device!.kind, c)} />}
+      {p.device && <Seg label="Device color" value={p.device.color} options={SHADES} onPick={(c) => p.setFrame(p.device!.kind, c)} />}
       {cover.enabled && !p.device && (
         <>
           <Row label="Tab title">
@@ -114,7 +114,7 @@ export function FrameControls(p: FrameProps) {
               <Seg label="Profile picture kind" value={avatar.kind} options={AVATARS} onPick={pickKind} />
               {(avatar.kind === 'dot' || avatar.kind === 'initial') && (
                 <div className="mini-row">
-                  <ColorSwatch bare showHex label="Colour" value={avatar.color} onChange={(v) => p.setAvatar({ color: v })} />
+                  <ColorSwatch bare showHex label="Color" value={avatar.color} onChange={(v) => p.setAvatar({ color: v })} />
                   {avatar.kind === 'initial' && <input className="text letter" type="text" maxLength={1} value={avatar.letter} onChange={(e) => p.setAvatar({ letter: e.target.value.toUpperCase() })} aria-label="Letter on the profile picture" />}
                 </div>
               )}

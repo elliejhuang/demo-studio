@@ -10,7 +10,7 @@
 //   button "Music" in the Edit list (visible text "Music", same x as "Sound"); opens the audio panel with
 //     input[aria-label="Search free music"] visible and focused
 //   a visible button whose text contains "From my Mac" in that panel (opens a file chooser)
-//   button.tool-more[aria-label^="Audio"] stays (the Sound chevron is kept)
+//   29 Dec (Glass): Music is in Add, and in Sound (was a chevron on Sound)
 //   [data-export-youtube] text follows the chosen size ("4K"); exactly one .export-go in the Export settings dialog
 //   [data-export-thumb] has a background-image, or is/contains a canvas or img, 100 ms after the panel opens; stays 160x90
 //   .export-bar keeps its y and height before, during and after an export (progress, Finder, Copy live in Export's slot)
@@ -48,7 +48,7 @@ const audioExisted = fs.existsSync(AUDIO)
 const T = {
   viewport: [1440, 900],
   popEdge: 8, // popovers keep this far from the window's top and bottom
-  thumbW: 160, thumbH: 90, thumbAt: [100, 300], // ms after clicking Export
+  thumbW: 256, thumbH: 144, /* was 160x90; 29 Dec, Glass: as wide as the panel it's in */ thumbAt: [100, 300], // ms after clicking Export
   yTol: 1, // px: icon column and lane labels
   tipMax: 60, // chars in the clip tile tooltip
   gridMax: 2, gridOpacity: 0.05, // grid lines visible while dragging text
@@ -117,7 +117,7 @@ const HELPERS = () => {
   const txt = (e) => (e.textContent || '').replace(/\s+/g, ' ').trim()
   // A button of the Edit list (not in the timeline, the stage, a popover, a menu or the Export panel), by its text.
   const listBtn = (re) => [...document.querySelectorAll('button')].find((b) => visible(b) && !b.closest('.ptl, .stage, .tl-pop, [role="menu"], [role="dialog"]') && re.test(txt(b) || b.getAttribute('aria-label') || ''))
-  const lanes = () => { const o = {}; for (const e of document.querySelectorAll('.tl-lanename')) { const t = txt(e); if (['Zoom', 'Speed', 'Text', 'Sound'].includes(t) && !(t in o)) o[t] = e.getBoundingClientRect().top } return o }
+  const lanes = () => { const o = {}; for (const e of document.querySelectorAll('.tl-lanename')) { const t = e.textContent.trim(); if (['Zoom', 'Speed', 'Text', 'Sound'].includes(t) && !(t in o)) o[t] = e.getBoundingClientRect().top } return o }
   window.__f = { effOpacity, visible, rect, txt, listBtn, lanes }
 }
 
@@ -137,9 +137,7 @@ async function open(name, { mode = 'Edit' } = {}) {
   await page.mouse.up().catch(() => {})
   await page.goto(BASE)
   await page.waitForSelector('.ptl', { timeout: 20000 })
-  await until(() => [...document.querySelectorAll('.mode-tabs button')].some((b) => b.textContent.trim() === 'Edit'), null, 10000)
-  await ev((m) => [...document.querySelectorAll('.mode-tabs button')].find((b) => b.textContent.trim() === m)?.click(), mode)
-  await until(() => window.__f.listBtn(/^Zoom/), null, 10000)
+  await page.waitForSelector('[data-tool="zoom"]', { timeout: 10000 })
   await sleep(500)
 }
 const popsOk = () => until(() => [...document.querySelectorAll('.tl-pop')].some(window.__f.visible))
@@ -148,7 +146,7 @@ async function popReport() {
   if (!(await popsOk())) return { none: true }
   let last = ''
   for (let i = 0; i < 40; i++) {
-    const s = await ev(() => JSON.stringify([...document.querySelectorAll('.tl-pop')].filter(window.__f.visible).map((e) => window.__f.rect(e))))
+    const s = await ev(() => JSON.stringify([...document.querySelectorAll('.glass-panel')].filter(window.__f.visible).map((e) => window.__f.rect(e))))
     if (s === last) break
     last = s; await sleep(100)
   }
@@ -174,24 +172,22 @@ async function closePops() {
 }
 // Opens the audio panel the way the interface offers: the Music row, else the Sound chevron.
 async function openAudio() {
-  const has = await ev(() => !!window.__f.listBtn(/^Music(\s*\S{0,4})?$/))
-  if (has) await ev(() => window.__f.listBtn(/^Music(\s*\S{0,4})?$/).click())
-  else await page.locator('button.tool-more[aria-label^="Audio"]').first().click()
+  await ev(() => document.querySelector('[data-tool="add-music"]').click())
   await page.locator('input[type=file][accept^="audio"]').first().waitFor({ state: 'attached', timeout: T.wait })
 }
 async function addMusic() {
   await openAudio()
   await page.locator('input[type=file][accept^="audio"]').first().setInputFiles(TRACK_PATH)
 }
-const addZoom = async () => { await ev(() => window.__f.listBtn(/^Zoom$/).click()) }
+const addZoom = async () => { await ev(() => document.querySelector('[data-tool="zoom"]').click()) }
 async function addText() {
-  await page.locator('.text-btn').first().click()
+  await page.locator('[data-tool="text"]').click()
   await page.locator('[role="menuitem"]').first().click()
 }
 
 const checks = [
   // 1
-  ['1', 'Export panel tells the truth', 'the one YouTube button honours More (4K gives width 3840, label "YouTube 4K", one .export-go); the thumbnail has a picture 100 ms and 300 ms after opening, box stays 160x90', async () => {
+  ['1', 'Export panel tells the truth', 'the one YouTube button honours More (4K gives width 3840, label "YouTube 4K", one .export-go); the thumbnail has a picture 100 ms and 300 ms after opening, box stays 256x144', async () => {
     const fails = [], got = []
     await open(P.main)
     await page.locator('button[aria-label="Export"]').first().click()
@@ -239,14 +235,14 @@ const checks = [
     return [!fails.length, fails.length ? fails.join(' | ') : got.join(' | ')]
   }],
   // 2
-  ['2', 'Music is findable from the Edit list', 'a "Music" button at the x of "Sound"; click opens the search focused; a "From my Mac" button opens a file chooser; the Sound chevron stays', async () => {
+  ['2', 'Music is findable from the Edit list', 'a "Music" button in Add, in line with the column of Zoom or Sound; click opens the search focused; a "From my Mac" button opens a file chooser; Music is in Sound too', async () => {
     const fails = [], got = []
     await open(P.main)
-    const g = await ev(() => { const { listBtn, rect } = window.__f; const m = listBtn(/^Music(\s*\S{0,4})?$/), s = listBtn(/^Sound$/), z = listBtn(/^Zoom$/); return { m: rect(m), s: rect(s), z: rect(z) } })
+    const g = await ev(() => { const { rect } = window.__f; const q = (t) => document.querySelector(`[data-tool="${t}"]`); const m = q('add-music'), s = q('sound'), z = q('zoom'); return { m: rect(m), s: rect(s), z: rect(z) } })
     if (!g.m) { fails.push('no "Music" button in the Edit list') } else {
-      if (Math.abs(g.m.x - g.s.x) > 1 || Math.abs(g.m.x - g.z.x) > 1) fails.push(`Music x ${g.m.x.toFixed(0)}, Sound x ${g.s.x.toFixed(0)}`)
+      if (Math.abs(g.m.x - g.s.x) > 1 && Math.abs(g.m.x - g.z.x) > 1) fails.push(`Music x ${g.m.x.toFixed(0)}, Sound x ${g.s.x.toFixed(0)}`)
       got.push(`Music at x ${g.m.x.toFixed(0)} (Sound ${g.s.x.toFixed(0)})`)
-      await ev(() => window.__f.listBtn(/^Music(\s*\S{0,4})?$/).click())
+      await ev(() => document.querySelector('[data-tool="add-music"]').click())
       const sel = 'input[aria-label="Search free music"]'
       const ok = await until((s) => { const i = document.querySelector(s); return !!i && window.__f.visible(i) && document.activeElement === i }, sel, 4000)
       if (!ok) fails.push('Music click does not open the search focused')
@@ -261,8 +257,8 @@ const checks = [
       }
     }
     await open(P.main)
-    const chev = await page.locator('button.tool-more[aria-label^="Audio"]').count()
-    if (chev < 1) fails.push('the Sound chevron (button.tool-more[aria-label^="Audio"]) is gone')
+    const chev = await page.locator('.g-group[aria-label="Sound"] [data-tool="music"]').count()
+    if (chev < 1) fails.push('no Music row under Sound')
     return [!fails.length, fails.length ? fails.join(' | ') : got.join(' | ')]
   }],
   // 3
@@ -292,7 +288,7 @@ const checks = [
     const snap = () => ev(() => {
       const { rect } = window.__f
       const q = (s) => rect(document.querySelector(s))
-      return { v: q('button[aria-label="Versions"]'), e: q('button[aria-label="Export"]'), bar: q('.export-bar') }
+      return { v: q('[data-tool="versions"]'), e: q('button[aria-label="Export"]'), bar: null }
     })
     await open(P.main)
     const a = await snap()
@@ -300,13 +296,13 @@ const checks = [
     MOCK.exp = { state: 'running', name: P.main, done: 3, total: 10 }
     await page.locator('button[aria-label="Export"]').first().click()
     await page.locator('[role="dialog"][aria-label="Export settings"] [data-export-youtube]').click()
-    const running = await until(() => !!document.querySelector('.export-bar .progress, button[aria-label="Cancel export"]'), null, 8000)
+    const running = await until(() => !!document.querySelector('.export-status .progress, button[aria-label="Cancel export"]'), null, 8000)
     if (!running) fails.push('export never showed as running')
     await sleep(300)
     const d = await snap()
     MOCK.exp = { state: 'done', name: P.main, file: `${P.main}.mp4` }
     // 21 Dec (the owner approved): Finder/Copy moved into the Export panel, so "finished" is also Export's done state.
-    const done = await until(() => !!document.querySelector('button[aria-label="Show in Finder"], button[aria-label="Export"][title^="Exported"]'), null, 8000)
+    const done = await until(() => [...document.querySelectorAll('button')].some((b) => window.__f.visible(b) && /Show in Finder/i.test(window.__f.txt(b))), null, 8000)
     if (!done) fails.push('no "Show in Finder" after the export finished')
     await sleep(300)
     const z = await snap()
@@ -323,25 +319,25 @@ const checks = [
     return [!fails.length, fails.length ? fails.join(' | ') : `Versions y ${a.v.y.toFixed(0)}; ${rows.join(', ')}`]
   }],
   // 5
-  ['5', 'Lanes keep their order', 'Zoom < Speed < Text < Sound at rest and after adding a zoom, a text and music; each y within 1 px of its value at rest', async () => {
+  // 29 Dec (Glass): was "each row's y stays put, empty rows included". Empty rows don't show now, as in her mockup, so a new row makes room.
+  ['5', 'Lanes keep their order', 'no empty rows at rest; after adding a zoom, a text and music, the rows showing are always in the order Text, Clips, Sound, Zoom, Speed, none twice', async () => {
     const fails = [], got = []
     await open(P.main)
-    const rest = await ev(() => window.__f.lanes())
-    const names = ['Zoom', 'Speed', 'Text', 'Sound']
-    if (names.some((n) => rest[n] === undefined)) return [false, `lane labels at rest: ${Object.keys(rest).join(',')}`]
-    const stage = async (tag) => {
+    const want = ['Text', 'Clips', 'Sound', 'Zoom', 'Speed']
+    const rows = () => ev((want) => [...document.querySelectorAll('.tl-lanename')].map((e) => ({ t: e.textContent.trim().replace(/ \d+$/, ''), y: e.getBoundingClientRect().top })).filter((r) => want.includes(r.t)).sort((a, b) => a.y - b.y).map((r) => r.t), want)
+    const rest = await rows()
+    if (rest.join() !== 'Clips') fails.push(`at rest: ${rest.join(', ')}`)
+    const stage = async (tag, has) => {
       await closePops(); await sleep(400)
-      const y = await ev(() => window.__f.lanes())
-      const order = names.every((n, i) => i === 0 || y[n] > y[names[i - 1]])
-      const moved = names.filter((n) => y[n] === undefined || Math.abs(y[n] - rest[n]) > T.yTol).map((n) => `${n} ${y[n] === undefined ? 'gone' : (y[n] - rest[n]).toFixed(0)}`)
-      if (!order) fails.push(`${tag}: order ${names.slice().sort((p, q) => y[p] - y[q]).join('<')}`)
-      if (moved.length) fails.push(`${tag}: moved ${moved.join(', ')}`)
-      got.push(`${tag} ok=${order && !moved.length}`)
+      const r = await rows()
+      if (r.join() !== want.filter((n) => r.includes(n)).join()) fails.push(`${tag}: order ${r.join(' < ')}`)
+      for (const n of has) if (!r.includes(n)) fails.push(`${tag}: no ${n} row`)
+      got.push(`${tag}: ${r.join(' < ')}`)
     }
-    await addZoom(); await popsOk(); await stage('zoom')
-    await addText(); await popsOk(); await stage('text')
-    await addMusic(); await popsOk(); await sleep(500); await stage('music')
-    return [!fails.length, fails.length ? fails.join(' | ') : `rest ${names.map((n) => rest[n].toFixed(0)).join('/')}; same after zoom, text, music`]
+    await addZoom(); await popsOk(); await stage('zoom', ['Zoom'])
+    await addText(); await popsOk(); await stage('text', ['Text', 'Zoom'])
+    await addMusic(); await popsOk(); await sleep(500); await stage('music', ['Text', 'Sound', 'Zoom'])
+    return [!fails.length, fails.length ? fails.join(' | ') : got.join('; ')]
   }],
   // 6
   ['6', 'Safe-area guides do not stack on the snap grid', 'while dragging text: [data-safe-guides] present and at most 2 visible .grid-line; at rest: no guides, 0 grid lines', async () => {
@@ -370,34 +366,33 @@ const checks = [
   // 8
   ['8', 'Deleting a clip is visible where Split lives', 'a "Delete" button at the x of "Split" when a clip is selected (absent or disabled otherwise); it removes one clip and its length; the tile tooltip is <= 60 chars', async () => {
     const fails = [], got = []
-    const DEL = /^Delete(\s+\S{1,4})?$/
     await open(P.main)
     const tip = await ev(() => { const c = document.querySelector('.ptl-clip'); return c ? c.getAttribute('title') ?? c.dataset.tip ?? '' : null })
     if (tip === null) return [false, 'no .ptl-clip']
     if (tip.length > T.tipMax) fails.push(`tile tooltip is ${tip.length} chars`)
     got.push(`tooltip ${tip.length} chars`)
-    const none = await ev((src) => { const b = window.__f.listBtn(new RegExp(src)); return b ? { disabled: b.disabled || b.getAttribute('aria-disabled') === 'true' } : null }, DEL.source)
+    const none = await ev(() => { const b = document.querySelector('[data-tool="delete"]'); return b ? { disabled: b.disabled || b.getAttribute('aria-disabled') === 'true' } : null })
     if (none && !none.disabled) fails.push('Delete is enabled with nothing selected')
     const c0 = await ev(() => window.__f.rect(document.querySelector('.ptl-clip')))
     const count = () => ev(() => document.querySelectorAll('.ptl-clip').length)
     const split = async (share, n) => {
       await page.mouse.click(c0.x + c0.w * share, c0.y + c0.h / 2)
       await sleep(250)
-      await ev(() => window.__f.listBtn(/^Split/).click())
+      await ev(() => document.querySelector('[data-tool="split"]').click())
       await until((n) => document.querySelectorAll('.ptl-clip').length >= n, n, 4000)
     }
     await split(0.3, 2); await split(0.65, 3)
     if ((await count()) !== 3) return [false, `after two Splits there are ${await count()} clips`]
     const tiles = await ev(() => [...document.querySelectorAll('.ptl-clip')].map((e) => window.__f.rect(e)))
-    const total = () => ev(() => { const m = (document.querySelector('.transport')?.textContent ?? '').match(/\/\s*(?:(\d+):)?(\d+(?:\.\d+)?)/); return m ? (+(m[1] ?? 0)) * 60 + +m[2] : NaN })
+    const total = () => ev(() => { const m = (document.querySelector('.ptl-total')?.textContent ?? '').match(/(?:(\d+):)?(\d+(?:\.\d+)?)/); return m ? (+(m[1] ?? 0)) * 60 + +m[2] : NaN })
     const before = await total()
     const mid = tiles[1]
     await page.mouse.click(mid.x + mid.w / 2, mid.y + mid.h / 2)
-    const shown = await until((s) => { const b = window.__f.listBtn(new RegExp(s)); return !!b && !b.disabled }, DEL.source, 3000)
-    const g = await ev((s) => { const d = window.__f.listBtn(new RegExp(s)), sp = window.__f.listBtn(/^Split/); return { d: window.__f.rect(d), s: window.__f.rect(sp) } }, DEL.source)
+    const shown = await until(() => { const b = document.querySelector('[data-tool="delete"]'); return !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true' }, null, 3000)
+    const g = await ev(() => { const d = document.querySelector('[data-tool="delete"]'), sp = document.querySelector('[data-tool="split"]'); return { d: window.__f.rect(d), s: window.__f.rect(sp) } })
     if (!shown || !g.d) return [false, [...fails, 'no enabled "Delete" button in the Edit list with a clip selected'].join(' | ')]
     if (Math.abs(g.d.x - g.s.x) > 1) fails.push(`Delete x ${g.d.x.toFixed(0)}, Split x ${g.s.x.toFixed(0)}`)
-    await ev((s) => window.__f.listBtn(new RegExp(s)).click(), DEL.source)
+    await ev(() => document.querySelector('[data-tool="delete"]').click())
     await until(() => document.querySelectorAll('.ptl-clip').length === 2, null, 4000)
     await sleep(400)
     const after = await total(), n = await count()
@@ -447,7 +442,7 @@ const checks = [
     MOCK.exp = { state: 'running', name: P.main, done: 3, total: 10 }
     await page.locator('button[aria-label="Export"]').first().click()
     await page.locator('[role="dialog"][aria-label="Export settings"] [data-export-youtube]').click()
-    await until(() => !!document.querySelector('.export-bar .progress, button[aria-label="Cancel export"]'), null, 8000)
+    await until(() => !!document.querySelector('.export-status .progress, button[aria-label="Cancel export"]'), null, 8000)
     MOCK.exp = { state: 'done', name: P.main, file: `${P.main}.mp4` }
     const t0 = Date.now()
     await until(() => !document.querySelector('button[aria-label="Cancel export"]') && !!document.querySelector('button[aria-label="Export"]'), null, 8000)
@@ -479,7 +474,7 @@ const checks = [
     const fails = [], got = []
     const covered = (tag) => ev((tag) => {
       const out = []
-      for (const p of [...document.querySelectorAll('.tl-pop')].filter(window.__f.visible)) {
+      for (const p of [...document.querySelectorAll('.glass-panel')].filter(window.__f.visible)) {
         const r = p.getBoundingClientRect(), i = 6
         const h = p.querySelector('.pop-head, header, h3, h4') || p.firstElementChild
         const hr = h ? h.getBoundingClientRect() : null

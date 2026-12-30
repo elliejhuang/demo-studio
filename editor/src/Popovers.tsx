@@ -163,7 +163,7 @@ export function TextPopover(props: { overlay: TextOverlay; style: React.CSSPrope
         ))}
       </div>
       <Row label="Color">
-        <div className="text-colors" role="radiogroup" aria-label="Text colour">
+        <div className="text-colors" role="radiogroup" aria-label="Text color">
           {TEXT_COLORS.map((c) => (
             <button
               key={c.id}
@@ -178,8 +178,8 @@ export function TextPopover(props: { overlay: TextOverlay; style: React.CSSPrope
             />
           ))}
           {/* Any other colour: the system picker, opened from a swatch of its own. */}
-          <label className={`text-color custom ${o.color && !TEXT_COLORS.some((c) => c.id === o.color) ? 'on' : ''}`} title="Another colour">
-            <input type="color" value={o.color ?? presetColor(o)} onChange={(e) => onChange({ color: e.target.value.toLowerCase() })} aria-label="Another colour" />
+          <label className={`text-color custom ${o.color && !TEXT_COLORS.some((c) => c.id === o.color) ? 'on' : ''}`} title="Another color">
+            <input type="color" value={o.color ?? presetColor(o)} onChange={(e) => onChange({ color: e.target.value.toLowerCase() })} aria-label="Another color" />
             <span style={o.color && !TEXT_COLORS.some((c) => c.id === o.color) ? { background: o.color } : undefined} aria-hidden />
           </label>
         </div>

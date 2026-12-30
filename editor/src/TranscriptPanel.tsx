@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ClipState } from './clipOps'
 import { useFind } from './FindBar'
-import { hear, useHeard, type Heard } from './heard'
+import { hear, trouble, useHeard, type Heard } from './heard'
 import { typingIn } from './keys'
 import { layout, type Layout } from './sequence.js'
 import { buildTranscript, editWords, findRepeats, wordAtTime } from './transcript'
@@ -29,15 +29,6 @@ const secs = (s: number) => (s < 60 ? `${s.toFixed(1)} s` : clock(s))
 // What the clips are cut to: the footer's "Cut 3 words" is only true while this is what it left.
 const shapeOf = (clips: ClipState[]) => JSON.stringify(clips.map((c) => [c.id, c.edit.trim.start, c.edit.trim.end, c.edit.cuts.map((x) => [x.start, x.end])]))
 const wordEl = (i: number) => document.getElementById(`tr-w${i}`)
-
-function trouble(h: Heard | undefined): { text: string; again?: boolean } | null {
-  if (!h || h.state === 'waiting') return { text: 'Waiting to transcribe…' }
-  if (h.state === 'listening') return { text: h.progress === null ? 'Transcribing…' : `Transcribing… ${Math.round(h.progress * 100)}%` }
-  if (h.state === 'ready') return h.words.length ? null : { text: h.source ? 'No speech' : 'No sound' }
-  if (/model is missing/i.test(h.error)) return { text: 'The speech model isn’t here yet. Put ggml-base.en.bin in the models folder, then try again.', again: true }
-  if (/ENOENT|whisper-cli/i.test(h.error)) return { text: 'Couldn’t start whisper-cli. Install it with “brew install whisper-cpp”, then try again.', again: true }
-  return { text: 'Couldn’t transcribe this.', again: true }
-}
 
 export function TranscriptPanel(p: TranscriptProps) {
   const { clips, lay } = p
@@ -97,7 +88,7 @@ export function TranscriptPanel(p: TranscriptProps) {
   const now = wordAtTime(doc, p.time)
 
   // ---- Keeping a word in view. Only the words scroll, never the page. ----------------------
-  const box = () => list.current?.closest<HTMLElement>('.acc-scroll') ?? null
+  const box = () => list.current?.closest<HTMLElement>('.dock-scroll') ?? null
   const heldUntil = useRef(0) // scrolled by hand: leave the words there for a moment
   const show = (i: number, how: 'near' | 'top' | 'smooth') => {
     const go = (again: boolean) => {

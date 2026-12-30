@@ -70,7 +70,7 @@ const END_ROOM = 120 // px kept free after the last clip (fitted view): where fi
 // Pieces of one clip with a cut between them sit this far apart, so the cut reads at a glance;
 // clips next to each other keep a hairline gap.
 const CUT_GAP = 12
-const CLIP_GAP = 6 // clearly divided, without breaking up the row
+const CLIP_GAP = 6 // divided, without breaking up the row
 const CUT_CARD_W = 168
 // The trim zone inside each edge of a clip: 7px, or under a quarter of a narrow clip (half a
 // pixel spare for where the browser rounds the edge to), so its middle still selects it.
@@ -3117,7 +3117,7 @@ export function ProjectTimeline(p: Props) {
                     {!trim && tilePx >= 76 && (
                       <button
                         className={`ptl-more ${card === `clip:${t.key}` ? 'open' : ''}`}
-                        title="Settings: sound, colour, fit (or double-click the clip)"
+                        title="Settings: sound, color, fit (or double-click the clip)"
                         aria-label={`${m.name} settings`}
                         aria-expanded={card === `clip:${t.key}`}
                         onPointerDown={(e) => {

@@ -137,7 +137,7 @@ async function open(name, { mode } = {}) {
   await page.goto(BASE)
   await page.waitForSelector('.ptl', { timeout: 20000 })
   await sleep(1200)
-  if (mode) { await ev((m) => [...document.querySelectorAll('.mode-tabs button')].find((b) => b.textContent.trim() === m)?.click(), mode); await sleep(350) }
+  if (mode) { await page.keyboard.press('Escape'); await sleep(350) } // Glass has no modes: just close any settings
 }
 // Playhead to a share of the (single clip) project, by clicking the clip row.
 async function seekShare(share) {
