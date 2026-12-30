@@ -1,6 +1,22 @@
 // Small pieces the Style sections share: a segmented choice, a number box with a one-letter prefix,
 // a small icon toggle, and a pop-over that opens under its button without being clipped by the scrolling column.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { GlassIcon, type IconName } from './glassIcons'
+
+// The heading of what's selected, in the floating panel: its icon, its name, and how long it is.
+export const PopHead = (p: { icon: IconName; title: ReactNode; value?: ReactNode; hint?: string; onReset?: () => void }) => (
+  <div className="pop-head" title={p.hint}>
+    <GlassIcon n={p.icon} />
+    <strong>{p.title}</strong>
+    {p.value && <span className="muted">{p.value}</span>}
+    {p.onReset && (
+      <button type="button" className="glass-reset" onClick={p.onReset}>
+        Reset
+      </button>
+    )}
+  </div>
+)
 
 export function Seg<T extends string>(p: { value: T; options: readonly { id: T; label: string; icon?: string }[]; onPick: (id: T) => void; label: string }) {
   return (
@@ -25,14 +41,13 @@ export const Row = ({ label, children }: { label: string; children: ReactNode })
 
 // What is typed stays as typed ("-", "", or a number still too small) and only a number in range is used;
 // leaving the box or Enter brings it into range. A change from anywhere else replaces the typing.
-// A small number box. `prefix` is one short word or letter inside the box (the full name is the aria-label).
-export function NumField(p: { label: string; prefix: string; value: number; min?: number; max?: number; onChange: (v: number) => void }) {
+// A small number box; its name is beside it, and in full for screen readers.
+export function NumField(p: { label: string; value: number; min?: number; max?: number; onChange: (v: number) => void }) {
   const [typed, setTyped] = useState<{ text: string; of: number } | null>(null)
   const min = p.min ?? -Infinity
   const max = p.max ?? Infinity
   return (
     <label className="numbox pre" title={p.label}>
-      <span aria-hidden>{p.prefix}</span>
       <input
         type="number"
         aria-label={p.label}
@@ -57,13 +72,6 @@ export function NumField(p: { label: string; prefix: string; value: number; min?
   )
 }
 
-// A small on / off button: pressed = on.
-export const IconToggle = (p: { on: boolean; label: string; onChange: (on: boolean) => void; children: ReactNode }) => (
-  <button type="button" className={`icon-toggle${p.on ? ' on' : ''}`} aria-pressed={p.on} aria-label={p.label} title={p.label} onClick={() => p.onChange(!p.on)}>
-    {p.children}
-  </button>
-)
-
 // A small panel under (or above) its button. Fixed, so the column's scrolling can't clip it; closes on Esc or a press outside.
 export function Popover(p: { anchor: HTMLElement | null; label: string; onClose: () => void; children: ReactNode; width?: number }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -72,7 +80,7 @@ export function Popover(p: { anchor: HTMLElement | null; label: string; onClose:
   useLayoutEffect(() => {
     if (!p.anchor) return
     const a = p.anchor.getBoundingClientRect()
-    const col = p.anchor.closest('.side-col')?.getBoundingClientRect()
+    const col = p.anchor.closest('.glass-panel')?.getBoundingClientRect()
     const left = Math.max((col?.left ?? 8) + 8, Math.min(a.left, (col?.right ?? window.innerWidth) - width - 8))
     const h = ref.current?.offsetHeight ?? 0
     const below = a.bottom + 6
@@ -96,9 +104,11 @@ export function Popover(p: { anchor: HTMLElement | null; label: string; onClose:
       window.removeEventListener('keydown', key, true)
     }
   }, [p.anchor, p.onClose])
-  return (
-    <div ref={ref} className="style-pop" role="dialog" aria-label={p.label} style={{ width, left: pos?.left ?? -9999, top: pos?.top ?? 0 }}>
+  // In the page itself: the glass panel's blur would hold it, and cut it off at the panel's edge.
+  return createPortal(
+    <div ref={ref} className="style-pop keeps-sel" role="dialog" aria-label={p.label} style={{ width, left: pos?.left ?? -9999, top: pos?.top ?? 0 }}>
       {p.children}
-    </div>
+    </div>,
+    document.body,
   )
 }

@@ -1,0 +1,193 @@
+/* Glass: what sits on the timeline: blocks, ramps and clips. The timeline itself is glass-timeline.css. */
+/* ---- Blocks ---- */
+.glass .timeline.ptl .tl-lane .tl-block,
+.glass .timeline.ptl .tl-lane.sound .tl-block.cue {
+  border: 0;
+  border-radius: 4px;
+  background: var(--g-item);
+  box-shadow: none;
+  font: 400 12px/16px 'SF Pro Text', system-ui, sans-serif;
+  color: var(--g-text);
+}
+.glass .timeline.ptl .tl-lane .tl-block.on,
+.glass .timeline.ptl .tl-lane.sound .tl-block.cue.on {
+  background: var(--g-lit);
+  color: var(--g-ink);
+}
+.glass .ptl .tl-lane.text .tl-block {
+  justify-content: flex-start;
+  padding: 0;
+}
+.glass .ptl .tl-lane.text .tl-block .tl-text {
+  flex: 1;
+  margin: 0 6px;
+  padding: 0;
+  font-weight: 400;
+  text-align: left;
+}
+.glass .timeline.ptl .tl-block .edge.bar {
+  background: none;
+}
+.glass .ptl .tl-clicksound {
+  background: var(--g-dim);
+}
+/* A zoom and a piece of music are the ramp itself. */
+.glass .timeline.ptl .tl-lane .tl-block:is(.zoom, .music, .caudio),
+.glass .timeline.ptl .tl-lane .tl-block:is(.zoom, .music, .caudio).on {
+  background: none;
+}
+.glass .ptl .tl-lane.zoom-lane .tl-block.zoom {
+  top: 0;
+  bottom: 0;
+  overflow: visible;
+}
+.zoom-ramp {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.glass :is(.zoom-ramp, .fade-shape) path {
+  fill: var(--g-item);
+}
+.glass .tl-block.on > :is(.zoom-ramp, .fade-shape) path {
+  fill: var(--g-lit);
+}
+.glass .timeline.ptl .tl-block.zoom > .tl-text {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  transform: translate(-50%, -50%);
+}
+.glass .timeline.ptl .tl-block.music > .tl-text {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 18px 5px 8px;
+}
+.glass .timeline.ptl .tl-block :is(.zoom, .music) .g-icon {
+  width: 14px;
+  height: 14px;
+}
+.glass .timeline.ptl .tl-div {
+  top: -8px;
+  bottom: auto;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+}
+.glass .timeline.ptl .tl-div::before,
+.glass .fade-dot::before {
+  inset: 8px;
+  width: 8px;
+  height: 8px;
+  margin: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1.5px var(--g-base);
+}
+.glass.glass-light .timeline.ptl .tl-div::before,
+.glass.glass-light .fade-dot::before {
+  box-shadow: 0 0 0 1.5px #1b1712;
+}
+.glass .vol-line::before {
+  background: currentColor;
+  opacity: 0.35;
+}
+.glass .vol-line:is(:hover, .dragging)::before {
+  opacity: 1;
+}
+
+/* ---- Clips: the picture, and its sound under it ---- */
+.glass .ptl :is(.ptl-clip, .tl-block.layer) {
+  border-radius: 4px;
+  background: none;
+  box-shadow: none;
+}
+.glass .ptl .ptl-clip > :is(.ptl-strip, .ptl-thumb, .ptl-taken) {
+  bottom: var(--wave);
+  height: auto;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.glass .ptl .ptl-clip > .ptl-wave {
+  inset: auto 0 0;
+  height: 24px;
+  background: none;
+  opacity: 0.8;
+}
+.glass .timeline.ptl.light .ptl-wave {
+  filter: brightness(0);
+}
+.glass .ptl .ptl-clip > .vol-line {
+  z-index: 3;
+}
+.glass .ptl .ptl-clip.on::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 var(--wave);
+  z-index: 2;
+  border: 2px solid var(--g-lit);
+  border-radius: 4px;
+  pointer-events: none;
+}
+.glass .ptl .tl-block.layer.on {
+  box-shadow: 0 0 0 2px var(--g-lit);
+}
+.glass .ptl :is(.ptl-name, .ptl-len) {
+  border-radius: 4px;
+  background: #000000a6;
+  font: 400 11px/15px 'SF Pro Text', system-ui, sans-serif;
+  color: #fff;
+}
+.glass .ptl .ptl-more {
+  border-radius: 4px;
+}
+.glass .ptl .ptl-joint.clip {
+  border-radius: 4px;
+  background: #fff;
+  color: #1b1210;
+}
+.glass .ptl .ptl-joint.clip.on {
+  background: var(--g-lit);
+  color: var(--g-ink);
+}
+.glass .cut-card,
+.glass .ptl-trim-readout {
+  border-radius: 6px;
+  background: var(--g-panel);
+  backdrop-filter: var(--g-blur);
+  box-shadow: var(--g-edge);
+  color: var(--g-text);
+}
+.glass .cut-card button {
+  height: 28px;
+  border-radius: 4px;
+  background: var(--g-fill);
+  color: var(--g-text);
+}
+.glass .ptl :focus-visible,
+.glass :is(.g-tool, .g-icon-btn, .btn, .title-btn, .g-over-names button):focus-visible {
+  outline: 2px solid var(--g-text);
+  outline-offset: 1px;
+}
+.glass :is(.box-handle, .mask-handle) {
+  border-color: #ffffff;
+}
+.glass .ptl .ptl-cut {
+  bottom: var(--wave);
+  width: 12px;
+  margin-left: -6px;
+}
+.glass .ptl .ptl-cut::before {
+  background: var(--g-dim);
+}
+.glass .ptl .ptl-cut:is(:hover, .on)::before {
+  background: var(--g-text);
+}

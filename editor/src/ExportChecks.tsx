@@ -11,10 +11,8 @@ export function ExportChecks({ list, onGo }: { list: Finding[]; onGo: (t: number
   return (
     <div className={`export-more ${open ? 'open' : ''}`}>
       <button className="more-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <svg className="caret" viewBox="0 0 12 12" aria-hidden>
-          <path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-        {list.length === 1 ? '1 thing to look at' : `${list.length} things to look at`}
+        <span>{list.length === 1 ? '1 thing to look at' : `${list.length} things to look at`}</span>
+        <span className="muted">{open ? 'Hide' : 'Show'}</span>
       </button>
       {open && (
         <ul className="export-checks">

@@ -14,7 +14,7 @@ export function useAway(open: boolean, close: () => void) {
   useEffect(() => {
     if (!open) return
     const down = (e: PointerEvent) => {
-      if (!(e.target as Element | null)?.closest?.('aside, .side-rail, [role=dialog], [role=menu]')) close()
+      if (!(e.target as Element | null)?.closest?.('aside.projects, .side-toggle, [role=dialog], [role=menu]')) close()
     }
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || (e.target as Element | null)?.closest?.('input, [role=dialog], [role=menu]')) return

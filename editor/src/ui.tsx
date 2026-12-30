@@ -72,7 +72,7 @@ export function Slider(props: {
               }
             }}
           />
-          {unit && <span className="unit">{unit}</span>}
+          {unit && <span className="unit">{/^[a-z]/.test(unit) ? ` ${unit}` : unit}</span>}
         </label>
       </div>
     </div>

@@ -5,6 +5,7 @@ import type { ClipState } from './clipOps'
 import { fmt, inSection, type VideoSound } from './edit'
 import { isHiddenKey, keyId, TRACK_LABEL, trackSound, type KeyPress, type TrackSource } from './recorder'
 import { useReveal } from './Timeline'
+import { PopHead } from './StyleBits'
 import { Slider, Toggle } from './ui'
 
 // One row per sound file the take has: on or off, and its volume.
@@ -65,12 +66,7 @@ export function KeyPopover(props: { label: string; at: number; hidden: boolean; 
   const ref = useReveal(props.style)
   return (
     <div className="tl-pop click-pop" style={props.style} ref={ref}>
-      <div className="pop-head">
-        <strong>
-          {props.label} at {fmt(props.at)}
-        </strong>
-        <span className="muted small">{props.hidden ? 'Taken out' : 'Shown'}</span>
-      </div>
+      <PopHead icon="text" title="Shortcut" value={props.label} hint={`At ${fmt(props.at)}`} />
       <div className="pop-actions">
         <button onClick={() => props.onHide(!props.hidden)}>{props.hidden ? 'Bring it back' : 'Take out this shortcut'}</button>
       </div>

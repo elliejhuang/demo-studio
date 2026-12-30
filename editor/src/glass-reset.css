@@ -1,0 +1,30 @@
+/* Glass: inside the floating panel, the side panels and the menus, nothing from the older stylesheets applies. They stay for
+   the timeline and the video; here every control starts plain and is styled once, in glass-parts.css and glass-fields.css.
+   The layer sits between the older sheets (`studio`) and Glass, which is in no layer and so wins over both. */
+@layer studio, plain;
+html.glass [hidden] {
+  display: none !important;
+}
+@layer plain {
+  html.glass :is(.glass-panel, .style-pop, .ctx-menu, .swap-board, .help-pop, .g-dock, aside.projects) :where(*:not(svg, svg *)) {
+    all: revert;
+    box-sizing: border-box;
+  }
+  html.glass :is(.glass-panel, .style-pop, .ctx-menu, .swap-board, .help-pop, .g-dock, aside.projects) :where(button, input, select, textarea, h2, h3, p, ul, ol, dl, dd, kbd, code, b, strong, output) {
+    margin: 0;
+    font: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+  }
+  html.glass :is(.glass-panel, .style-pop, .ctx-menu, .swap-board, .help-pop, .g-dock, aside.projects) :where(ul, ol) {
+    padding: 0;
+    list-style: none;
+  }
+  html.glass :is(.glass-panel, .style-pop, .ctx-menu, .swap-board, .help-pop, .g-dock, aside.projects) :where(button) {
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: left;
+    cursor: pointer;
+  }
+}

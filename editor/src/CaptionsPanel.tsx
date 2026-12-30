@@ -17,6 +17,7 @@ import type { TextOverlay } from './overlay'
 import type { Layout } from './sequence.js'
 import { selIds, useReveal, type Sel } from './Timeline'
 import type { ProjectEdit } from './types'
+import { PopHead } from './StyleBits'
 import { Toggle, type MenuItem } from './ui'
 import './captions.css'
 
@@ -207,13 +208,10 @@ export function CaptionPopover(props: CaptionPopProps & { overlay: TextOverlay; 
   }
   return (
     <div className="tl-pop text-pop caption-pop" style={props.style} ref={ref}>
-      <div className="pop-head">
-        <strong>Caption at {fmt(o.start)}</strong>
-        <span className="muted small">{(o.end - o.start).toFixed(1)}s</span>
-      </div>
+      <PopHead icon="cc" title="Captions" hint={`This one starts at ${fmt(o.start)} and lasts ${(o.end - o.start).toFixed(1)} s`} />
       <textarea
         className="pop-text"
-        rows={1}
+        rows={2}
         value={draft ?? o.text}
         aria-label="Caption"
         placeholder="Type the caption"
@@ -232,9 +230,9 @@ export function CaptionPopover(props: CaptionPopProps & { overlay: TextOverlay; 
             </button>
           ))}
         </div>
-        <Toggle on={!!o.lowercase} onChange={(on) => props.onAll({ lowercase: on ? true : undefined })} label="lowercase" />
       </div>
       <FontField font={o.font} onChange={(font) => props.onAll({ font })} />
+      <Toggle on={!!o.lowercase} onChange={(on) => props.onAll({ lowercase: on ? true : undefined })} label="Lowercase" />
       <div className="caption-find">
         <input
           type="search"

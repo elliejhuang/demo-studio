@@ -1,3 +1,5 @@
+/* In a layer, so the Glass look (glass*.css, which isn't) always comes after it. */
+@layer studio {
 .app {
   display: grid;
   grid-template-columns: 260px 1fr;
@@ -368,7 +370,7 @@ main {
   height: 8px;
   margin-left: -4px;
   border-radius: 50%;
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
   border: 1.5px solid #fff;
   pointer-events: none;
 }
@@ -413,7 +415,7 @@ main {
 }
 .tl-block.zoom.on {
   background: rgba(91, 91, 240, 0.3);
-  box-shadow: 0 0 0 2px #5b5bf0;
+  box-shadow: 0 0 0 2px var(--accent, #5b5bf0);
 }
 .tl-block.speed.on {
   background: rgba(240, 160, 40, 0.45);
@@ -442,7 +444,7 @@ main {
   top: var(--strip-top);
   height: var(--strip-h);
   width: 18px;
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
   border-radius: 10px 0 0 10px;
   cursor: ew-resize;
   display: grid;
@@ -479,7 +481,7 @@ main {
   left: 0;
   width: 2px;
   margin-left: -1px;
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
   pointer-events: none;
   will-change: transform; /* its own layer: moving it never redraws the clips under it */
 }
@@ -492,7 +494,7 @@ main {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
 }
 
 .chrome {
@@ -659,7 +661,7 @@ main {
 }
 .tl-snap.hit {
   border-left-style: solid;
-  border-left-color: #5b5bf0;
+  border-left-color: var(--accent, #5b5bf0);
 }
 
 .chrome .tab {
@@ -716,7 +718,7 @@ main {
 }
 .tl-block.zoom.focused {
   background: transparent;
-  box-shadow: 0 0 0 2px #5b5bf0;
+  box-shadow: 0 0 0 2px var(--accent, #5b5bf0);
   color: inherit;
   cursor: pointer;
 }
@@ -891,7 +893,7 @@ kbd {
 .progress span {
   display: block;
   height: 100%;
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
   transition: width 0.3s;
 }
 .export-bar .bad {
@@ -905,7 +907,7 @@ aside li .name-input {
   padding: 5px 8px;
   font: inherit;
   font-size: 13px;
-  border: 1px solid #5b5bf0;
+  border: 1px solid var(--accent, #5b5bf0);
   border-radius: 6px;
   background: #fff;
   outline: none;
@@ -975,7 +977,7 @@ aside li .name-input {
 .scrub::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 3px;
-  background: linear-gradient(to right, #5b5bf0 var(--pos), #d4d4d4 var(--pos));
+  background: linear-gradient(to right, var(--accent, #5b5bf0) var(--pos), #d4d4d4 var(--pos));
 }
 .scrub::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -984,7 +986,7 @@ aside li .name-input {
   margin-top: -5px;
   border-radius: 50%;
   border: 0;
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
 }
 
 /* One compact row: play, Edit/Style, the edit tools, then export. */
@@ -1072,7 +1074,7 @@ aside li .name-input {
   cursor: pointer;
 }
 .pop-parts button.on {
-  border-color: #5b5bf0;
+  border-color: var(--accent, #5b5bf0);
   background: rgba(91, 91, 240, 0.12);
   color: #3a3ab8;
   font-weight: 600;
@@ -1170,8 +1172,8 @@ aside li .name-input {
 }
 .btn.primary,
 .export-bar button.primary {
-  background: #5b5bf0;
-  color: #fff;
+  background: var(--accent, #5b5bf0);
+  color: var(--accent-ink, #fff);
   font-weight: 600;
 }
 .controls .btn.primary:hover:not(:disabled),
@@ -1294,7 +1296,7 @@ aside li .name-input {
 }
 .title-input {
   padding: 0 9px;
-  border: 1px solid #5b5bf0;
+  border: 1px solid var(--accent, #5b5bf0);
   background: #fff;
   outline: none;
   width: 360px;
@@ -1401,7 +1403,7 @@ aside li .confirm-row button.danger {
   background: none;
 }
 .tl-piecesel {
-  border-color: #5b5bf0;
+  border-color: var(--accent, #5b5bf0);
 }
 .tl-trim {
   z-index: 5;
@@ -1413,7 +1415,7 @@ aside li .confirm-row button.danger {
 }
 .tl-block .edge.bar {
   width: var(--edge, 14px);
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
   display: grid;
   place-items: center;
 }
@@ -1433,7 +1435,7 @@ aside li .confirm-row button.danger {
 .tl-block.zoom.on,
 .tl-block.speed.on,
 .tl-block.speed.slow.on {
-  box-shadow: 0 0 0 2px #5b5bf0;
+  box-shadow: 0 0 0 2px var(--accent, #5b5bf0);
 }
 .tl-block.zoom.on {
   background: transparent;
@@ -1465,7 +1467,7 @@ aside li .confirm-row button.danger {
 .tl-div:hover::before {
   width: 4px;
   margin-left: -2px;
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
 }
 
 /* On / off switch. */
@@ -1501,7 +1503,7 @@ aside li .confirm-row button.danger {
   transition: transform 0.15s;
 }
 .toggle.on .knob {
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
 }
 .toggle.on .knob::after {
   transform: translateX(12px);
@@ -1606,8 +1608,8 @@ details.fold > summary .small {
   padding: 0;
   border: 0;
   border-radius: 12px 12px 12px 2px;
-  background: #5b5bf0;
-  color: #fff;
+  background: var(--accent, #5b5bf0);
+  color: var(--accent-ink, #fff);
   font: inherit;
   font-size: 12px;
   font-weight: 600;
@@ -1624,7 +1626,7 @@ details.fold > summary .small {
   z-index: 2;
 }
 .pin.draft {
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
   cursor: default;
 }
 .pin-note,
@@ -1672,8 +1674,8 @@ details.fold > summary .small {
 }
 .reset-btn.primary,
 .row-actions button.primary {
-  background: #5b5bf0;
-  color: #fff;
+  background: var(--accent, #5b5bf0);
+  color: var(--accent-ink, #fff);
   font-weight: 600;
 }
 .reset-btn.primary:hover:not(:disabled),
@@ -1718,7 +1720,7 @@ details.fold > summary .small {
   background: #fff;
 }
 .comment-list li.on {
-  box-shadow: 0 0 0 2px #5b5bf0;
+  box-shadow: 0 0 0 2px var(--accent, #5b5bf0);
 }
 .comment-list li.done .comment-body p:first-child {
   color: #676767;
@@ -1728,8 +1730,8 @@ details.fold > summary .small {
   width: 22px;
   height: 22px;
   border-radius: 11px;
-  background: #5b5bf0;
-  color: #fff;
+  background: var(--accent, #5b5bf0);
+  color: var(--accent-ink, #fff);
   font-size: 12px;
   font-weight: 600;
   line-height: 22px;
@@ -1742,7 +1744,7 @@ details.fold > summary .small {
   border: 0;
   background: none;
   padding: 3px 0;
-  color: #5b5bf0;
+  color: var(--accent, #5b5bf0);
   font: inherit;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
@@ -1766,7 +1768,7 @@ details.fold > summary .small {
   height: 9px;
   margin-left: -4.5px;
   border-radius: 5px 5px 5px 1px;
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
   pointer-events: none;
 }
 
@@ -2108,7 +2110,7 @@ details.fold > summary .small {
 }
 .audio-search:focus-within {
   background: #fff;
-  box-shadow: 0 0 0 2px #5b5bf0;
+  box-shadow: 0 0 0 2px var(--accent, #5b5bf0);
 }
 .audio-search input::placeholder {
   color: #676767;
@@ -2242,7 +2244,7 @@ details.fold > summary .small {
   font-size: 13px;
 }
 .versions-pop .v-name .text:focus {
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: -2px;
   background: #fff;
 }
@@ -2285,7 +2287,7 @@ details.fold > summary .small {
   pointer-events: none;
 }
 .ov.on {
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: 4px;
 }
 .ov.editing {
@@ -2294,7 +2296,7 @@ details.fold > summary .small {
   outline-style: dashed;
 }
 .ov.editing:focus {
-  outline: 2px dashed #5b5bf0;
+  outline: 2px dashed var(--accent, #5b5bf0);
 }
 
 /* Text lane: a muted slate block per overlay. */
@@ -2314,7 +2316,7 @@ details.fold > summary .small {
 .tl-block.text.on {
   z-index: 3; /* above a neighbour it overlaps */
   background: rgba(84, 98, 122, 0.28);
-  box-shadow: 0 0 0 2px #5b5bf0;
+  box-shadow: 0 0 0 2px var(--accent, #5b5bf0);
 }
 
 /* Text pop-up */
@@ -2339,7 +2341,7 @@ details.fold > summary .small {
   resize: none;
 }
 .text-pop .pop-text:focus {
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: -2px;
   background: #fff;
 }
@@ -2355,7 +2357,7 @@ details.fold > summary .small {
 /* Sound and music use the same purple selection as clips, zooms and speeds. */
 .tl-block.cue.on,
 .tl-block.music.on {
-  box-shadow: 0 0 0 2px #5b5bf0;
+  box-shadow: 0 0 0 2px var(--accent, #5b5bf0);
 }
 
 /* A row of tabs that ends a panel doesn't leave extra room under it. */
@@ -2411,8 +2413,8 @@ details.fold > summary .small {
   padding: 0 12px;
   border: 0;
   border-radius: 8px;
-  background: #5b5bf0;
-  color: #fff;
+  background: var(--accent, #5b5bf0);
+  color: var(--accent-ink, #fff);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -2431,7 +2433,7 @@ details.fold > summary .small {
   transform: scale(0.98);
 }
 .import-btn:focus-visible {
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: 2px;
 }
 .import-btn:disabled {
@@ -2439,7 +2441,7 @@ details.fold > summary .small {
   background: #8d8df5;
 }
 aside.dropping {
-  outline: 2px dashed #5b5bf0;
+  outline: 2px dashed var(--accent, #5b5bf0);
   outline-offset: -8px;
   background: #e5e5e5;
 }
@@ -2497,7 +2499,7 @@ aside.dropping {
 }
 .ptl-clip.on {
   overflow: visible;
-  box-shadow: 0 0 0 2px #5b5bf0;
+  box-shadow: 0 0 0 2px var(--accent, #5b5bf0);
   z-index: 3;
 }
 .ptl-thumb {
@@ -2568,7 +2570,7 @@ aside.dropping {
 }
 .ptl-clip .edge.bar::after {
   width: 3px;
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
 }
 .ptl-clip .edge.bar.l::after {
   border-radius: 8px 2px 2px 8px;
@@ -2578,7 +2580,7 @@ aside.dropping {
 }
 .ptl-clip .edge.trimming::after {
   width: 4px;
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
 }
 .timeline.ptl.light .ptl-clip .edge:not(.bar):not(.trimming)::after {
   background: #1a1a1a;
@@ -2590,7 +2592,7 @@ aside.dropping {
   width: 3px;
   margin-left: -1.5px;
   border-radius: 2px;
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
   pointer-events: none;
 }
 .ptl-join {
@@ -2602,7 +2604,7 @@ aside.dropping {
 }
 .ptl.dropping .tl {
   border-radius: 12px;
-  outline: 2px dashed #5b5bf0;
+  outline: 2px dashed var(--accent, #5b5bf0);
   outline-offset: 4px;
 }
 /* The clip being edited, above its own timeline. */
@@ -2680,7 +2682,7 @@ aside.dropping {
 }
 .tl-marker.on::before,
 .tl-marker.on::after {
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
 }
 /* A pan inside a zoom: a small diamond on the block. Drag it to change when the pan arrives. */
 .tl-pan {
@@ -2699,11 +2701,11 @@ aside.dropping {
   transform: rotate(45deg);
   border-radius: 2px;
   background: #fff;
-  box-shadow: 0 0 0 1.5px #5b5bf0;
+  box-shadow: 0 0 0 1.5px var(--accent, #5b5bf0);
 }
 .tl-pan.on::before {
-  background: #5b5bf0;
-  box-shadow: 0 0 0 1.5px #fff, 0 0 0 3px #5b5bf0;
+  background: var(--accent, #5b5bf0);
+  box-shadow: 0 0 0 1.5px #fff, 0 0 0 3px var(--accent, #5b5bf0);
 }
 .pop-pans button.add {
   margin-left: 4px;
@@ -2736,7 +2738,7 @@ aside.dropping {
   content: '';
   position: absolute;
   background: #fff;
-  box-shadow: 0 0 0 1px rgba(91, 91, 240, 0.9);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
   border-radius: 1px;
 }
 .aim-cross::before {
@@ -2797,7 +2799,7 @@ aside.dropping {
   position: absolute;
   z-index: 6;
   pointer-events: none;
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
 }
 .layer-guide.v {
   top: 0;
@@ -2812,7 +2814,7 @@ aside.dropping {
   margin-top: -0.5px;
 }
 .stage.dropping {
-  outline: 2px dashed #5b5bf0;
+  outline: 2px dashed var(--accent, #5b5bf0);
   outline-offset: 4px;
 }
 
@@ -2824,7 +2826,7 @@ aside.dropping {
 .tl-block.layer.on {
   z-index: 3;
   overflow: visible;
-  box-shadow: 0 0 0 2px #5b5bf0;
+  box-shadow: 0 0 0 2px var(--accent, #5b5bf0);
 }
 .tl-block.layer .ptl-thumb {
   border-radius: 8px;
@@ -2854,7 +2856,7 @@ aside.dropping {
   color: #676767;
 }
 .chips.layout-chips button.on {
-  color: #5b5bf0;
+  color: var(--accent, #5b5bf0);
 }
 .layout-icon {
   display: block;
@@ -3010,7 +3012,7 @@ aside.dropping {
 }
 .tl-block.layer.ghost {
   background: rgba(91, 91, 240, 0.18);
-  box-shadow: inset 0 0 0 2px #5b5bf0;
+  box-shadow: inset 0 0 0 2px var(--accent, #5b5bf0);
   pointer-events: none;
 }
 .ptl-clip.lifting {
@@ -3043,7 +3045,7 @@ aside.dropping {
   height: 9px;
   margin-left: -4.5px;
   border-radius: 50%;
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
   border: 1.5px solid #fff;
   box-sizing: border-box;
   z-index: 1;
@@ -3061,7 +3063,7 @@ aside.dropping {
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9);
 }
 .tl-tick.on {
-  box-shadow: 0 0 0 2px #5b5bf0;
+  box-shadow: 0 0 0 2px var(--accent, #5b5bf0);
   width: 11px;
   height: 11px;
   margin-left: -5.5px;
@@ -3152,7 +3154,7 @@ aside.dropping {
 }
 .box-outline {
   position: absolute;
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: -1px;
 }
 /* 13px squares centred on the corners, each with a larger invisible target around it. */
@@ -3161,7 +3163,7 @@ aside.dropping {
   width: 13px;
   height: 13px;
   margin: -6.5px 0 0 -6.5px;
-  border: 2px solid #5b5bf0;
+  border: 2px solid var(--accent, #5b5bf0);
   border-radius: 3px;
   background: #fff;
   box-sizing: border-box;
@@ -3247,7 +3249,7 @@ body.box-dragging * {
   transform: scale(0.97);
 }
 .color-swatch:has(input:focus-visible) {
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: 2px;
 }
 .color-swatch input {
@@ -3321,7 +3323,7 @@ body.box-dragging * {
 }
 .avatar-letter .text:focus {
   outline: none;
-  border-color: #5b5bf0;
+  border-color: var(--accent, #5b5bf0);
 }
 .reset-btn.avatar-pick,
 .reset-btn.image-pick:has(.image-thumb) {
@@ -3388,7 +3390,7 @@ body.box-dragging * {
   }
 }
 .ideas-toggle:focus-visible {
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: 2px;
   border-radius: 6px;
 }
@@ -3455,7 +3457,7 @@ body.box-dragging * {
   transform: scale(0.97);
 }
 .idea-chip:focus-visible {
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: 1px;
 }
 .ideas-inner > p {
@@ -3649,17 +3651,17 @@ body.box-dragging * {
 }
 .ptl-joint.dissolve,
 .ptl-joint.dip {
-  color: #5b5bf0;
+  color: var(--accent, #5b5bf0);
 }
 .ptl-joint:hover {
   background: #efefef;
 }
 .ptl-joint.on {
-  background: #5b5bf0;
-  color: #fff;
+  background: var(--accent, #5b5bf0);
+  color: var(--accent-ink, #fff);
 }
 .ptl-joint:focus-visible {
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: 1px;
 }
 
@@ -3683,8 +3685,8 @@ body.box-dragging * {
   pointer-events: none;
 }
 .ptl-drop-slot.on {
-  border-color: #5b5bf0;
-  color: #5b5bf0;
+  border-color: var(--accent, #5b5bf0);
+  color: var(--accent, #5b5bf0);
   background: rgba(91, 91, 240, 0.06);
 }
 .ov-drop {
@@ -3693,8 +3695,8 @@ body.box-dragging * {
   padding: 2px 8px;
   margin-left: 4px;
   border-radius: 6px;
-  background: #5b5bf0;
-  color: #fff;
+  background: var(--accent, #5b5bf0);
+  color: var(--accent-ink, #fff);
   font-size: 11px;
   line-height: 16px;
   white-space: nowrap;
@@ -3708,7 +3710,7 @@ body.box-dragging * {
   width: 2px;
   height: 22px;
   border-radius: 1px;
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
 }
 
 /* A short message after an action, e.g. Remove pauses. */
@@ -4088,11 +4090,11 @@ body.box-dragging * {
   font-variant-numeric: tabular-nums;
 }
 .ptl .tl-comment {
-  background: #9a9aff;
+  background: var(--accent, #9a9aff);
 }
 .ptl .tl-playhead,
 .ptl .tl-playhead::before {
-  background: #8a8aff;
+  background: var(--accent, #8a8aff);
 }
 .ptl .tl-hover {
   background: rgba(255, 255, 255, 0.4);
@@ -4260,7 +4262,7 @@ body.box-dragging * {
   text-align: center;
 }
 .ptl .ptl-drop-slot.on {
-  border-color: #8a8aff;
+  border-color: var(--accent, #8a8aff);
   color: #c8c8ff;
   background: rgba(132, 132, 255, 0.1);
 }
@@ -4307,7 +4309,7 @@ body.box-dragging * {
   background: #fff;
 }
 .ptl-cut:focus-visible {
-  outline: 2px solid #8a8aff;
+  outline: 2px solid var(--accent, #8a8aff);
   outline-offset: -2px;
   border-radius: 6px;
 }
@@ -4362,7 +4364,7 @@ body.box-dragging * {
   background: #e5e5e5;
 }
 .cut-card button:focus-visible {
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: 1px;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -4618,7 +4620,7 @@ aside[hidden] {
   color: #1a1a1a;
 }
 .side-toggle:focus-visible {
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: 1px;
 }
 .side-toggle svg {
@@ -4697,7 +4699,7 @@ aside[hidden] {
   background: #fff;
 }
 .ptl-head .icon-btn:focus-visible {
-  outline: 2px solid #8a8aff;
+  outline: 2px solid var(--accent, #8a8aff);
   outline-offset: 2px;
 }
 .ptl-head .icon-btn svg {
@@ -4748,7 +4750,7 @@ aside[hidden] {
 }
 /* A tool that's switched on (Comment) or open (Text's menu). */
 .ptl-head .tl-toolbar button:focus-visible {
-  outline: 2px solid #8a8aff;
+  outline: 2px solid var(--accent, #8a8aff);
   outline-offset: -2px;
 }
 .ptl-head .tl-toolbar kbd {
@@ -4834,7 +4836,7 @@ aside[hidden] {
   color: #1a1a1a;
 }
 .ptl-more:focus-visible {
-  outline: 2px solid #8a8aff;
+  outline: 2px solid var(--accent, #8a8aff);
   outline-offset: 1px;
 }
 .ptl-more svg {
@@ -5014,12 +5016,12 @@ aside[hidden] {
   cursor: default;
 }
 .side-icon:focus-visible {
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: 1px;
 }
 .side-icon.primary {
-  background: #5b5bf0;
-  color: #fff;
+  background: var(--accent, #5b5bf0);
+  color: var(--accent-ink, #fff);
 }
 .side-icon.primary:hover {
   background: #4b4be0;
@@ -5069,11 +5071,11 @@ span.side-icon.quiet:hover {
   color: #5d5d5d;
 }
 .timeline.ptl.light .tl-comment {
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
 }
 .timeline.ptl.light .tl-playhead,
 .timeline.ptl.light .tl-playhead::before {
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
 }
 .timeline.ptl.light .tl-hover {
   background: rgba(26, 26, 31, 0.3);
@@ -5158,8 +5160,8 @@ span.side-icon.quiet:hover {
 }
 .timeline.ptl.light .ptl-drop-slot.on,
 .timeline.ptl.light .ov-hint.on {
-  border-color: #5b5bf0;
-  color: #5b5bf0;
+  border-color: var(--accent, #5b5bf0);
+  color: var(--accent, #5b5bf0);
 }
 .timeline.ptl.light .ptl-clip,
 .timeline.ptl.light .tl-block.layer {
@@ -5172,7 +5174,7 @@ span.side-icon.quiet:hover {
   background: #a7a7a7;
 }
 .timeline.ptl.light .ptl-cut.on::before {
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
 }
 .timeline.ptl.light .tl-ghost {
   border-color: rgba(91, 91, 240, 0.5);
@@ -5180,7 +5182,7 @@ span.side-icon.quiet:hover {
 }
 .timeline.ptl.light .tl-ghost:hover,
 .timeline.ptl.light .tl-ghost:focus-visible {
-  border-color: #5b5bf0;
+  border-color: var(--accent, #5b5bf0);
   background: rgba(91, 91, 240, 0.08);
 }
 .timeline.ptl.light .tl-pop {
@@ -5213,7 +5215,7 @@ span.side-icon.quiet:hover {
   color: #fff;
 }
 .ptl-theme:focus-visible {
-  outline: 2px solid #8a8aff;
+  outline: 2px solid var(--accent, #8a8aff);
   outline-offset: -2px;
 }
 .timeline.ptl.light .ptl-theme {
@@ -5310,7 +5312,7 @@ span.side-icon.quiet:hover {
   overflow: hidden;
   background: #d6d6d6;
   opacity: 0.9;
-  box-shadow: 0 0 0 2px #5b5bf0, 0 14px 32px rgba(0, 0, 0, 0.32), 0 3px 8px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 0 0 2px var(--accent, #5b5bf0), 0 14px 32px rgba(0, 0, 0, 0.32), 0 3px 8px rgba(0, 0, 0, 0.2);
   pointer-events: none;
   cursor: grabbing;
   will-change: transform;
@@ -5333,7 +5335,7 @@ span.side-icon.quiet:hover {
 /* Several at once: two edges peek out behind it, and a count. */
 .drag-ghost.stack {
   overflow: visible;
-  box-shadow: 0 0 0 2px #5b5bf0, 5px 5px 0 0 #b9b9f6, 10px 10px 0 0 #8e8ef2, 0 18px 36px rgba(0, 0, 0, 0.32);
+  box-shadow: 0 0 0 2px var(--accent, #5b5bf0), 5px 5px 0 0 var(--accent, #b9b9f6), 10px 10px 0 0 var(--accent, #8e8ef2), 0 18px 36px rgba(0, 0, 0, 0.32);
 }
 .drag-ghost.stack .ptl-thumb {
   border-radius: 8px;
@@ -5347,8 +5349,8 @@ span.side-icon.quiet:hover {
   padding: 0 8px;
   box-sizing: border-box;
   border-radius: 10px;
-  background: #5b5bf0;
-  color: #fff;
+  background: var(--accent, #5b5bf0);
+  color: var(--accent-ink, #fff);
   font-size: 12px;
   font-weight: 600;
   line-height: 20px;
@@ -5422,7 +5424,7 @@ aside > * {
 }
 .help-link:focus-visible,
 .help-close:focus-visible {
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: 1px;
 }
 .side-rail {
@@ -5588,7 +5590,7 @@ aside > * {
 }
 .help-cmd:focus-visible,
 .help-more summary:focus-visible {
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: 1px;
 }
 .help-extra {
@@ -5723,7 +5725,7 @@ aside > * {
 
 /* Several layers picked: each one outlined on the video, like the selected box. */
 .layer-card.picked {
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: -1px;
 }
 
@@ -5774,7 +5776,7 @@ aside > * {
   height: 2px;
   margin-top: -1px;
   border-radius: 1px;
-  background: #8a8aff;
+  background: var(--accent, #8a8aff);
   z-index: 10;
   pointer-events: none;
 }
@@ -5790,7 +5792,7 @@ aside > * {
   box-shadow: 0 10px 28px rgba(26, 26, 31, 0.18);
 }
 .timeline.ptl.light .row-drop {
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
 }
 @media (prefers-reduced-motion: reduce) {
   .row-grip {
@@ -5842,10 +5844,10 @@ aside > * {
   cursor: pointer;
 }
 .text-color.on {
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14), 0 0 0 2px #fff, 0 0 0 4px #5b5bf0;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14), 0 0 0 2px #fff, 0 0 0 4px var(--accent, #5b5bf0);
 }
 .text-color:focus-visible {
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: 3px;
 }
 /* The picker's own swatch: a colour wheel until a colour of its own is chosen. */
@@ -5868,7 +5870,7 @@ aside > * {
   pointer-events: none;
 }
 .text-color.custom:focus-within {
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: 3px;
 }
 
@@ -5898,7 +5900,7 @@ aside > * {
   background: #e5e5e5;
 }
 .toast-act:focus-visible {
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: 1px;
 }
 
@@ -5925,7 +5927,7 @@ aside > * {
   background: currentColor;
 }
 .ptl-joint.shift {
-  color: #5b5bf0;
+  color: var(--accent, #5b5bf0);
 }
 .preset-panel {
   display: flex;
@@ -5976,7 +5978,7 @@ aside > * {
   color: #9d9d9d;
 }
 .marker-pop .text:focus {
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: -2px;
   background: #fff;
 }
@@ -6023,8 +6025,8 @@ aside > * {
   transform: translateX(-50%);
   padding: 0 5px;
   border-radius: 4px;
-  background: #5b5bf0;
-  color: #fff;
+  background: var(--accent, #5b5bf0);
+  color: var(--accent-ink, #fff);
   font-size: 10.5px;
   line-height: 15px;
   font-variant-numeric: tabular-nums;
@@ -6067,15 +6069,15 @@ aside > * {
   color: #a8a8a8;
 }
 .timeline.ptl.light .ptl-pref.on {
-  color: #5b5bf0;
+  color: var(--accent, #5b5bf0);
 }
 /* J K L: the playback rate, for a moment, by the time. */
 .ptl-rate {
   flex-shrink: 0;
   padding: 1px 8px;
   border-radius: 5px;
-  background: #5b5bf0;
-  color: #fff;
+  background: var(--accent, #5b5bf0);
+  color: var(--accent-ink, #fff);
   font-size: 11.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -6120,7 +6122,7 @@ main:has(> .preview) {
 }
 .view-divider:hover::before,
 .view-divider:focus-visible::before {
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
 }
 .view-divider:focus-visible {
   outline: none;
@@ -6225,7 +6227,7 @@ details.more > .fields {
   color: #676767;
 }
 .chips.shape-chips button.on {
-  color: #5b5bf0;
+  color: var(--accent, #5b5bf0);
 }
 .mask-cut {
   position: absolute;
@@ -6340,7 +6342,7 @@ details.more > .fields {
   background: #e5e5e5;
 }
 .tools-menu .chips.mini button:focus-visible {
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: 1px;
 }
 .tools-menu .chips.mini button.on {
@@ -6541,8 +6543,8 @@ details.more > .fields {
 }
 .ctx-menu .ctx-chips button.on,
 .ctx-menu .ctx-chips button.on:hover {
-  background: #5b5bf0;
-  color: #fff;
+  background: var(--accent, #5b5bf0);
+  color: var(--accent-ink, #fff);
 }
 
 /* ---- The volume line on a block's sound (drag it up or down) ---- */
@@ -6612,7 +6614,7 @@ details.more > .fields {
 }
 .ptl .tl-lane.clip-audio .tl-block.caudio.on {
   background: rgba(60, 200, 140, 0.4);
-  box-shadow: 0 0 0 2px #5b5bf0;
+  box-shadow: 0 0 0 2px var(--accent, #5b5bf0);
 }
 .ptl .tl-lane.clip-audio .tl-block.caudio.muted {
   opacity: 0.55;
@@ -6634,7 +6636,7 @@ details.more > .fields {
 /* A speed block being dragged: an outline until release, when the clips take the new timing. */
 .ptl .tl-block.speed.pending {
   background: transparent;
-  box-shadow: inset 0 0 0 1.5px #5b5bf0;
+  box-shadow: inset 0 0 0 1.5px var(--accent, #5b5bf0);
   font-variant-numeric: tabular-nums;
 }
 
@@ -6672,17 +6674,17 @@ details.more > .fields {
   transition: border-color 0.12s, color 0.12s, background-color 0.12s;
 }
 .ptl .ptl-drop-slot:hover {
-  border-color: #8a8aff;
+  border-color: var(--accent, #8a8aff);
   color: #c8c8ff;
   background: rgba(132, 132, 255, 0.08);
 }
 .timeline.ptl.light .ptl-drop-slot:hover {
-  border-color: #5b5bf0;
-  color: #5b5bf0;
+  border-color: var(--accent, #5b5bf0);
+  color: var(--accent, #5b5bf0);
   background: rgba(91, 91, 240, 0.06);
 }
 .ptl-drop-slot:focus-visible {
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: 2px;
 }
 
@@ -6872,7 +6874,7 @@ body,
   background: #e5e5e5;
 }
 .icons-host .ptl-pref.on {
-  color: #5b5bf0;
+  color: var(--accent, #5b5bf0);
 }
 .transport {
   align-self: center;
@@ -7208,7 +7210,7 @@ aside li.active {
 .timeline.ptl .ptl-clip .edge.trimming::after {
   width: 2px;
   border-radius: 0;
-  background: #5b5bf0;
+  background: var(--accent, #5b5bf0);
 }
 .timeline.ptl .tl-block .edge.bar {
   width: var(--edge, 10px);
@@ -7219,7 +7221,7 @@ aside li.active {
   content: none;
 }
 .timeline.ptl .tl-block.on {
-  box-shadow: 0 0 0 2px #5b5bf0;
+  box-shadow: 0 0 0 2px var(--accent, #5b5bf0);
 }
 
 /* A zoom shows where it zooms in, holds and zooms out, selected or not, in its own shade
@@ -7344,7 +7346,7 @@ aside li.active {
   transition: border-color 0.15s ease-out;
 }
 .pop-time-box:focus-within {
-  border-color: #5b5bf0;
+  border-color: var(--accent, #5b5bf0);
 }
 .pop-time-box input {
   width: 100%;
@@ -7463,7 +7465,7 @@ aside li.active {
 }
 .side-icon.export-run {
   position: relative;
-  color: #5b5bf0;
+  color: var(--accent, #5b5bf0);
 }
 .export-ring {
   position: absolute;
@@ -7474,7 +7476,7 @@ aside li.active {
 }
 .export-ring circle {
   fill: none;
-  stroke: #5b5bf0;
+  stroke: var(--accent, #5b5bf0);
   stroke-width: 2;
   stroke-linecap: round;
 }
@@ -7500,13 +7502,13 @@ aside li.active {
   transition: box-shadow 160ms ease-out;
 }
 .first-run.over {
-  box-shadow: 0 0 0 2px #5b5bf0;
+  box-shadow: 0 0 0 2px var(--accent, #5b5bf0);
 }
 .first-run-art {
   width: 48px;
   height: 48px;
   fill: none;
-  stroke: #5b5bf0;
+  stroke: var(--accent, #5b5bf0);
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -7539,7 +7541,7 @@ aside li.active {
   background: #4a4adf;
 }
 .first-run .btn.primary:focus-visible {
-  outline: 2px solid #5b5bf0;
+  outline: 2px solid var(--accent, #5b5bf0);
   outline-offset: 2px;
 }
 .first-run-rec {
@@ -7666,7 +7668,7 @@ aside li.active {
   width: 120px;
   height: 24px;
   margin: 0;
-  accent-color: #5b5bf0;
+  accent-color: var(--accent, #5b5bf0);
   cursor: pointer;
 }
 .transport .icons-host {
@@ -7916,7 +7918,7 @@ aside li.active {
 }
 .swap-shot.on::after,
 .swap-shot:focus-visible::after {
-  box-shadow: inset 0 0 0 2px #5b5bf0;
+  box-shadow: inset 0 0 0 2px var(--accent, #5b5bf0);
 }
 .swap-shot:focus-visible {
   outline: none;
@@ -7947,4 +7949,5 @@ aside li.active {
     animation-name: fade-in !important;
     animation-iteration-count: 1 !important;
   }
+}
 }

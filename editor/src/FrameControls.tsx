@@ -5,8 +5,8 @@ import type { Avatar, AvatarKind, Cover } from './Chrome'
 import type { DeviceFrame } from './device'
 import type { FrameKind } from './frameAll'
 import { barPctOf, barPxOf } from './frameRect'
-import { ColorSwatch } from './ui'
-import { IconToggle, NumField, Popover, Seg } from './StyleBits'
+import { ColorSwatch, SwitchRow } from './ui'
+import { NumField, Popover, Row, Seg } from './StyleBits'
 
 export type Frame = FrameKind
 const REACH = [
@@ -29,7 +29,7 @@ const SHADES = [
 ] as const
 const AVATARS: { id: AvatarKind; label: string }[] = [
   { id: 'none', label: 'None' },
-  { id: 'dot', label: 'Colour dot' },
+  { id: 'dot', label: 'Color dot' },
   { id: 'initial', label: 'Initial' },
   { id: 'image', label: 'Image' },
 ]
@@ -71,35 +71,30 @@ export function FrameControls(p: FrameProps) {
       {p.device && <Seg label="Device colour" value={p.device.color} options={SHADES} onPick={(c) => p.setFrame(p.device!.kind, c)} />}
       {cover.enabled && !p.device && (
         <>
-          <div className="pair">
+          <Row label="Tab title">
             <input className="text" type="text" aria-label="Tab title" value={cover.label} placeholder="Tab title" onChange={(e) => p.setC('label', e.target.value)} />
+          </Row>
+          <Row label="Address">
             <input className="text" type="text" aria-label="Address" value={cover.url} placeholder="Address" onChange={(e) => p.setC('url', e.target.value)} />
-          </div>
+          </Row>
           <Seg label="Where the browser header goes" value={cover.cut || p.cutting ? 'replace' : 'top'} options={WAYS} onPick={(k) => (k === 'replace' ? setCutting(true) : (setCutting(false), p.setCut(0)))} />
           {(!!cover.cut || p.cutting) && (
-            <div className="mini-row cut-row">
-              <NumField label="Hide from the top" prefix="Hide top" value={cover.cut ?? 0} min={0} max={Math.floor(p.videoH * 0.6)} onChange={p.setCut} />
+            <div className="field row cut-row">
+              <span>Hide from top</span>
+              <NumField label="Hide from the top" value={cover.cut ?? 0} min={0} max={Math.floor(p.videoH * 0.6)} onChange={p.setCut} />
               <button type="button" className="reset-btn" aria-pressed={p.cutting} title="Drag a line on the video to where the old header ends" onClick={() => setCutting(!p.cutting)}>
                 {p.cutting ? 'Done' : 'Adjust'}
               </button>
             </div>
           )}
-          <div className="mini-row">
-            <IconToggle on={cover.theme === 'dark'} label="Dark browser bar" onChange={(on) => p.setC('theme', on ? 'dark' : 'light')}>
-              <svg viewBox="0 0 16 16" aria-hidden>
-                <path d="M13.5 9.6A5.7 5.7 0 0 1 6.4 2.5a5.7 5.7 0 1 0 7.1 7.1Z" />
-              </svg>
-            </IconToggle>
-            <button
-              type="button"
-              ref={setAnchor}
-              className={`icon-toggle avatar-btn${pop ? ' on' : ''}`}
-              aria-label="Profile picture"
-              aria-haspopup="dialog"
-              aria-expanded={pop}
-              title="Profile picture"
-              onClick={() => setPop((o) => !o)}
-            >
+          <Row label="Bar height">
+            <NumField label="Bar height" value={barPxOf(cover.height, p.videoH)} min={Math.ceil(Math.min(p.videoW, p.videoH) * 0.04)} max={Math.floor(Math.max(p.videoH * 0.3, p.videoW * 0.15))} onChange={(px) => p.setC('height', barPctOf(px, p.videoH))} />
+          </Row>
+          <Row label="Bar position">
+            <NumField label="Browser Y offset" value={cover.y ?? 0} min={-p.videoH} max={p.videoH} onChange={(y) => p.setC('y', y)} />
+          </Row>
+          <Row label="Profile picture">
+            <button type="button" ref={setAnchor} className="avatar-btn" aria-label="Profile picture" aria-haspopup="dialog" aria-expanded={pop} onClick={() => setPop((o) => !o)}>
               <span
                 className={`avatar-dot k-${avatar.kind}`}
                 style={avatar.kind === 'image' && avatar.image ? { backgroundImage: `url(${avatar.image})` } : avatar.kind === 'dot' || avatar.kind === 'initial' ? { background: avatar.color } : undefined}
@@ -107,10 +102,13 @@ export function FrameControls(p: FrameProps) {
               >
                 {avatar.kind === 'initial' ? avatar.letter.trim()[0]?.toUpperCase() : ''}
               </span>
+              <span>{AVATARS.find((a) => a.id === avatar.kind)?.label}</span>
+              <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 4.5 6 7.5l3-3" />
+              </svg>
             </button>
-            <NumField label="Bar height" prefix="Height" value={barPxOf(cover.height, p.videoH)} min={Math.ceil(Math.min(p.videoW, p.videoH) * 0.04)} max={Math.floor(Math.max(p.videoH * 0.3, p.videoW * 0.15))} onChange={(px) => p.setC('height', barPctOf(px, p.videoH))} />
-            <NumField label="Browser Y offset" prefix="Y" value={cover.y ?? 0} min={-p.videoH} max={p.videoH} onChange={(y) => p.setC('y', y)} />
-          </div>
+          </Row>
+          <SwitchRow on={cover.theme === 'dark'} label="Dark bar" onChange={(on) => p.setC('theme', on ? 'dark' : 'light')} />
           {pop && (
             <Popover anchor={anchor} label="Profile picture" onClose={() => setPop(false)}>
               <Seg label="Profile picture kind" value={avatar.kind} options={AVATARS} onPick={pickKind} />

@@ -1,0 +1,424 @@
+/* Glass: one sheet over the whole window, coloured by the video (GlassTint.tsx). Tools in a column either side of the video, Add
+   and the timeline under it. Nothing is boxed: groups are kept apart by space and their headings. This file is the window; the
+   floating panel is glass-panels.css, the controls glass-parts.css and the timeline glass-timeline.css. */
+html.glass {
+  --g-text: #ffffff;
+  --g-dim: #ffffffcc;
+  --g-fill: #ffffff1f; /* a button, a field */
+  --g-over: #ffffff33; /* the same, pointed at */
+  --g-item: #ffffff2e; /* a block on the timeline */
+  --g-hover: #ffffff14; /* a row, pointed at */
+  --g-lit: #ffffff; /* what's open or picked */
+  --g-ink: #1b1210; /* words on it */
+  --g-panel: #1a1210d1;
+  --g-blur: blur(40px) saturate(140%);
+  --g-edge: #ffffff2e 0 0 0 1px inset, #00000066 0 12px 32px;
+  --g-side: #00000059; /* Projects, Transcript, Comments */
+  --g-bad: #ffb4a8;
+  --accent: var(--g-lit);
+  --accent-ink: var(--g-ink);
+  --g-base: #1c1613;
+  --g-ease: cubic-bezier(0.2, 0, 0, 1);
+  color-scheme: dark;
+  font: 400 13px/18px 'SF Pro Text', system-ui, -apple-system, sans-serif;
+  color: var(--g-text);
+  background: var(--g-base);
+}
+html.glass.glass-light {
+  --g-text: #1b1712;
+  --g-dim: #1b1712c2;
+  --g-fill: #ffffff80;
+  --g-over: #ffffffb3;
+  --g-item: #1b171224;
+  --g-hover: #1b171212;
+  --g-lit: #1b1712;
+  --g-ink: #ffffff;
+  --g-panel: #fffffff0;
+  --g-blur: blur(40px) saturate(150%);
+  --g-edge: #ffffffb3 0 0 0 1px inset, #3d260040 0 12px 32px;
+  --g-side: #ffffff4d;
+  --g-bad: #9c1c0c;
+  --g-base: #f3e6c8;
+  color-scheme: light;
+}
+.glass body {
+  background: none;
+  overflow: hidden;
+}
+.glass-tint {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  background: var(--g-base);
+}
+.glass-tint canvas,
+.glass-tint span {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* What's drawn over the video is always white, with ink on it. */
+.glass .stage-block {
+  --accent: #ffffff;
+  --accent-ink: #1b1210;
+}
+
+/* ---- The window ---- */
+.glass .app,
+.glass .app.side-closed {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  height: 100vh;
+}
+.glass main {
+  grid-column: 2;
+  position: relative;
+  display: block;
+  padding: 0;
+  overflow: hidden;
+}
+.glass .preview {
+  display: flex;
+  flex-direction: row;
+  gap: 0;
+  width: 100%;
+  max-width: none;
+  height: 100vh;
+  min-height: 0;
+  margin: 0;
+}
+.g-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: var(--col) minmax(0, 1fr) var(--col);
+  grid-template-rows: calc(var(--top) + 16px) 16px minmax(0, 1fr);
+  column-gap: 16px;
+}
+.glass .side-col {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 24px;
+  width: auto;
+  min-width: 0;
+  max-height: none;
+  padding: 16px 16px 0;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+.glass .side-col.left {
+  grid-area: 1 / 1;
+}
+.glass .side-col.right {
+  grid-area: 1 / 3;
+}
+.docked .side-col.right {
+  padding-top: 102px;
+}
+.glass .stage-block {
+  grid-area: 1 / 2;
+  position: relative;
+  justify-self: center;
+  width: min(100%, var(--stage-w));
+  padding-top: 16px;
+}
+.glass .stage {
+  border-radius: 6px;
+  box-shadow: none;
+}
+.g-notices {
+  position: absolute;
+  inset: 28px 12px auto;
+  z-index: 30;
+  display: grid;
+  gap: 8px;
+  pointer-events: none;
+}
+.g-notices > * {
+  pointer-events: auto;
+}
+.glass .view-divider {
+  grid-area: 2 / 2;
+  height: 16px;
+  margin: 0;
+}
+.g-add {
+  grid-area: 3 / 1;
+  min-width: 0;
+  padding: 12px 16px 16px;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+.g-time {
+  grid-area: 3 / 2 / 4 / 4;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* ---- The top of the left column ---- */
+.g-top,
+.g-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.g-top {
+  flex: none;
+  height: 28px;
+}
+.glass .g-name > :is(.title-btn, .title-input) {
+  flex: 0 1 auto;
+}
+.glass .g-name > .title-input {
+  flex: 1;
+}
+.g-name > .status-quiet:first-child {
+  margin-left: -4px;
+}
+.glass .side-toggle svg {
+  width: 16px;
+  height: 16px;
+}
+.g-name > .save-label {
+  margin: 0 -4px 0 auto;
+}
+.g-top > .title-btn {
+  height: 28px;
+}
+.g-name {
+  margin-top: -16px;
+  min-height: 22px;
+}
+.g-status {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 -6px 0 auto;
+  color: var(--g-dim);
+}
+.glass .save-label {
+  padding: 0 4px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--g-dim);
+}
+.glass .save-label.bad {
+  border: 0;
+  background: none;
+  color: var(--g-bad);
+  cursor: pointer;
+}
+.g-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--g-text);
+  cursor: pointer;
+}
+.g-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.glass .title-btn,
+.glass .title-input {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  max-width: none;
+  height: 22px;
+  margin: 0 0 0 -4px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font: 500 13px/22px 'SF Pro Text', system-ui, sans-serif;
+  letter-spacing: 0;
+  text-align: left;
+  color: var(--g-text);
+}
+.glass .title-btn {
+  display: flex;
+  cursor: text;
+}
+.glass .title-input {
+  background: var(--g-fill);
+}
+.glass .title-btn .t-head {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.glass .title-btn .t-tail {
+  flex: none;
+  margin-left: 0.3em;
+  white-space: nowrap;
+}
+.g-bare {
+  position: absolute;
+  inset: 16px 16px auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---- The tool rows ---- */
+.g-group h2,
+.glass .comments h2 {
+  margin: 0 0 6px;
+  font: 500 16px/22px 'SF Pro Display', system-ui, sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--g-text);
+}
+.g-rows {
+  display: grid;
+  margin: 0 -8px;
+}
+.g-group.two .g-rows {
+  grid: repeat(6, auto) / auto-flow minmax(0, 1fr);
+  row-gap: 2px;
+  max-width: 240px;
+}
+.g-tool {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--g-text);
+  cursor: pointer;
+}
+.g-group.two .g-tool {
+  gap: 8px;
+}
+.g-icon {
+  flex: none;
+}
+.g-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.g-value,
+.g-tool kbd {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--g-dim);
+}
+.g-tool:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.g-tool.on,
+.g-tool.on:hover {
+  background: var(--g-lit);
+  color: var(--g-ink);
+}
+.g-tool.on :is(.g-value, kbd) {
+  color: inherit;
+}
+@media (hover: hover) {
+  .g-tool:not(:disabled, .on):hover,
+  .g-icon-btn:not(:disabled):hover,
+  .glass .title-btn:hover {
+    background: var(--g-hover);
+  }
+}
+
+/* ---- Narrow columns: no shortcuts, closer icons, the buttons in two rows ---- */
+.tight .side-col,
+.tight .g-add {
+  padding-inline: 12px;
+}
+.tight .g-tool {
+  gap: 6px;
+  padding: 0 6px;
+}
+.tight .g-group.two .g-tool {
+  gap: 5px;
+}
+.tight .g-group.two .g-tool:nth-child(n + 7) {
+  padding-right: 0;
+}
+.tight .g-rows {
+  margin: 0 -6px;
+}
+.tight .g-tool kbd {
+  display: none;
+}
+.tight .side-toggle {
+  padding: 0 8px;
+}
+.tight .side-toggle .g-icon {
+  display: none;
+}
+.tight .g-top,
+.tight .g-status {
+  gap: 0;
+}
+.tight .side-col.right .g-actions {
+  grid-template-columns: 1fr 1fr;
+}
+.tight .side-col.right .g-three {
+  display: contents;
+}
+.tight .side-col.right .export-btn {
+  height: 28px;
+}
+.tight .side-col.right .export-status {
+  grid-column: 1 / -1;
+}
+
+/* ---- Transcript, Comments, Versions and Export ---- */
+.g-actions {
+  display: grid;
+  gap: 6px;
+}
+.g-three,
+.g-pair {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  gap: 6px;
+}
+.g-pair {
+  grid-template-columns: 1fr 1fr;
+}
+.g-three .btn {
+  padding: 0 4px;
+}
+.g-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+}
+.export-status {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,262 @@
+/* Glass: the timeline. It sits straight on the glass: no box, no lanes, one fill for every block and the lit one for what's
+   picked. Zooms and fades are drawn as ramps (ramp.ts). */
+.glass .transport {
+  position: static;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  height: 40px;
+  margin: 0;
+  padding: 0 16px 0 0;
+}
+.glass .transport-main {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: auto;
+}
+.glass .ptl-clock,
+.ptl-total {
+  min-width: 56px;
+  font: 500 13px/18px 'SF Pro Text', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--g-text);
+}
+.ptl-total {
+  font-weight: 400;
+  text-align: left;
+  color: var(--g-dim);
+}
+.glass .transport .icon-btn {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: var(--g-lit);
+  color: var(--g-ink);
+}
+.glass .transport .icon-btn svg {
+  width: 16px;
+  height: 16px;
+}
+.glass .transport :is(.ptl-rate, .ptl-busy) {
+  position: absolute;
+  margin-left: 220px;
+  padding: 0;
+  background: none;
+  color: var(--g-dim);
+}
+.glass .g-transport-side.icons-host {
+  justify-content: flex-end;
+  gap: 4px;
+}
+.glass .ptl-icons {
+  position: static;
+  display: flex;
+  flex-flow: row nowrap;
+  align-items: center;
+  gap: 4px;
+  margin-right: -6px;
+}
+.glass .ptl-icons .ptl-theme,
+.glass .tl-zoombar button {
+  display: grid;
+  place-items: center;
+  width: auto;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  color: var(--g-text);
+  opacity: 1;
+}
+.glass .ptl-icons .ptl-pref:not(.on) {
+  color: var(--g-dim);
+  opacity: 0.6;
+}
+.glass .ptl-icons :is(.ptl-theme, .tl-zoombar button):disabled {
+  opacity: 0.4;
+}
+.glass .tl-zoombar {
+  position: static;
+  gap: 0;
+  height: 28px;
+  margin-right: 8px;
+}
+.glass .tl-zoombar button.fit {
+  padding: 0 8px;
+}
+.glass .tl-zoombar input {
+  width: 80px;
+}
+.glass .work {
+  flex: 1;
+  min-height: 0;
+  margin-left: -16px;
+  padding: 0 16px 16px;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+.glass .timeline.ptl,
+.glass .timeline.ptl.light {
+  --gutter: 14px;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--g-text);
+}
+
+/* ---- The whole video, in one strip ---- */
+.g-over {
+  padding-top: 4px;
+}
+.g-over-strip {
+  position: relative;
+  display: flex;
+  height: 24px;
+  cursor: pointer;
+}
+.g-over-strip .ptl-thumb {
+  position: static;
+  flex: 1;
+  height: 24px;
+  opacity: 0.6;
+  background-position: center;
+  background-size: cover;
+}
+.g-over-view {
+  position: absolute;
+  inset: -3px auto -3px;
+  border: 2px solid var(--g-text);
+  border-radius: 4px;
+  pointer-events: none;
+}
+.g-over-head {
+  position: absolute;
+  inset: 0 auto;
+  width: 1px;
+  background: var(--g-text);
+  pointer-events: none;
+}
+.g-over-names {
+  position: relative;
+  height: 24px;
+}
+.g-over-names button {
+  position: absolute;
+  top: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 400 11px/16px 'SF Pro Text', system-ui, sans-serif;
+  white-space: nowrap;
+  color: var(--g-dim);
+  cursor: pointer;
+}
+
+/* ---- Rows ---- */
+.glass .ptl .tl-gutter {
+  left: -15px;
+}
+.glass .ptl .tl-lanename {
+  overflow: hidden;
+  font-size: 0;
+  color: var(--g-dim);
+}
+.glass .ptl .row-grip {
+  opacity: 0;
+  color: var(--g-dim);
+}
+.glass .ptl .tl-lanename:is(:hover, .lifted) .row-grip {
+  opacity: 1;
+}
+.glass .ptl .tl-back {
+  left: 16px;
+  z-index: 6;
+  height: 28px;
+  margin-top: -14px;
+  border-radius: 4px;
+  background: var(--g-lit);
+  color: var(--g-ink);
+}
+.glass .ptl .tl-lane,
+.glass .ptl .ov-row,
+.glass .ptl .tl-stripe {
+  background: none;
+  box-shadow: none;
+}
+.glass .ptl .ov-tracks.empty,
+.glass .ptl .ptl-drop-slot {
+  border: 1px dashed var(--g-dim);
+  border-radius: 4px;
+  color: var(--g-dim);
+  opacity: 0.6;
+}
+.glass .ptl .ptl-drop-slot:is(:hover, .on) {
+  background: var(--g-hover);
+  opacity: 1;
+}
+.glass .ptl-joins {
+  display: none;
+}
+.glass .ptl .tl-label {
+  border: 0;
+  padding: 0;
+  font: 400 11px/16px 'SF Pro Text', system-ui, sans-serif;
+  color: var(--g-dim);
+}
+.glass .ptl .tl-comment {
+  background: var(--g-text);
+}
+.glass .ptl .tl-playhead,
+.glass .ptl .tl-playhead::before {
+  background: var(--g-text);
+}
+.glass .ptl .tl-hover {
+  background: var(--g-dim);
+}
+.glass .ptl .tl-snap.hit {
+  background: var(--g-text);
+}
+.glass .ptl .tl-marker::before,
+.glass .ptl .tl-marker::after {
+  background: var(--g-dim);
+}
+.glass .ptl .tl-marker:is(:hover, .on)::before,
+.glass .ptl .tl-marker:is(:hover, .on)::after {
+  background: var(--g-text);
+}
+
+/* The time is at the top of the ruler and the flags at its foot, so neither covers the other. */
+.glass .ptl .tl-label {
+  top: 0;
+  bottom: auto;
+  margin-left: 9px;
+  transform: none;
+}
+.glass .ptl .tl-marker {
+  height: 11px;
+}
+.glass .ptl .tl-marker::after {
+  height: 6px;
+}
+.tight .tl-zoombar input {
+  display: none;
+}
+.tight .ptl-icons {
+  gap: 0;
+}
+.tight .tl-zoombar {
+  margin-right: 0;
+}

@@ -2,7 +2,6 @@
 // words (drag, Shift-click, Shift and the arrows) and press Delete to cut them. Cut words stay,
 // struck through, and can be put back. The logic is in transcript.ts, the words come from heard.ts.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Drill } from './Accordion'
 import type { ClipState } from './clipOps'
 import { useFind } from './FindBar'
 import { hear, useHeard, type Heard } from './heard'
@@ -375,7 +374,7 @@ export function TranscriptPanel(p: TranscriptProps) {
   )
   const status = said || (sel ? `${count(hi - lo + 1, 'word')} picked` : cutCount ? `${count(cutCount, 'word')} cut` : 'Pick words, then Delete to cut')
   const foot = items.length > 0 && (
-    <div className="tr-foot row-actions">
+    <div className="tr-foot">
       <span role="status">{status}</span>
       {sel && picked.cut > 0 && (
         <button type="button" onClick={() => change('back')}>
@@ -390,10 +389,19 @@ export function TranscriptPanel(p: TranscriptProps) {
     </div>
   )
   const { onBack } = p
-  const onEsc = () => (find.open ? find.close() : has ? setSel(null) : onBack())
+  const onEsc = useRef(() => {})
+  onEsc.current = () => (find.open ? find.close() : has ? setSel(null) : onBack())
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.glass-panel') && onEsc.current()
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [])
   return (
-    <Drill title="Transcript" onBack={onBack} onEsc={onEsc} aside={<>{find.button}{repeatBar}</>} head={find.bar} onHeadBack={find.close} foot={foot}>
-      {words}
-    </Drill>
+    <section className="words" aria-label="Transcript panel">
+      {find.bar}
+      {repeatBar}
+      <div className="dock-scroll">{words}</div>
+      {foot}
+    </section>
   )
 }

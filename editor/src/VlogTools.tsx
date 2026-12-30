@@ -40,7 +40,8 @@ const FILLS: { id: ClipFit; title: string; note: string }[] = [
 // How clips of another shape than the frame fill it (a clip can still pick its own).
 export function FillChoice(props: { fill: ClipFit; onFill: (f: ClipFit) => void }) {
   return (
-    <div className="row-actions fill-row">
+    <div className="fill-row">
+      <p className="g-row">Clips of another shape</p>
       <div className="chips" role="group" aria-label="How clips of another shape fill the frame" title="How clips of another shape fill the frame">
         {FILLS.map((x) => (
           <button key={x.id} className={props.fill === x.id ? 'on' : ''} title={x.note} onClick={() => props.onFill(x.id)}>

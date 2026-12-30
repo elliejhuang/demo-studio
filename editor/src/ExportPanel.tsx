@@ -122,14 +122,17 @@ export function ExportPanel(p: ExportPanelProps) {
     <div className="export-panel" role="dialog" aria-label="Export settings">
       {p.result}
       <Seg label="Where it's going" value={p.to} options={FOR} onPick={p.onTo} />
-      <div className="export-field">
-        <span className="export-label" id="export-files">
-          You'll get
-        </span>
-        <ul className="export-files" aria-labelledby="export-files">
+      <div>
+        <ul className="export-files" aria-label="What you'll get">
           {files.map((f) => (
             <li key={f}>
-              {f}
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 8.5 6.5 12 13 4.5" />
+              </svg>
+              <span>
+                {f.split(', ')[0]}
+                <span className="muted">{f.split(', ').slice(1).join(', ')}</span>
+              </span>
               {f.startsWith('Thumbnail') && <ThumbPreview name={p.name} at={p.at} save={p.save} frame={p.frame} />}
             </li>
           ))}
@@ -137,16 +140,10 @@ export function ExportPanel(p: ExportPanelProps) {
         {p.to === 'x' && !p.gif && p.total > X_FREE && <span className="chip-sub">Over 2:20, so X needs Premium to post it</span>}
       </div>
       <ExportChecks list={p.checks} onGo={p.onCheck} />
-      <button className="btn primary export-go" data-export-youtube onClick={p.onGo} title={`Makes: ${files.join('; ')}`}>
-        {goLabel(p.gif, p.width, p.to)}
-      </button>
-      <p className="export-where">Saves to the outputs folder on this Mac. Nothing is uploaded.</p>
       <div className={`export-more ${p.more ? 'open' : ''}`}>
         <button className="more-toggle" aria-expanded={p.more} onClick={() => p.onMore(!p.more)}>
-          <svg className="caret" viewBox="0 0 12 12" aria-hidden>
-            <path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          More
+          <span>More</span>
+          <span className="muted">{p.more ? 'Hide' : 'Show'}</span>
         </button>
         {p.more && (
           <div className="export-more-body">
@@ -217,6 +214,10 @@ export function ExportPanel(p: ExportPanelProps) {
           </div>
         )}
       </div>
+      <button className="btn primary export-go" data-export-youtube onClick={p.onGo} title={`Makes: ${files.join('; ')}`}>
+        {goLabel(p.gif, p.width, p.to)}
+      </button>
+      <p className="export-where">Saves to the outputs folder on this Mac. Nothing is uploaded.</p>
     </div>
   )
 }

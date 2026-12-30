@@ -1,0 +1,208 @@
+/* Glass: the one floating settings panel (GlassPanel.tsx), and the menus and cards that float the same way. */
+.glass-panel {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  width: 280px;
+  padding: 8px 12px 12px;
+  border-radius: 6px;
+  background: var(--g-panel);
+  backdrop-filter: var(--g-blur);
+  box-shadow: var(--g-edge);
+  color: var(--g-text);
+  animation: glass-in 0.16s var(--g-ease);
+}
+/* On light glass a field is a shade darker than its panel, not lighter. */
+.glass-light :is(.glass-panel, .style-pop, .ctx-menu, .status-pop, .swap-board, .help-pop, .g-notices) {
+  --g-fill: #1b171214;
+  --g-over: #1b171226;
+}
+@keyframes glass-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glass-panel {
+    animation: none;
+  }
+}
+.glass-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding-right: 24px;
+}
+.glass-head strong,
+.glass-panel .pop-head strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 13px/18px 'SF Pro Text', system-ui, sans-serif;
+  color: var(--g-text);
+}
+.glass-reset,
+.g-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--g-dim);
+  cursor: pointer;
+}
+.glass-reset:disabled {
+  opacity: 0;
+}
+.glass-close {
+  position: absolute;
+  top: 9px;
+  right: 6px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--g-text);
+  cursor: pointer;
+}
+.glass-body {
+  min-height: 0;
+  margin: 0 -12px;
+  padding: 0 12px;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+
+/* What used to be a pop-up of its own: the panel is its box now. */
+.glass-panel .tl-pop {
+  position: static;
+  display: block;
+  width: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  animation: none;
+}
+.glass-panel .tl-pop::before,
+.glass-panel .tl-pop::after {
+  content: none;
+}
+.glass-panel .pop-head {
+  position: static;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  margin: 0;
+  padding: 0 24px 0 0;
+  background: none;
+}
+.glass-panel p {
+  margin: 0;
+}
+
+/* ---- Menus and small cards ---- */
+.glass :is(.ctx-menu, .status-pop, .style-pop, .floating-card > *, .font-list, .help-pop, .swap-board) {
+  border: 0;
+  border-radius: 6px;
+  background: var(--g-panel);
+  backdrop-filter: var(--g-blur);
+  box-shadow: var(--g-edge);
+  font: 400 13px/18px 'SF Pro Text', system-ui, sans-serif;
+  color: var(--g-text);
+}
+.glass :is(.ctx-menu, .status-pop) {
+  display: flex;
+  flex-direction: column;
+  min-width: 188px;
+  padding: 6px;
+}
+.glass :is(.ctx-menu, .status-pop) button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 4px;
+  font: inherit;
+  white-space: nowrap;
+  color: var(--g-text);
+}
+.glass .ctx-chips {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  padding-left: 8px;
+}
+.glass .ctx-chips > span {
+  flex: 1;
+  padding-right: 16px;
+}
+.glass .ctx-chips button {
+  padding: 0 6px;
+}
+.glass .ctx-chips button.on {
+  background: var(--g-lit);
+  color: var(--g-ink);
+}
+.glass .ctx-menu button:focus-visible {
+  outline: none;
+  background: var(--g-fill);
+}
+.glass .ctx-sep {
+  height: 0;
+  margin: 4px 0;
+  border: 0;
+  background: none;
+}
+.glass :is(.ctx-menu, .status-pop) :is(kbd, .muted) {
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--g-dim);
+}
+.glass .ctx-menu button:disabled {
+  opacity: 0.45;
+}
+.glass .toast,
+.glass .notice {
+  border: 0;
+  border-radius: 6px;
+  background: var(--g-panel);
+  backdrop-filter: var(--g-blur);
+  box-shadow: var(--g-edge);
+  font: 400 13px/18px 'SF Pro Text', system-ui, sans-serif;
+  color: var(--g-text);
+}
+.glass .toast-act {
+  border-radius: 4px;
+  background: var(--g-fill);
+  color: var(--g-text);
+}
+@media (hover: hover) {
+  .glass :is(.ctx-menu, .status-pop) button:not(:disabled):hover,
+  .glass-close:hover {
+    background: var(--g-hover);
+  }
+  .glass-reset:not(:disabled):hover,
+  .g-link:hover {
+    color: var(--g-text);
+  }
+}

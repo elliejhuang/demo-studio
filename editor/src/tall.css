@@ -1,3 +1,5 @@
+/* In a layer, so the Glass look (glass*.css, which isn't) always comes after it. */
+@layer studio {
 /* A window taller than 900px (tallLayout.ts). All of it works out to nothing at 900 and below. */
 /* The room under the timeline closes up from 40px to 16px, and the editor reaches the bottom of the window.
    It eases in over the first 100px so a short timeline's box doesn't jump. */
@@ -18,4 +20,5 @@ body main:has(> .preview) {
 .preview.tall:not(.sides) > .work > .style-narrow,
 .preview.tall:not(.sides) > .work > .edit-settings:has([aria-expanded='true']) {
   order: -1;
+}
 }

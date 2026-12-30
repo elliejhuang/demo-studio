@@ -1,0 +1,152 @@
+/* Glass: the transcript, in the dock on the right. */
+.g-dock .words {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.g-dock .tr-find {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 4px 0 8px;
+  border-radius: 4px;
+  background: var(--g-fill);
+}
+.g-dock .tr-find:focus-within {
+  outline: 2px solid var(--g-text);
+}
+.g-dock .tr-find input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  outline: none;
+}
+.g-dock .tr-find > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.g-dock .tr-find-count {
+  flex: none;
+  color: var(--g-dim);
+}
+.g-dock :is(.tr-find, .tr-repeats) button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+}
+.g-dock :is(.tr-find, .tr-repeats) button svg {
+  width: 10px;
+  height: 6px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.g-dock :is(.tr-find, .tr-repeats) button:disabled {
+  opacity: 0.4;
+}
+.g-dock .tr-repeats {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 4px;
+}
+.g-dock .tr-repeats > span {
+  flex: 1;
+}
+.g-dock .transcript {
+  padding-bottom: 16px;
+  outline: none;
+  user-select: none;
+  cursor: text;
+}
+.g-dock .tr-clip {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 0 2px;
+  color: var(--g-dim);
+}
+.g-dock .tr-clip > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.g-dock .tr-note {
+  flex: none;
+}
+.g-dock .tr-state {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding: 6px 0;
+}
+.g-dock .tr-para {
+  padding: 5px 0 9px;
+  content-visibility: auto;
+}
+.g-dock .tr-time {
+  display: block;
+  color: var(--g-dim);
+  font-variant-numeric: tabular-nums;
+}
+.g-dock .tr-words {
+  line-height: 20px;
+}
+.g-dock .tr-words span {
+  padding: 2px 0;
+  border-radius: 2px;
+}
+.g-dock .tr-words span[data-rep] {
+  text-decoration: underline dotted 1px;
+  text-underline-offset: 3px;
+}
+.g-dock .tr-words span.cut {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.g-dock .tr-words span[aria-current] {
+  box-shadow: 0 0 0 1px var(--g-text);
+}
+.g-dock .tr-words span[aria-selected='true'] {
+  background: var(--g-lit);
+  color: var(--g-ink);
+}
+.g-dock .transcript.keys .caret {
+  outline: 2px solid var(--g-text);
+}
+.g-dock .tr-fold {
+  display: block;
+  padding: 4px 0;
+  color: var(--g-dim);
+}
+.g-dock :is(.tr-foot, .tr-state) button {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 4px;
+  background: var(--g-fill);
+}
+.g-dock .tr-foot {
+  display: flex;
+  align-items: center;
+  min-height: 58px;
+}
+.g-dock .tr-foot > span {
+  flex: 1;
+}
+.g-dock .tr-foot button:last-child {
+  background: var(--g-lit);
+  color: var(--g-ink);
+}

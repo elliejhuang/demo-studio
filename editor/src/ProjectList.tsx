@@ -1,7 +1,9 @@
 // The sidebar's project list: each project with a small picture of it, and folders that open and
 // close like a drop-down. A project goes into a folder by dragging it there or from its right-click menu.
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { cleanFolders, folderOf, freeName, groupProjects, moveProject, type Folder } from './folders'
+import { GlassIcon } from './glassIcons'
 import { Thumb, type ProjectEntry } from './ProjectThumb'
 import './projectlist.css'
 
@@ -20,6 +22,7 @@ function readClosed(): string[] {
 type Menu = { kind: 'project' | 'folder'; id: string; x: number; y: number }
 
 interface Props {
+  folderHost: HTMLElement | null // where New folder is drawn, beside Import
   projects: ProjectEntry[]
   selected: string | null
   onSelect: (name: string) => void
@@ -28,7 +31,7 @@ interface Props {
   onError: (message: string | null) => void
 }
 
-export function ProjectList({ projects, selected, onSelect, onRename, onRemove, onError }: Props) {
+export function ProjectList({ folderHost, projects, selected, onSelect, onRename, onRemove, onError }: Props) {
   const [folders, setFolders] = useState<Folder[]>([])
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false) // the list still shows, without folders
@@ -193,7 +196,7 @@ export function ProjectList({ projects, selected, onSelect, onRename, onRemove, 
         ) : (
           <button
             className="pick"
-            title={`${n}. Double-click to rename. Right-click for more. Drag into a folder.`}
+            title={`${n}${p.clips > 1 ? ` (${p.clips} clips)` : ''}. Double-click to rename. Right-click for more. Drag into a folder.`}
             aria-haspopup="menu"
             aria-current={n === selected ? 'true' : undefined}
             draggable
@@ -211,10 +214,7 @@ export function ProjectList({ projects, selected, onSelect, onRename, onRemove, 
             onContextMenu={openMenu('project', n)}
           >
             <Thumb p={p} />
-            <span className="pick-text">
-              <span className="pick-name">{n}</span>
-              {p.clips > 1 && <span className="clip-count">{p.clips} clips</span>}
-            </span>
+            <span className="pick-name">{n}</span>
           </button>
         )}
       </li>
@@ -240,14 +240,14 @@ export function ProjectList({ projects, selected, onSelect, onRename, onRemove, 
 
   return (
     <>
-      <div className="projects-head">
-        <h2>Projects</h2>
-        <button className="side-toggle new-folder" disabled={!ready} onClick={() => addFolder()} aria-label="New folder" title="New folder">
-          <svg viewBox="0 0 20 20" aria-hidden>
-            <path d="M2.75 6.25a2 2 0 0 1 2-2h2.6l1.8 2h6.1a2 2 0 0 1 2 2v5.5a2 2 0 0 1-2 2H4.75a2 2 0 0 1-2-2zM10 8.75v4.5M7.75 11h4.5" />
-          </svg>
-        </button>
-      </div>
+      {folderHost &&
+        createPortal(
+          <button className="btn new-folder" disabled={!ready} onClick={() => addFolder()} aria-label="New folder">
+            <GlassIcon n="plus" />
+            New folder
+          </button>,
+          folderHost,
+        )}
       {projects.length === 0 && <p className="muted">Your projects will show up here.</p>}
       <ul className={over === '' && dragging && folderOf(folders, dragging) ? 'drop-out' : undefined} {...target('')}>
         {/* Nothing until the folders are in, so the rows don't jump when they land. */}

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FirstRun } from './FirstRun'
 import { importFile, MEDIA_ACCEPT, MEDIA_HINT, pickMedia } from './importing'
-import { HelpGlyph, HelpPopover } from './HelpPopover'
+import { GlassIcon } from './glassIcons'
+import { BOTH_SIDES } from './glassPlace'
+import { HelpPopover } from './HelpPopover'
 import { Preview } from './Preview'
 import { ProjectList } from './ProjectList'
 import type { ProjectEntry } from './ProjectThumb'
@@ -60,16 +62,6 @@ function ExportView({ name }: { name: string }) {
 
 const SIDEBAR_KEY = 'demo-studio:sidebar'
 
-// The sidebar's fold button: a panel with its left column, as in most Mac apps.
-function SidebarIcon() {
-  return (
-    <svg viewBox="0 0 20 20" aria-hidden>
-      <rect x="2.75" y="4.25" width="14.5" height="11.5" rx="2.5" />
-      <path d="M7.75 4.5v11" />
-    </svg>
-  )
-}
-
 export default function App() {
   const exportName = new URLSearchParams(window.location.search).get('export')
   if (exportName) return <ExportView name={exportName} />
@@ -104,6 +96,7 @@ function Studio() {
     const r = e.currentTarget.getBoundingClientRect()
     setHelp((h) => (h ? null : r))
   }
+  const [folderHost, setFolderHost] = useState<HTMLElement | null>(null) // where the list puts New folder
   const [sideOpen, setSideOpen] = useState(() => {
     try {
       return localStorage.getItem(SIDEBAR_KEY) !== 'closed'
@@ -275,20 +268,24 @@ function Studio() {
     }
   }, [selected])
 
+  // The one button that opens and closes the projects, in the same spot either way: at the top of the list, or of the tools.
+  const projectsButton = (
+    <button className={`btn side-toggle${listOpen ? ' on' : ''}`} onClick={toggleSide} aria-label={listOpen ? 'Hide the project list' : 'Show the project list'} aria-expanded={listOpen} title={listOpen ? 'Hide projects' : 'Show projects'}>
+      <GlassIcon n="side" />
+      Projects
+    </button>
+  )
+  const helpButton = (
+    <button type="button" className="g-icon-btn help-btn" onClick={toggleHelp} aria-label="How it works" aria-haspopup="dialog" aria-expanded={!!help} title="How it works">
+      <GlassIcon n="help" />
+    </button>
+  )
+  const open = !!loaded && !!selected && loadedFor === selected
   return (
     <div className={`app ${listOpen && !folded ? '' : 'side-closed'}${folded && listOpen ? ' side-over' : ''}`}>
-      {(!listOpen || folded) && (
-        <div className="side-rail">
-          <button className="side-toggle" onClick={toggleSide} aria-label="Show the project list" aria-expanded={false} title="Show projects">
-            <SidebarIcon />
-          </button>
-          <button className="side-toggle help-btn" onClick={toggleHelp} aria-label="How it works" aria-haspopup="dialog" aria-expanded={!!help} title="How it works">
-            <HelpGlyph />
-          </button>
-        </div>
-      )}
       <aside
-        className={dropping ? 'dropping' : ''}
+        className={`projects${dropping ? ' dropping' : ''}`}
+        aria-label="Projects"
         hidden={!listOpen}
         onDragOver={(e) => {
           if (![...e.dataTransfer.types].includes('Files')) return
@@ -304,20 +301,20 @@ function Studio() {
           if (e.dataTransfer.files.length && !importing) void importVideos(e.dataTransfer.files)
         }}
       >
-        <div className="side-head">
-          <h1>Demo Studio</h1>
-          <button className="side-toggle" onClick={toggleSide} aria-label="Hide the project list" aria-expanded title="Hide projects">
-            <SidebarIcon />
+        <div className="side-head">{projectsButton}</div>
+        <div className="side-tools">
+          <button
+            className="btn import-btn"
+            disabled={!!importing}
+            onClick={() => fileInput.current?.click()}
+            title="Bring in videos, or images as 10-second stills you can zoom and trim. Pick several (up to 50) to make one project with a clip for each. You can also drop files here."
+          >
+            <GlassIcon n="import" />
+            {importing ? 'Importing…' : 'Import'}
           </button>
+          <span className="new-folder-host" ref={setFolderHost} />
         </div>
-        <button
-          className="import-btn"
-          disabled={!!importing}
-          onClick={() => fileInput.current?.click()}
-          title="Bring in videos, or images as 10-second stills you can zoom and trim. Pick several (up to 50) to make one project with a clip for each. You can also drop files here."
-        >
-          {importing ? `Importing ${importing}…` : 'Import media'}
-        </button>
+        {importing && <p className="side-note" role="status">{importing}</p>}
         <input
           ref={fileInput}
           type="file"
@@ -329,17 +326,18 @@ function Studio() {
             e.target.value = ''
           }}
         />
-        <ProjectList projects={projects} selected={selected} onSelect={(n) => (setSelected(n), setPeek(false))} onRename={rename} onRemove={(n) => void remove(n)} onError={setRenameError} />
+        <ProjectList folderHost={folderHost} projects={projects} selected={selected} onSelect={(n) => (setSelected(n), setPeek(false))} onRename={rename} onRemove={(n) => void remove(n)} onError={setRenameError} />
         {renameError && <p className="side-error">{renameError}</p>}
-        <div className="side-foot">
-          <button className="help-link" onClick={toggleHelp} aria-haspopup="dialog" aria-expanded={!!help}>
-            <HelpGlyph />
-            How it works
-          </button>
-        </div>
       </aside>
       {help && <HelpPopover from={help} onClose={() => setHelp(null)} />}
       <main>
+        {/* Until a project is open there's no left column for these to sit in. */}
+        {!open && (
+          <div className="g-bare">
+            {(!listOpen || folded) && projectsButton}
+            {helpButton}
+          </div>
+        )}
         {error && <p className="error">{error}</p>}
         {listed && !projects.length && <FirstRun importing={importing} onPick={() => fileInput.current?.click()} onFiles={(f) => void importVideos(f)} />}
         {loaded && selected && loadedFor === selected && (
@@ -349,6 +347,10 @@ function Studio() {
                 name={selected}
                 media={loaded.media}
                 saved={loaded.saved}
+                projectsButton={!listOpen || folded ? projectsButton : undefined}
+                helpButton={helpButton}
+                listOpen={listOpen && !folded}
+                onDockOpen={() => window.innerWidth < BOTH_SIDES && setSideOpen(false)}
                 onProjectsChanged={() => void refresh().catch(() => null)}
                 title={
                   titleEditing ? (

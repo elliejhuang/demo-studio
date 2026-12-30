@@ -37,5 +37,5 @@ export function useSwapShot<D extends { clips: ClipState[]; edit: ProjectEdit }>
   const { clips } = o.live.current.doc
   const clip = open && clips.find((c) => c.id === open.id)
   const board = clip && <SwapBoard clip={clip} clips={clips} {...o.video(clip.media)} anchor={() => document.querySelector<HTMLElement>(`.ptl-clip[data-key="${CSS.escape(clip.id)}"], .ptl-clip[data-key^="${CSS.escape(clip.id)}#"]`) ?? undefined} onPick={pick} onClose={close} />
-  return { items, board }
+  return { items, board, close }
 }

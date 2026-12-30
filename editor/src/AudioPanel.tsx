@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { addMusicAt, BUILTIN_SOUNDS, musicAt, type AudioEngine, type ClickSound, type LibraryItem, type SoundId } from './audio'
 import type { ProjectEdit } from './types'
+import { Row } from './StyleBits'
 import { Toggle } from './ui'
 
 interface SearchResult {
@@ -16,9 +17,8 @@ interface SearchResult {
 
 type Kind = 'music' | 'sound'
 
-// Voice (one press each: every clip's talking at one loudness, music that fades out as you start
-// talking), then three rows: Clicks (a sound on every click), Music (the track at the playhead; Add at playhead
-// starts another there, crossfading from the one before) and Sounds
+// Three parts, one shown at a time (`only`): Clicks (a sound on every click), Music (the track at the playhead; Add at
+// playhead starts another there, crossfading from the one before) and Sounds
 // (ones you've added, to put at the playhead). "Find music" and "Find sounds" turn into a search
 // box in their row, with the results listed under it: free Creative Commons audio from the web.
 // Audio files dropped on a row go into that row's list. Each clip's own sound is in its settings
@@ -54,8 +54,8 @@ export function AudioPanel(props: {
   onPlaceSound?: (sound: SoundId) => void
   // Bumped by the Music row of the Edit list: opens the music search, focused.
   findN?: number
-  // One press each, for the whole video (useVoiceTools.ts). Null when no clip has sound.
-  voice?: { busy: string | null; even: () => Promise<void>; music: () => Promise<void> } | null
+  // Which part the floating panel shows: each has its own tool in the Sound group.
+  only: 'clicks' | 'music' | 'sounds'
 }) {
   const { edit, setEdit, library, engine } = props
   // Which search is open: in the Music row or in the Sounds row.
@@ -257,6 +257,9 @@ export function AudioPanel(props: {
   )
 
   const cs = props.clicks
+  // The songs in this video first, then the rest.
+  const used = new Set(edit.music.map((m) => m.sound))
+  const ordered = [...music].sort((a, b) => Number(used.has(`library/${b.file}`)) - Number(used.has(`library/${a.file}`)))
 
   // "Find music" / "Find sounds", which becomes the search box in the same place.
   const finder = (k: Kind) =>
@@ -345,7 +348,7 @@ export function AudioPanel(props: {
   // Dropped files go into the row they land on (else the open search's, else Music).
   const kindAt = (target: EventTarget | null): Kind => {
     const el = (target as Element | null)?.closest?.('[data-kind]')
-    return (el?.getAttribute('data-kind') as Kind | null) ?? finding ?? 'music'
+    return (el?.getAttribute('data-kind') as Kind | null) ?? finding ?? (props.only === 'sounds' ? 'sound' : 'music')
   }
 
   return (
@@ -367,9 +370,6 @@ export function AudioPanel(props: {
         void importFiles(e.dataTransfer.files, k)
       }}
     >
-      <div className="panel-head">
-        <h3>Audio</h3>
-      </div>
       <input
         ref={fileRef}
         type="file"
@@ -379,29 +379,13 @@ export function AudioPanel(props: {
         onChange={(e) => void importFiles(e.target.files, importKind.current).then(() => (e.target.value = ''))}
       />
 
-      {props.voice && (
+      {props.only === 'clicks' && !cs && <p className="muted small">No clicks in these recordings.</p>}
+      {props.only === 'clicks' && cs && (
         <div className="audio-sec">
-          <div className="audio-row">
-            <span className="audio-label">Voice</span>
-            <button className="reset-btn" disabled={!!props.voice.busy} onClick={() => void props.voice!.even()} title="Sets each clip's volume so your voice is as loud in all of them">
-              {props.voice.busy === 'even' ? 'Listening…' : 'Even out'}
-            </button>
-            {edit.music.length > 0 && (
-              <button className="reset-btn" disabled={!!props.voice.busy} onClick={() => void props.voice!.music()} title="Each track plays in full, then fades out as you start talking">
-                {props.voice.busy === 'music' ? 'Listening…' : 'Fade music'}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {cs && (
-        <div className="audio-sec">
-          <div className="audio-row">
-            <span className="audio-label">Clicks</span>
-            <Toggle hideLabel on={cs.on} mixed={cs.onMixed} label="A sound on every click" onChange={(on) => props.setClicks({ on })} />
-            {(cs.on || cs.onMixed) && (
-              <>
+          <Toggle on={cs.on} mixed={cs.onMixed} label="Play on every click" onChange={(on) => props.setClicks({ on })} />
+          {(cs.on || cs.onMixed) && (
+            <>
+              <Row label="Sound">
                 <select className="select" aria-label="Click sound" value={cs.soundMixed ? '' : cs.sound} onChange={(e) => e.target.value && props.setClicks({ sound: e.target.value })}>
                   {cs.soundMixed && (
                     <option value="" disabled>
@@ -410,46 +394,71 @@ export function AudioPanel(props: {
                   )}
                   {soundOptions}
                 </select>
-                <VolumeChips value={cs.volumeMixed ? NaN : cs.volume} onChange={(volume) => props.setClicks({ volume })} />
-                <PlayButton on={playingUrl === cs.sound} onClick={() => audition(cs.sound)} />
-              </>
-            )}
-          </div>
+              </Row>
+              <VolumeChips value={cs.volumeMixed ? NaN : cs.volume} onChange={(volume) => props.setClicks({ volume })} />
+              <button className="g-wide" onClick={() => audition(cs.sound)}>
+                {playingUrl === cs.sound ? 'Stop' : 'Listen'}
+              </button>
+            </>
+          )}
         </div>
       )}
 
+      {props.only === 'music' && (
       <div className={`audio-sec ${dropKind === 'music' ? 'drop-on' : ''}`} data-kind="music">
-        <div className="audio-row">
-          <span className="audio-label">Music</span>
-          <select className="select" aria-label="Music at the playhead" value={curMusic?.sound ?? ''} onChange={(e) => pickMusic(e.target.value || null)}>
-            <option value="">None</option>
-            {music.map((m) => (
-              <option key={m.file} value={`library/${m.file}`}>
-                {m.title}
-              </option>
-            ))}
-          </select>
-          {curMusic && props.time > curMusic.start + 0.5 && (
-            <button className="reset-btn" onClick={musicHere} title="Start another track here. The one before crossfades into it over 2 seconds.">
-              Add at playhead
-            </button>
-          )}
-          {curMusic && (
+        <div className="audio-row g-pair">
+          {finder('music')}
+          {finding !== 'music' && importButton('music')}
+        </div>
+        {music.length > 0 && finding !== 'music' && (
+          <ul className="audio-list mine" aria-label="Your music">
+            {ordered.map((m) => {
+              const id = `library/${m.file}`
+              const here = curMusic?.sound === id
+              return (
+                <li key={m.file}>
+                  <PlayButton on={playingUrl === id} onClick={() => audition(id)} />
+                  <div className="audio-meta">
+                    <span className="audio-title">{m.title}</span>
+                    <span className="muted">
+                      {fmt(m.duration)}
+                      {m.credit ? ' · needs credit' : ''}
+                    </span>
+                  </div>
+                  <button
+                    className={here ? 'reset-btn on' : 'reset-btn'}
+                    aria-pressed={here}
+                    aria-label={here ? `Take out ${m.title}` : `Use ${m.title}`}
+                    title={here ? 'Plays at the playhead. Press to take it out.' : 'Play this one at the playhead'}
+                    onClick={() => pickMusic(here ? null : id)}
+                  >
+                    {here ? 'In use' : 'Use'}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        {curMusic && finding !== 'music' && (
+          <div className="g-pair">
+            {props.time > curMusic.start + 0.5 && (
+              <button className="reset-btn" onClick={musicHere} title="Start another track here. The one before crossfades into it over 2 seconds.">
+                Add at playhead
+              </button>
+            )}
             <button className="reset-btn" onClick={() => props.onSelectMusic(curMusic.id)} title="Volume, fades and where the track starts">
               Adjust
             </button>
-          )}
-          {finder('music')}
-          {importButton('music')}
-        </div>
+          </div>
+        )}
         {below('music')}
       </div>
+      )}
 
+      {props.only === 'sounds' && (
       <div className={`audio-sec ${dropKind === 'sound' ? 'drop-on' : ''}`} data-kind="sound">
-        <div className="audio-row">
-          <span className="audio-label">Sounds</span>
+        <div className="audio-row g-pair">
           {finder('sound')}
-          {/* The open search takes the whole line: beside it, this button wrapped onto a second one. */}
           {finding !== 'sound' && importButton('sound')}
         </div>
         {below('sound')}
@@ -495,6 +504,7 @@ export function AudioPanel(props: {
           </ul>
         )}
       </div>
+      )}
     </section>
   )
 }

@@ -1,0 +1,335 @@
+/* Glass: the buttons, fields and switches, the same everywhere. */
+.glass .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: auto;
+  height: 28px;
+  min-width: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--g-fill);
+  box-shadow: none;
+  font: 400 13px/18px 'SF Pro Text', system-ui, sans-serif;
+  white-space: nowrap;
+  color: var(--g-text);
+  cursor: pointer;
+}
+.glass .btn.primary,
+.glass .btn.on {
+  background: var(--g-lit);
+  color: var(--g-ink);
+}
+.glass .btn.primary {
+  height: 30px;
+  font-weight: 500;
+}
+.glass .btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+@media (hover: hover) {
+  .glass .btn:not(.primary, .on, :disabled):hover {
+    background: var(--g-over);
+  }
+}
+
+/* ---- Small buttons, and choices side by side ---- */
+.glass :is(.reset-btn, .pop-actions button, .g-wide, .text-reset, .preset, .icon-toggle, .play-mini) {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--g-fill);
+  box-shadow: none;
+  font: 400 13px/18px 'SF Pro Text', system-ui, sans-serif;
+  color: var(--g-text);
+  cursor: pointer;
+}
+.glass :is(.reset-btn, .pop-actions button):is(.primary, .on) {
+  background: var(--g-lit);
+  color: var(--g-ink);
+}
+.glass .reset-btn.danger {
+  background: var(--g-lit);
+  color: var(--g-ink);
+}
+.glass :is(.reset-btn, .pop-actions button, .g-wide):disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.glass .pop-actions {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  border: 0;
+}
+.glass .pop-actions button,
+.g-wide {
+  flex: 1;
+  width: 100%;
+}
+.glass .g-wide.pauses-go {
+  margin-top: 6px;
+  background: var(--g-lit);
+  color: var(--g-ink);
+}
+.glass :is(.tabs.seg, .chips) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  width: auto;
+  min-height: 28px;
+  margin: 3px 0;
+  padding: 2px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--g-fill);
+}
+.glass :is(.tabs.seg, .chips) > button {
+  flex: 1 1 auto;
+  height: 24px;
+  min-width: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  box-shadow: none;
+  font: 400 13px/18px 'SF Pro Text', system-ui, sans-serif;
+  text-align: center;
+  white-space: nowrap;
+  color: var(--g-text);
+  cursor: pointer;
+}
+.glass :is(.tabs.seg, .chips) > button.on {
+  background: var(--g-lit);
+  color: var(--g-ink);
+}
+.glass .chips > .chip-label {
+  flex: none;
+  align-self: center;
+  width: 100px;
+  padding: 0 6px;
+}
+
+/* ---- Rows: the name on the left, the control on the right ---- */
+.glass .field.row,
+.glass .g-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+  margin: 0;
+  padding: 0;
+  font: 400 13px/18px 'SF Pro Text', system-ui, sans-serif;
+  color: var(--g-text);
+}
+.glass .field.row > span:first-child {
+  flex: none;
+  width: 96px;
+  font: inherit;
+  color: var(--g-dim);
+}
+.glass .field.row > .ctl {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.glass input[type='range'] {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  width: 80px;
+  height: 20px;
+  margin: 0;
+  background: linear-gradient(var(--g-text), var(--g-text)) left / var(--p, 0%) 2px no-repeat, linear-gradient(var(--g-over), var(--g-over)) left / 100% 2px no-repeat;
+  accent-color: var(--g-text);
+  cursor: pointer;
+}
+.glass input[type='range']::-webkit-slider-runnable-track {
+  height: 14px;
+  background: none;
+}
+.glass input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 6px;
+  height: 14px;
+  margin: 0;
+  border: 0;
+  border-radius: 2px;
+  background: var(--g-text);
+  box-shadow: none;
+}
+.glass.glass-light input[type='range'] {
+  --g-over: #1b171240;
+}
+.glass .numbox {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  width: 56px;
+  height: 24px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  box-shadow: none;
+  color: var(--g-text);
+}
+.glass .numbox input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 400 13px/18px 'SF Pro Text', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: inherit;
+  outline: none;
+}
+.glass .numbox .unit {
+  white-space: pre;
+  font: inherit;
+  color: inherit;
+}
+.glass .numbox:is(:hover, :focus-within),
+.glass .numbox.pre {
+  background: var(--g-fill);
+}
+.glass :is(select, .select, .font-btn, input:is([type='text'], [type='search'], [type='number'], :not([type]))):not([hidden], .numbox input, .audio-search input, .tr-find input, .caption-find input, .pop-time-box input) {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background-color: var(--g-fill);
+  box-shadow: none;
+  font: 400 13px/18px 'SF Pro Text', system-ui, sans-serif;
+  color: var(--g-text);
+}
+.glass textarea {
+  height: auto;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--g-fill);
+  box-shadow: none;
+  font: 400 13px/18px 'SF Pro Text', system-ui, sans-serif;
+  color: var(--g-text);
+}
+.glass .glass-panel select {
+  appearance: none;
+  padding-right: 24px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23fff' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5l3 3 3-3'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+}
+.glass.glass-light .glass-panel select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%231b1712' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5l3 3 3-3'/%3E%3C/svg%3E");
+}
+.glass option,
+.glass optgroup {
+  background: Canvas;
+  color: CanvasText;
+}
+.glass ::placeholder {
+  color: var(--g-dim);
+}
+.glass .toggle {
+  display: flex;
+  align-items: center;
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 400 13px/18px 'SF Pro Text', system-ui, sans-serif;
+  color: var(--g-dim);
+  cursor: pointer;
+}
+.glass .toggle .knob {
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 16px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--g-over);
+  box-shadow: none;
+}
+.glass .toggle .knob::after {
+  content: '';
+  position: absolute;
+  inset: 2px auto 2px 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: none;
+  transform: none;
+  transition: transform 0.16s var(--g-ease);
+}
+.glass .toggle.on .knob {
+  background: var(--g-lit);
+}
+.glass .toggle.on .knob::after {
+  background: var(--g-ink);
+  transform: translateX(12px);
+}
+.glass .toggle.mixed .knob::after {
+  transform: translateX(6px);
+}
+.glass :is(.muted, .small.muted, .count) {
+  color: var(--g-dim);
+}
+.glass .small {
+  font-size: 12px;
+}
+.glass .bad,
+.glass .error {
+  color: var(--g-bad);
+}
+.glass .status-quiet {
+  display: flex;
+  position: relative;
+  flex: 0 10 auto;
+  min-width: 44px;
+  margin-right: -4px;
+}
+.glass .status-btn {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  height: 22px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font: 400 13px/22px 'SF Pro Text', system-ui, sans-serif;
+  white-space: nowrap;
+  color: var(--g-dim);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .glass :is(.reset-btn, .pop-actions button:not(.on), .g-wide:not(.pauses-go)):not(:disabled, .primary, .danger):hover {
+    background: var(--g-over);
+  }
+  .glass :is(.tabs.seg, .chips) > button:not(.on):hover {
+    background: var(--g-hover);
+  }
+}
+.glass :is(button, input, select, textarea, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--g-text);
+  outline-offset: 1px;
+}
