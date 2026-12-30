@@ -105,6 +105,12 @@ try {
     const r = await page.locator('.mask-pop .shape-chips').evaluate((e) => { const p = e.closest('.mask-pop').getBoundingClientRect(); return [...e.children].every((b) => { const x = b.getBoundingClientRect(); return x.right <= p.right && x.left >= p.left }) })
     ok('the shapes fit the pop-up in a small window', r, r)
   })
+  await step('a new blur', async () => {
+    await load([], 1900, 1050); await page.locator('[data-tool="blur"]').click(); await page.locator('.mask.on .mask-hit').waitFor(); await page.waitForTimeout(400)
+    const [a, b] = [await page.locator('.mask.on .mask-hit').boundingBox(), await page.locator('.glass-panel').boundingBox()]
+    const over = Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y))
+    ok('the settings open clear of a blur you just added', a.width > 20 && over === 0, `box ${Math.round(a.x)} to ${Math.round(a.x + a.width)}, panel ${Math.round(b.x)} to ${Math.round(b.x + b.width)}, ${Math.round(over)}px² shared`)
+  })
   ok('no page errors', !errors.length, errors.join(' | ') || 'none')
 } catch (e) { ok('ran to the end', false, String(e.message).split('\n').slice(0, 3).join(' | ')) } finally {
   await browser?.close(); vite?.kill()

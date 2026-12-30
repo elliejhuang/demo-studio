@@ -6,8 +6,9 @@ import { createPortal } from 'react-dom'
 import { place, type Rect } from './glassPlace'
 import { GlassIcon, type IconName } from './glassIcons'
 
-// What is being changed on the video, so the panel can keep off it.
-const ON_VIDEO = '.ov.on, .edit-area .box-handles, .mask.on, .aim-cross, .pin.on'
+// What is being changed on the video, so the panel can keep off it. (A blur or spotlight's own box: a spotlight's layer is the
+// whole picture.)
+const ON_VIDEO = '.ov.on, .edit-area .box-handles, .mask.on .mask-hit, .aim-cross, .pin.on'
 const rectOf = (el: Element | null | undefined): Rect | null => {
   const r = el?.getBoundingClientRect()
   return r && r.width + r.height > 0 ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null
@@ -62,6 +63,16 @@ export function GlassPanel(p: {
     }
     put()
     const again = () => ((first = true), put())
+    // Something just added is hidden until the paint loop's next turn, so it has no size to keep off yet: placed again once it
+    // does, while the panel is still fading in.
+    let tries = 0
+    let soon = 0
+    const settle = () => {
+      const things = [...document.querySelectorAll(ON_VIDEO)]
+      if (things.length && !things.some(rectOf) && tries++ < 6) soon = requestAnimationFrame(settle)
+      else if (tries) again()
+    }
+    settle()
     const ro = new ResizeObserver(put)
     const inner = el.querySelector('.glass-body > *')
     if (inner) ro.observe(inner)
@@ -71,6 +82,7 @@ export function GlassPanel(p: {
     if (stage) so.observe(stage)
     window.addEventListener('resize', again)
     return () => {
+      cancelAnimationFrame(soon)
       ro.disconnect()
       so.disconnect()
       window.removeEventListener('resize', again)
