@@ -1378,6 +1378,7 @@ async function main() {
     }
   } finally {
     try {
+      await context?.unrouteAll({ behavior: 'ignoreErrors' }) // a request still on its way would throw as the browser closes
       await browser?.close()
     } catch {
       // ignore
