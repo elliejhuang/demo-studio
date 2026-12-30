@@ -146,6 +146,9 @@
   font: 400 11px/15px 'SF Pro Text', system-ui, sans-serif;
   color: #fff;
 }
+.glass .ptl .ptl-len.out {
+  top: 5px;
+}
 .glass .ptl .ptl-more {
   border-radius: 4px;
 }

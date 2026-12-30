@@ -156,7 +156,7 @@ const checks = [
     const bad = each([RICH, SPARSE, VERTICAL], [1100, 1400], (m, n, w, h) => { const g = m.seen - data[n][w][900].seen, need = T.share * (h - 900); return g < need && !m.rows ? `+${g.toFixed(0)} < ${need.toFixed(0)}` : '' })
     return [bad.length === 0, verdict(bad, 'every size')]
   }],
-  // 29 Dec (Glass): with both at their biggest, what's left is plain glass under the timeline. Her layout keeps the tools beside the video at any height.
+  // 29 Dec (Glass): with both at their biggest, what's left is plain glass under the timeline. The layout keeps the tools beside the video at any height.
   ['No dead strip', `at 1100 and 1400, ≤${T.stripMax}px empty at the bottom, unless the video and the rows are at their biggest`, async () => {
     const bad = each([RICH, SPARSE, VERTICAL], [1100, 1400], (m) => (m.strip > T.stripMax && !(m.full && m.rows) ? `${m.strip.toFixed(0)}px` : ''))
     return [bad.length === 0, verdict(bad, 'none')]

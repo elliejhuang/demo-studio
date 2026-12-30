@@ -427,7 +427,7 @@ const checks = []
 const check = (id, name, target, run, opts = {}) => checks.push({ id, name, target, run, ...opts })
 
 // Group A: a fresh project, nothing changes.
-check(4, 'Row heights and label sizes', 'clips row 80-120px (taller since 17 Dec, like iMovie); lanes <=44px (was 40; 29 Dec, Glass: the zoom ramp is 44 in her mockup); labels >=11px', async () => {
+check(4, 'Row heights and label sizes', 'clips row 80-120px (taller since 17 Dec, like iMovie); lanes <=44px (was 40; 29 Dec, Glass: the zoom ramp is 44 in the mockup); labels >=11px', async () => {
   const m = await ev(() => {
     const clips = document.querySelector('.ptl-clips')?.getBoundingClientRect().height ?? null
     const lanes = [...document.querySelectorAll('.tl-lane')].map((e) => ({ c: e.className.split(' ').slice(1, 2).join(''), h: e.getBoundingClientRect().height })).filter((l) => l.h > 0)

@@ -319,7 +319,7 @@ export function AudioPanel(props: {
               <li key={r.url}>
                 <PlayButton on={playingUrl === r.url} onClick={() => audition(r.url)} />
                 <div className="audio-meta">
-                  <span className="audio-title">{r.title}</span>
+                  <span className="audio-title" title={r.title}>{r.title}</span>
                   <span className="muted small">
                     {[r.creator, r.duration ? fmt(r.duration) : ''].filter(Boolean).join(' · ')}
                   </span>
@@ -419,7 +419,7 @@ export function AudioPanel(props: {
                 <li key={m.file}>
                   <PlayButton on={playingUrl === id} onClick={() => audition(id)} />
                   <div className="audio-meta">
-                    <span className="audio-title">{m.title}</span>
+                    <span className="audio-title" title={m.title}>{m.title}</span>
                     <span className="muted">
                       {fmt(m.duration)}
                       {m.credit ? ' · needs credit' : ''}
@@ -470,7 +470,7 @@ export function AudioPanel(props: {
                 <li key={item.file}>
                   <PlayButton on={playingUrl === id} onClick={() => audition(id)} />
                   <div className="audio-meta">
-                    <span className="audio-title">{item.title}</span>
+                    <span className="audio-title" title={item.title}>{item.title}</span>
                     <span className="muted small">
                       {fmt(item.duration)}
                       {item.credit ? ' · needs credit' : ''}

@@ -28,7 +28,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 // ---- FROZEN THRESHOLDS ---------------------------------------------------------------------
 const T = {
   boxTol: 1, // 1: px a painting element may stick out of the frame, and the shadow element's rect tolerance
-  chipH: 28, chipGap: 6, groupGap: 4, bodyPad: 8, resetGap: 8, // 2 (29 Dec, Glass: 28 px rows as in her mockup; was 32, 8, 14, 14)
+  chipH: 28, chipGap: 6, groupGap: 4, bodyPad: 8, resetGap: 8, // 2 (29 Dec, Glass: 28 px rows as in the mockup; was 32, 8, 14, 14)
   gapFrameTol: 0.1, // 3: seconds; the clock shows tenths. Which clip owns the frame is read from the picture.
 }
 

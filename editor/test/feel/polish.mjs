@@ -50,7 +50,7 @@ const T = {
   contrastShare: 0.95, contrast: 4.5, inkContrast: 10,
   rhythmShare: 0.7, // padding and gaps on a 4px base (j1 j4)
   centreTol: 2, // the preview is centred over the timeline (j3: within 2px)
-  maxControls: 60, /* was 40; 29 Dec, Glass: she asked for every tool "always visible" */ maxPrimary: 1, // restraint (j2: one primary button; few visible controls)
+  maxControls: 60, /* was 40; 29 Dec, Glass: the owner asked for every tool "always visible" */ maxPrimary: 1, // restraint (j2: one primary button; few visible controls)
   durMin: 0.1, durMax: 0.35, durShare: 0.9, // transitions 150-350ms ease-out (j4)
   popMax: 0.35, // a pop-up settles within 350ms, entering with opacity AND scale
 }

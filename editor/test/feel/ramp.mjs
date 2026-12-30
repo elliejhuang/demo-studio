@@ -32,9 +32,9 @@ const T = {
   dragMinPx: 30, // dragging a block 60px moves it at least this far (snapping may eat some)
   edgeRoom: 4, // timeline sits within this many px of the content area's left and right
   videoMaxShare: 0.46, // video no taller than 46% of the window (was 55%)
-  gapMax: 243, // from the video's bottom edge to the top of the clips row, px (was 84; 29 Dec, Glass: the tools beside the video are taller than it, and her mockup has 243)
+  gapMax: 243, // from the video's bottom edge to the top of the clips row, px (was 84; 29 Dec, Glass: the tools beside the video are taller than it, and the mockup has 243)
   clipRowMin: 80, clipRowMax: 120, // clip strip height (was 52); iMovie is about 67pt at 1x, ours has to read at a glance
-  clipGapMin: 6, // between separate clips (was 12; 29 Dec, Glass: her mockup runs the clips together, 2 apart)
+  clipGapMin: 6, // between separate clips (was 12; 29 Dec, Glass: the mockup runs the clips together, 2 apart)
   radiusMin: 12, // timeline corners
   scrollMin: 100, // a wheel over the timeline moves the page by at least this
   lavender: { hue: [225, 290], sat: [0.1, 0.9], light: [0.75, 0.95] }, // "grayish purple": none as a fill

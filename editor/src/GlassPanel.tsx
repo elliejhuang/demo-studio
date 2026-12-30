@@ -13,6 +13,17 @@ const rectOf = (el: Element | null | undefined): Rect | null => {
   return r && r.width + r.height > 0 ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null
 }
 
+// Whether the last thing pressed was a key, so a click on the timeline never sends the keyboard into the panel.
+let byKey = false
+window.addEventListener('keydown', () => (byKey = true), true)
+const pressed = (e: PointerEvent) => {
+  byKey = false
+  // The timeline keeps the keyboard where it was when you press it, which left a ring on the last tool used.
+  const at = document.activeElement
+  if (at instanceof HTMLElement && at.matches('[data-tool]') && !at.contains(e.target as Node)) at.blur()
+}
+window.addEventListener('pointerdown', pressed, true)
+
 export function GlassPanel(p: {
   id: string // a new one is placed afresh
   label: string
@@ -68,7 +79,7 @@ export function GlassPanel(p: {
   // Opened from a tool with the keyboard, the keyboard goes in (and closePanel brings it back).
   useEffect(() => {
     const el = ref.current
-    if (!el || !document.activeElement?.matches('[data-tool]:focus-visible')) return
+    if (!el || !byKey || !document.activeElement?.matches('[data-tool]:focus-visible')) return
     const id = requestAnimationFrame(() => !el.contains(document.activeElement) && el.querySelector<HTMLElement>('.glass-body :is(button, input, select, textarea):not(:disabled)')?.focus({ preventScroll: true }))
     return () => cancelAnimationFrame(id)
   }, [p.id])

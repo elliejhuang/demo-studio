@@ -375,32 +375,28 @@ const checks = [
     return [!fails.length, fails.length ? fails.join(' | ') : `primary "${p.primary[0]}"; More closed; h264+aac ${T.exportWidth}px`]
   }],
   // Y6
-  ['Y6 Ratios: Auto, 16:9, 9:16 up front', '1:1 and 4:5 behind More; a project already on 1:1 or 4:5 shows it selected', async () => {
+  // 29 Dec (Glass): was "1:1 and 4:5 behind More". Canvas has a panel of its own now, with room for all five in one row, as in the mockup.
+  ['Y6 Ratios: all five in Canvas', 'Auto, 16:9, 9:16, 1:1 and 4:5 in one row; the project\'s own shows picked', async () => {
     const fails = []
     const look = () => ev(() => {
       const { visible, label } = window.__y
-      for (const b of document.querySelectorAll('button[aria-expanded="false"]')) if (visible(b) && label(b) === 'Canvas') b.click()
-      const shown = (t) => { const b = [...document.querySelectorAll('button, [role=radio]')].find((x) => visible(x) && label(x) === t); return b ? { on: b.classList.contains('on') || b.getAttribute('aria-pressed') === 'true' || b.getAttribute('aria-checked') === 'true' } : null }
-      const more = document.querySelector('[data-ratios-more]')
-      return { auto: shown('Auto'), w: shown('16:9'), t: shown('9:16'), s: shown('1:1'), p: shown('4:5'), more: more ? more.getAttribute('aria-expanded') : null }
+      const c = document.querySelector('[data-tool="canvas"]')
+      if (c?.getAttribute('aria-expanded') === 'false') c.click()
+      const shown = (t) => { const b = [...document.querySelectorAll('.glass-panel button, .glass-panel [role=radio]')].find((x) => visible(x) && label(x) === t); return b ? { y: b.getBoundingClientRect().top, on: b.classList.contains('on') || b.getAttribute('aria-pressed') === 'true' || b.getAttribute('aria-checked') === 'true' } : null }
+      return { auto: shown('Auto'), w: shown('16:9'), t: shown('9:16'), s: shown('1:1'), p: shown('4:5') }
     })
     await open(P.plain, { mode: 'Style' }); await sleep(400)
     let r = await look(); await sleep(300); r = await look()
-    if (!r.auto || !r.w || !r.t) fails.push(`up front missing: ${[['Auto', r.auto], ['16:9', r.w], ['9:16', r.t]].filter((x) => !x[1]).map((x) => x[0]).join('/')}`)
-    if (r.s || r.p) fails.push(`${r.s ? '1:1 ' : ''}${r.p ? '4:5 ' : ''}shown before More`)
-    if (r.more !== 'false') fails.push(`[data-ratios-more] ${r.more === null ? 'missing' : 'open'}`)
-    else {
-      await page.locator('[data-ratios-more]').click(); await sleep(300)
-      r = await look()
-      if (!r.s || !r.p) fails.push('More does not show 1:1 and 4:5')
-    }
+    const gone = [['Auto', r.auto], ['16:9', r.w], ['9:16', r.t], ['1:1', r.s], ['4:5', r.p]].filter((x) => !x[1]).map((x) => x[0])
+    if (gone.length) fails.push(`missing: ${gone.join('/')}`)
+    else if (new Set(Object.values(r).map((x) => Math.round(x.y))).size > 1) fails.push('not in one row')
     for (const [name, k, lab] of [[P.r11, 's', '1:1'], [P.r45, 'p', '4:5']]) {
       await open(name, { mode: 'Style' }); await sleep(400)
       await look(); await sleep(300)
       const x = await look()
       if (!x[k]?.on) fails.push(`${lab} project does not show ${lab} selected`)
     }
-    return [!fails.length, fails.length ? fails.join(' | ') : 'Auto, 16:9, 9:16 up front; More holds 1:1 and 4:5; chosen ratio shows']
+    return [!fails.length, fails.length ? fails.join(' | ') : 'all five in one row; chosen ratio shows']
   }],
 ]
 

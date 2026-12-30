@@ -319,7 +319,7 @@ const checks = [
     return [!fails.length, fails.length ? fails.join(' | ') : `Versions y ${a.v.y.toFixed(0)}; ${rows.join(', ')}`]
   }],
   // 5
-  // 29 Dec (Glass): was "each row's y stays put, empty rows included". Empty rows don't show now, as in her mockup, so a new row makes room.
+  // 29 Dec (Glass): was "each row's y stays put, empty rows included". Empty rows don't show now, as in the mockup, so a new row makes room.
   ['5', 'Lanes keep their order', 'no empty rows at rest; after adding a zoom, a text and music, the rows showing are always in the order Text, Clips, Sound, Zoom, Speed, none twice', async () => {
     const fails = [], got = []
     await open(P.main)

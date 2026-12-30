@@ -288,11 +288,12 @@ function readMedia(data: EventsFile): MediaInfo {
 // Export and the rest), and the gap between them and the video.
 const VIEW_KEY = 'demo-studio:viewer-height'
 const VIEW_MIN = 0.25
+const viewMin = () => Math.min(VIEW_MIN, 225 / window.innerHeight) // no bigger than it is in a 900 px window
 const VIEW_MAX = 0.8
 const readView = () => {
   try {
     const v = Number(localStorage.getItem(VIEW_KEY))
-    return v >= VIEW_MIN && v <= VIEW_MAX ? v : null // null: nothing dragged, sized automatically
+    return v >= viewMin() - 0.001 && v <= VIEW_MAX ? v : null // null: nothing dragged, sized automatically
   } catch {
     return null
   }
@@ -4201,7 +4202,7 @@ export function Preview({
     let v = v0
     const move = (ev: PointerEvent) => {
       // Past the height the width allows, the video can't grow, so the line stops there too.
-      v = clamp(v0 + (ev.clientY - y0) / window.innerHeight, VIEW_MIN, Math.max(VIEW_MIN, most))
+      v = clamp(v0 + (ev.clientY - y0) / window.innerHeight, viewMin(), Math.max(viewMin(), most))
       setViewH(v)
     }
     const up = () => {
@@ -4658,7 +4659,7 @@ export function Preview({
           aria-orientation="horizontal"
           aria-label="Video height"
           aria-valuenow={Math.round(share * 100)}
-          aria-valuemin={VIEW_MIN * 100}
+          aria-valuemin={Math.round(viewMin() * 100)}
           aria-valuemax={VIEW_MAX * 100}
           tabIndex={0}
           title="Drag to make the video bigger or smaller. Double-click resets."
@@ -4668,7 +4669,7 @@ export function Preview({
             if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
             e.preventDefault()
             e.stopPropagation()
-            const v = clamp(share + (e.key === 'ArrowDown' ? 0.05 : -0.05), VIEW_MIN, VIEW_MAX)
+            const v = clamp(share + (e.key === 'ArrowDown' ? 0.05 : -0.05), viewMin(), VIEW_MAX)
             setViewH(v)
             try {
               localStorage.setItem(VIEW_KEY, String(v))

@@ -340,6 +340,9 @@ html.glass.glass-light {
   opacity: 0.5;
   cursor: default;
 }
+.g-tool:disabled kbd {
+  color: inherit; /* already faded once, by the row */
+}
 .g-tool.on,
 .g-tool.on:hover {
   background: var(--g-lit);
