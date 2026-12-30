@@ -36,7 +36,7 @@ try {
   }
   const shot = async (n) => { if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${n}.png`) }) }
   const tile = (i) => page.locator('.ptl-clip').nth(i)
-  const clock = () => page.evaluate(() => { const m = document.body.innerText.match(/(\d+):(\d+\.\d)\s*\/\s*\d+:\d+/); return m ? +m[1] * 60 + +m[2] : null })
+  const clock = () => page.evaluate(() => { const m = document.querySelector('.ptl-clock')?.textContent.match(/(\d+):(\d+\.\d)/); return m ? +m[1] * 60 + +m[2] : null })
   const only = process.env.ONLY?.split(',')
   const step = async (name, f) => { if (only && !only.some((o) => name.includes(o))) return; try { await f() } catch (e) { ok(name, false, `did not finish: ${String(e.message).split('\n').slice(0, 4).join(' | ')}`) } }
 
@@ -109,7 +109,7 @@ try {
   // "It honestly should never snap my window viewport ever" and "when I'm selecting a text, it automatically recenters me"
   await step('the view stays put', async () => {
     await open(1440, 520); await page.mouse.move(700, 400); await page.mouse.wheel(0, 90); await page.waitForTimeout(300)
-    const at = () => page.evaluate(() => [scrollY, ...[...document.querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(e).overflowY)).map((e) => e.scrollTop)].join())
+    const at = () => page.evaluate(() => [scrollY, ...[...document.querySelectorAll('*')].filter((e) => !e.closest('.glass-panel') && e.scrollHeight > e.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(e).overflowY)).map((e) => e.scrollTop)].join())
     const row = page.locator('[data-pick="text||t1"]'); await row.scrollIntoViewIfNeeded(); await page.waitForTimeout(300); const b = await row.boundingBox(), x = await at(); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await page.waitForTimeout(600)
     const y = await at(); ok('picking a text never scrolls the page', x === y && /[1-9]/.test(x), `${x} then ${y}`)
   })
@@ -144,9 +144,10 @@ try {
     const n = await page.locator('.swap-shot').count(), box = await page.locator('.swap-board').boundingBox(), drawn = await page.locator('.swap-shot .ptl-thumb').evaluateAll((e) => e.filter((x) => x.style.backgroundImage).length), used = await page.locator('.swap-used').count()
     const wide = (await tile(1).boundingBox()).width, next = (await tile(2).boundingBox()).x
     const look = () => page.locator('.stage-wrap').screenshot().then((b) => b.toString('base64')), was = await look()
-    const stage = await page.locator('.stage-wrap').boundingBox()
+    const stage = await page.locator('.stage-wrap').boundingBox() // 29 Dec (Glass): settings float over the video, the board too
+    const over = (a, b) => (Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y))) / (b.width * b.height)
     await page.locator('.swap-shot').nth(0).click(); await page.waitForTimeout(700)
-    ok('the new shot shows in the video at once, and the board is not over the video', (await look()) !== was && box.y >= stage.y + stage.height - 1, `board from ${box.y.toFixed(0)}, video down to ${(stage.y + stage.height).toFixed(0)}`)
+    ok('the new shot shows in the video at once, and the board leaves most of the video to see', (await look()) !== was && over(box, stage) < 0.35 && box.y >= 0 && box.y + box.height <= page.viewportSize().height, `board over ${(over(box, stage) * 100).toFixed(0)}% of the video`)
     const one = await page.locator('.swap-shot').nth(0).getAttribute('aria-pressed'), stay = await page.locator('.swap-board').isVisible()
     await page.getByRole('radio', { name: 'Anywhere' }).click(); await page.waitForTimeout(900); await shot('swap-anywhere'); await page.locator('.swap-shot').last().click(); await page.waitForTimeout(400)
     await page.getByRole('button', { name: 'Done' }).click(); await page.evaluate(() => window.__studioSave()); await sleep(200)
@@ -245,10 +246,10 @@ try {
     await page?.close(); const d = doc(); d.layers = []; d.clips = Array.from({ length: 60 }, (_, i) => ({ id: `c${i}`, media: NAME, edit: edit(2 + (i % 30), 8 + (i % 30)), fit: 'blur', useTest: false }))
     fs.writeFileSync(FILE, JSON.stringify(d)); page = await browser.newPage({ viewport: { width: 1440, height: 900 } }); page.setDefaultTimeout(15000); page.on('pageerror', (e) => errors.push(e.message))
     const visit = async () => { await page.goto(`${url}?project=${encodeURIComponent(NAME)}`); await tile(0).waitFor(); await page.waitForTimeout(1200) }, look = async () => [await clock(), await page.locator('.ptl-clip').evaluateAll((l) => l.map((e) => e.getBoundingClientRect()).map((b) => [Math.round(b.left), Math.round(b.width)]).slice(0, 4).join(' '))]
-    await visit(); const first = await look(), all = await tile(40).boundingBox(); await page.mouse.click(all.x + all.width / 2, all.y + 40); for (let i = 0; i < 4; i++) { await page.locator('[aria-label="Zoom timeline in"]').click(); await page.waitForTimeout(250) } await page.keyboard.press('Escape'); await page.mouse.move(700, 200); await page.waitForTimeout(500)
+    /* 29 Dec (Glass): a long project opens zoomed in, under a strip of all of it; Fit shows every clip */ await visit(); const fresh = await look(); await page.locator('button.fit').click(); await page.waitForTimeout(400); const first = await look(), all = await tile(40).boundingBox(); await page.mouse.click(all.x + all.width / 2, all.y + 40); for (let i = 0; i < 4; i++) { await page.locator('[aria-label="Zoom timeline in"]').click(); await page.waitForTimeout(250) } await page.keyboard.press('Escape'); await page.mouse.move(700, 200); await page.waitForTimeout(500)
     const left = await look(); await page.goto('about:blank'); await visit(); const back = await look(); await shot('left-off')
     await page.locator('button.fit').click(); await page.keyboard.press('Home'); await page.waitForTimeout(400); await page.goto('about:blank'); await visit(); const start = await look()
-    ok('a long project opens where you left it, zoomed in as it was, and at the start if you left it there', first[0] === 0 && left[0] > 200 && near(back[0], left[0], 0.11) && back[1] === left[1] && start[0] === 0 && start[1] === first[1], JSON.stringify([left, back, start[0]]))
+    ok('a long project opens where you left it, zoomed in as it was, and at the start if you left it there', first[0] === 0 && left[0] > 200 && near(back[0], left[0], 0.11) && back[1] === left[1] && start[0] === 0 && start[1] === fresh[1], JSON.stringify([left, back, start[0]]))
     ok('and nothing about it is saved in the project', JSON.stringify(JSON.parse(fs.readFileSync(FILE, 'utf8'))) === JSON.stringify(d), 'file unchanged')
   })
   // Claude's idea: mistakes nobody sees while editing, listed before exporting
@@ -265,7 +266,7 @@ try {
     await load(d); await line().click(); await page.locator('.export-checks button').first().click(); await page.waitForTimeout(200); const mouse = await onExport()
     await load(d); await line().focus(); await page.keyboard.press('Enter'); await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); await page.waitForTimeout(300); const keys = await onExport(), there = await clock()
     ok('from the keyboard, focus goes back to Export; after a click it does not', !mouse && keys && near(there, 6, 0.11), JSON.stringify([mouse, keys, there]))
-    ok('Export says what looks like a mistake, a click goes there, and it never stops the export', quiet === 0 && says === '1 thing to look at' && rows.length === 1 && /0:06/.test(rows[0]) && near(at, 6, 0.11) && still === 0 && go, JSON.stringify([quiet, says, rows, at, still, go]))
+    ok('Export says what looks like a mistake, a click goes there, and it never stops the export', quiet === 0 && /^1 thing to look at\s+Show$/.test(says) && rows.length === 1 && /0:06/.test(rows[0]) && near(at, 6, 0.11) && still === 0 && go, JSON.stringify([quiet, says, rows, at, still, go]))
   })
   // B3 in the design rules: with "Reduce motion" on in macOS, nothing slides or grows; colours and fades stay
   await step('reduced motion', async () => {

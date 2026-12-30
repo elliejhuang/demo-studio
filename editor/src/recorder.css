@@ -1,3 +1,5 @@
+/* In a layer, so the Glass look (glass*.css, which isn't) always comes after it. */
+@layer studio {
 /* A shortcut pressed in a recorder take: key caps in a dark pill at the bottom centre of the
    recording area. The paint loop shows it, fades it and sets its scale (recorder.ts keyPillAt);
    --key-size is the Style tab's size. Sized in cqw, so it's the same in the preview and the export. */
@@ -53,4 +55,5 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
+}
 }

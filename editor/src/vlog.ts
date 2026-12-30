@@ -139,7 +139,7 @@ export type ColorLook = 'none' | 'warm' | 'film' | 'clean' | 'cool' | 'bw'
 export const LOOKS: { id: ColorLook; title: string; note: string }[] = [
   { id: 'none', title: 'None', note: 'The footage as it is' },
   { id: 'warm', title: 'Warm', note: 'Golden, a little richer' },
-  { id: 'film', title: 'Soft film', note: 'Softer contrast, gentle warmth, muted colour' },
+  { id: 'film', title: 'Soft film', note: 'Softer contrast, gentle warmth, muted color' },
   { id: 'clean', title: 'Clean', note: 'Crisp and a touch brighter' },
   { id: 'cool', title: 'Cool', note: 'A cool, blue cast' },
   { id: 'bw', title: 'B&W', note: 'Black and white' },

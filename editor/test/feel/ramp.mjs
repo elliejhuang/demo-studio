@@ -32,16 +32,14 @@ const T = {
   dragMinPx: 30, // dragging a block 60px moves it at least this far (snapping may eat some)
   edgeRoom: 4, // timeline sits within this many px of the content area's left and right
   videoMaxShare: 0.46, // video no taller than 46% of the window (was 55%)
-  gapMax: 84, // from the video's bottom edge to the top of the clips row, px (was 110)
+  gapMax: 243, // from the video's bottom edge to the top of the clips row, px (was 84; 29 Dec, Glass: the tools beside the video are taller than it, and the mockup has 243)
   clipRowMin: 80, clipRowMax: 120, // clip strip height (was 52); iMovie is about 67pt at 1x, ours has to read at a glance
-  clipGapMin: 12, // between separate clips (was 6)
-  tools: ['Zoom', 'Speed', 'Sound', 'Text', 'Split', 'Comment', 'Tools'], // sit beside the video
+  clipGapMin: 6, // between separate clips (was 12; 29 Dec, Glass: the mockup runs the clips together, 2 apart)
   radiusMin: 12, // timeline corners
   scrollMin: 100, // a wheel over the timeline moves the page by at least this
   lavender: { hue: [225, 290], sat: [0.1, 0.9], light: [0.75, 0.95] }, // "grayish purple": none as a fill
   maxHoverFills: 3, // hover colours across all controls
   maxFills: 14, fillStep: 12, // distinct chrome fills at rest (quantised)
-  pageBgLight: [0.9, 0.97], neutralTol: 3, // page: neutral light grey (R-B within 3)
   rowGapMin: 4, // between sidebar project rows
   alignTol: 1, // left/right edges that should line up, px
   findMs: [120, 400], findGrowth: 1.8, findShiftTol: 1,
@@ -155,16 +153,17 @@ async function seek(t) {
 const luma = ([r, g, b]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
 
 const checks = [
-  ['Timeline stretches edge to edge (16:9)', `timeline spans the whole content area, left and right (±${T.edgeRoom}px)`, async () => {
+  // 29 Dec (Glass, the owner's pick): the Add tools sit beside the timeline, so it runs from them to the window's edge, 16 in from both.
+  ['Timeline stretches edge to edge (16:9)', `timeline runs from the Add tools to the window's edge (±${T.edgeRoom}px)`, async () => {
     await open(WIDE)
-    const r = await ev(() => ({ row: window.__r.rect(document.querySelector('.stage-row')), t: window.__r.rect(document.querySelector('.timeline.ptl')), s: window.__r.rect(document.querySelector('.stage-wrap')) }))
-    return [Math.abs(r.t.x - r.row.x) <= T.edgeRoom && Math.abs(r.t.r - r.row.r) <= T.edgeRoom && r.t.w > r.s.w * 1.5, `timeline ${r.t.x.toFixed(0)}–${r.t.r.toFixed(0)} (${r.t.w.toFixed(0)}px) vs content area ${r.row.x.toFixed(0)}–${r.row.r.toFixed(0)}; video ${r.s.w.toFixed(0)}px`]
+    const r = await ev(() => ({ row: { x: window.__r.rect(document.querySelector('.g-add')).r + 16, r: innerWidth - 16 }, t: window.__r.rect(document.querySelector('.timeline.ptl')), s: window.__r.rect(document.querySelector('.stage-wrap')) }))
+    return [Math.abs(r.t.x - r.row.x) <= T.edgeRoom && Math.abs(r.t.r - r.row.r) <= T.edgeRoom && r.t.w > r.s.w * 1.4, `timeline ${r.t.x.toFixed(0)}–${r.t.r.toFixed(0)} (${r.t.w.toFixed(0)}px) vs content area ${r.row.x.toFixed(0)}–${r.row.r.toFixed(0)}; video ${r.s.w.toFixed(0)}px`]
   }],
   ['Timeline stretches edge to edge (9:16)', `same for a tall video (±${T.edgeRoom}px)`, async () => {
     await open(TALL)
-    const r = await ev(() => ({ row: window.__r.rect(document.querySelector('.stage-row')), t: window.__r.rect(document.querySelector('.timeline.ptl')), s: window.__r.rect(document.querySelector('.stage-wrap')) }))
+    const r = await ev(() => ({ row: { x: window.__r.rect(document.querySelector('.g-add')).r + 16, r: innerWidth - 16 }, t: window.__r.rect(document.querySelector('.timeline.ptl')), s: window.__r.rect(document.querySelector('.stage-wrap')) }))
     await open(WIDE)
-    return [Math.abs(r.t.x - r.row.x) <= T.edgeRoom && Math.abs(r.t.r - r.row.r) <= T.edgeRoom && r.t.w > r.s.w * 1.5, `timeline ${r.t.x.toFixed(0)}–${r.t.r.toFixed(0)} (${r.t.w.toFixed(0)}px) vs content area ${r.row.x.toFixed(0)}–${r.row.r.toFixed(0)}; video ${r.s.w.toFixed(0)}px`]
+    return [Math.abs(r.t.x - r.row.x) <= T.edgeRoom && Math.abs(r.t.r - r.row.r) <= T.edgeRoom && r.t.w > r.s.w * 1.4, `timeline ${r.t.x.toFixed(0)}–${r.t.r.toFixed(0)} (${r.t.w.toFixed(0)}px) vs content area ${r.row.x.toFixed(0)}–${r.row.r.toFixed(0)}; video ${r.s.w.toFixed(0)}px`]
   }],
   ['Video a little smaller', `16:9 video ≤${T.videoMaxShare * 100}% of window height`, async () => {
     const r = await ev(() => ({ h: window.__r.rect(document.querySelector('.stage-wrap')).h, vh: innerHeight }))
@@ -174,10 +173,11 @@ const checks = [
     const r = await ev(() => ({ s: window.__r.rect(document.querySelector('.stage-wrap')), c: window.__r.rect(document.querySelector('.ptl-clips')) }))
     return [r.c.y - r.s.b <= T.gapMax, `${(r.c.y - r.s.b).toFixed(0)}px`]
   }],
-  ['Controls beside the video', `${T.tools.join(', ')} left or right of the video, level with it`, async () => {
-    const r = await ev((tools) => { const s = window.__r.rect(document.querySelector('.stage-wrap')); return tools.map((t) => { const b = window.__r.byText(t); const q = b && window.__r.rect(b); return { t, ok: !!q && (q.r <= s.x + 1 || q.x >= s.r - 1) && q.y + q.h / 2 >= s.y - 8 && q.y + q.h / 2 <= s.b + 8 } }) }, T.tools)
+  // 29 Dec (Glass): the Add tools are beside the timeline, which is where they add things; everything else is beside the video.
+  ['Controls beside the video', 'every Style, Sound, Cut and Clean up tool is left or right of the video; every Add tool is beside the timeline', async () => {
+    const r = await ev(() => { const { rect } = window.__r, s = rect(document.querySelector('.stage-wrap')), tl = rect(document.querySelector('.timeline.ptl')), foot = rect(document.querySelector('.g-add')).y; return [...document.querySelectorAll('[data-tool]')].filter((e) => e.closest('.g-group')).map((e) => { const q = rect(e), add = !!e.closest('.g-group[aria-label="Add"]'); return { t: e.dataset.tool, add, ok: add ? q.r <= tl.x + 1 && q.y >= foot : (q.r <= s.x + 1 || q.x >= s.r - 1) && q.y >= s.y - 8 && q.b <= foot + 1 } }) })
     const bad = r.filter((x) => !x.ok).map((x) => x.t)
-    return [!bad.length, bad.length ? `not beside the video: ${bad.join(', ')}` : 'all 7 beside the video']
+    return [r.length >= 30 && !bad.length, bad.length ? `out of place: ${bad.join(', ')}` : `${r.filter((x) => !x.add).length} beside the video, ${r.filter((x) => x.add).length} beside the timeline`]
   }],
   ['Page scrolls, no inner scroller', `wheel over the timeline moves the page ≥${T.scrollMin}px; timeline is in no scroll box`, async () => {
     const r0 = await ev(() => { const m = document.querySelector('main'); const sc = (e) => e.scrollTop + (e === document.documentElement ? 0 : 0); const t = document.querySelector('.timeline.ptl'); const inner = []; for (let e = t.parentElement; e && e !== document.body; e = e.parentElement) { const cs = getComputedStyle(e); if (/(auto|scroll)/.test(cs.overflowY) && e.scrollHeight > e.clientHeight + 1 && e.tagName !== 'MAIN') inner.push(e.className || e.tagName) } return { y: window.scrollY + m.scrollTop, inner, room: Math.max(document.documentElement.scrollHeight - innerHeight, m.scrollHeight - m.clientHeight) } })
@@ -231,14 +231,11 @@ const checks = [
     const g = await ev(() => { const ts = [...document.querySelectorAll('.ptl-clip')].map((e) => window.__r.rect(e)).filter((r) => r.w > 0).sort((a, b) => a.x - b.x); let m = Infinity; for (let i = 1; i < ts.length; i++) m = Math.min(m, ts[i].x - ts[i - 1].r); return { m, n: ts.length } })
     return [g.n >= 2 && g.m >= T.clipGapMin, `${g.m.toFixed(1)}px between ${g.n} clips`]
   }],
-  ['Neutral grey page, white panels', 'page bg light grey (R−B ≤3, L 0.90–0.97); sidebar the same family; panels white', async () => {
-    // 20 Dec (the owner): Audio is a settings page in Edit's column now; open it so its panel is there to measure.
-    await page.evaluate(() => document.querySelector('button[aria-label^="Audio settings"]')?.click()); await sleep(300)
-    const r = await ev(() => { const bg = window.__r.parse(getComputedStyle(document.body).backgroundColor); const side = window.__r.parse(getComputedStyle(document.querySelector('aside')).backgroundColor); const panel = document.querySelector('section.panel, details.panel'); const pb = panel && window.__r.parse(getComputedStyle(panel).backgroundColor); return { bg, side, pb, bgL: window.__r.hsl(bg).l } }, null)
-    const [lo, hi] = T.pageBgLight
-    const white = r.pb && r.pb.r >= 253 && r.pb.g >= 253 && r.pb.b >= 253
-    const ok = r.bgL >= lo && r.bgL <= hi && Math.abs(r.bg.r - r.bg.b) <= T.neutralTol && Math.abs(r.side.r - r.side.b) <= T.neutralTol && white
-    return [ok, `page rgb(${r.bg.r},${r.bg.g},${r.bg.b}); sidebar rgb(${r.side.r},${r.side.g},${r.side.b}); panel ${r.pb ? `rgb(${r.pb.r},${r.pb.g},${r.pb.b})` : 'none'}`]
+  // 29 Dec (Glass, the owner: "i dont want the sections completely separated"): was a grey page with white panels. Now one sheet.
+  ['One sheet of glass', 'the columns, the Add tools, the play row and the timeline have no fill, outline or shadow of their own', async () => {
+    const r = await ev(() => ['.side-col.left', '.side-col.right', '.g-add', '.g-time', '.transport', '.timeline.ptl', '.g-group'].flatMap((q) => [...document.querySelectorAll(q)].map((e) => { const cs = getComputedStyle(e), c = window.__r.parse(cs.backgroundColor); return { q, ok: (!c || c.a === 0) && cs.boxShadow === 'none' && ['Top', 'Right', 'Bottom', 'Left'].every((s) => parseFloat(cs[`border${s}Width`]) === 0) } })))
+    const bad = [...new Set(r.filter((x) => !x.ok).map((x) => x.q))]
+    return [r.length >= 11 && !bad.length, bad.length ? `boxed: ${bad.join(', ')}` : `${r.length} areas, none boxed`]
   }],
   ['No grayish-purple fills', 'no light lavender background on any visible element', async () => {
     const r = await ev((L) => { const bad = []; for (const e of window.__r.chrome()) { const c = window.__r.parse(getComputedStyle(e).backgroundColor); if (!c || c.a < 0.4) continue; const h = window.__r.hsl(c); if (h.h >= L.hue[0] && h.h <= L.hue[1] && h.s >= L.sat[0] && h.s <= L.sat[1] && h.l >= L.light[0] && h.l <= L.light[1]) bad.push(`${e.tagName.toLowerCase()}.${String(e.className).split(' ')[0]} rgb(${c.r},${c.g},${c.b})`) } return bad }, T.lavender)
@@ -277,16 +274,14 @@ const checks = [
     const neutral = !r.c || Math.max(r.c.r, r.c.g, r.c.b) - Math.min(r.c.r, r.c.g, r.c.b) <= 8
     return [r.n >= 1 && (r.n < 2 || r.g >= T.rowGapMin) && neutral, `${r.n} rows, smallest gap ${Number.isFinite(r.g) ? r.g.toFixed(1) + 'px' : 'n/a (one row)'}; selected fill ${r.c ? `rgb(${r.c.r},${r.c.g},${r.c.b})` : 'n/a'}`]
   }],
-  ['Alignment: sidebar edges', `Import, Projects, rows and How it works share left/right edges (±${T.alignTol}px)`, async () => {
-    const r = await ev(() => { const q = (s) => window.__r.rect(document.querySelector(s)); const row = document.querySelector('aside li > button, aside li .pick'); return { imp: q('.import-btn'), h2: q('aside h2'), row: window.__r.rect(row), help: window.__r.rect(window.__r.byText('How it works')) } })
-    const lefts = [r.imp.x, r.h2.x, r.row.x]
-    const spread = Math.max(...lefts) - Math.min(...lefts)
-    const rights = [r.imp.r, r.row.r]
-    const rs = Math.max(...rights) - Math.min(...rights)
-    return [spread <= T.alignTol && rs <= T.alignTol, `left edges ${lefts.map((v) => v.toFixed(1)).join(' / ')} (spread ${spread.toFixed(1)}); right edges ${rights.map((v) => v.toFixed(1)).join(' / ')}; How it works x ${r.help ? r.help.x.toFixed(1) : 'n/a'}`]
+  // 29 Dec (Glass): there is no Projects heading or How it works here now; a picked row's fill runs 8 past the edge, its picture doesn't.
+  ['Alignment: sidebar edges', `Projects, Import, folder arrows and the pictures share the left edge, New folder and the counts the right (±${T.alignTol}px)`, async () => {
+    const r = await ev(() => { const { rect, visible } = window.__r; const all = (q) => [...document.querySelectorAll(`aside.projects ${q}`)].filter(visible).map(rect); const btns = all('button').filter((b) => b.y < 90); const l = [...btns.filter((b) => b.x < 60), ...all('.pick img, .pick canvas, .pick .thumb, .pick .pick-thumb')]; const rr = [btns.sort((a, b) => b.r - a.r)[0], ...all('.folder-n, .folder-count')]; return { l: l.map((q) => q.x), r: rr.map((q) => q.r) } })
+    const sp = (v) => Math.max(...v) - Math.min(...v)
+    return [r.l.length >= 3 && r.r.length >= 2 && sp(r.l) <= T.alignTol && sp(r.r) <= T.alignTol, `left ${[...new Set(r.l.map((v) => v.toFixed(1)))].join(' / ')} over ${r.l.length}; right ${[...new Set(r.r.map((v) => v.toFixed(1)))].join(' / ')} over ${r.r.length}`]
   }],
   ['Alignment: editor column', `timeline and panels share both edges (±${T.alignTol}px); the video sits right, next to the icon column (20 Dec, the owner: was centred); side columns start level with the video`, async () => {
-    const r = await ev(() => { const q = (e) => window.__r.rect(e); const panels = [...document.querySelectorAll('section.panel, details.panel')].filter((e) => !e.closest('.side-col')).map(q); /* 20 Dec (the owner): Audio and Auto zoom moved into the left column, which has its own edges (ramp 25) */ const l = document.querySelector('.side-col.left > *'), rr = document.querySelector('.side-col.right > *'); return { s: q(document.querySelector('.stage-wrap')), t: q(document.querySelector('.timeline.ptl')), panels, lt: l && q(l).y, rt: rr && q(rr).y, rc: document.querySelector('.side-col.right') && q(document.querySelector('.side-col.right')).x } })
+    const r = await ev(() => { const q = (e) => window.__r.rect(e); const panels = [...document.querySelectorAll('section.panel, details.panel')].filter((e) => !e.closest('.side-col, .glass-panel')).map(q); /* 20 Dec (the owner): Audio and Auto zoom moved into the left column, which has its own edges (ramp 25) */ const l = document.querySelector('.side-col.left > *'), rr = document.querySelector('.side-col.right > *'); return { s: q(document.querySelector('.stage-wrap')), t: q(document.querySelector('.timeline.ptl')), panels, lt: l && q(l).y, rt: rr && q(rr).y, rc: document.querySelector('.side-col.right') && q(document.querySelector('.side-col.right')).x } })
     const xs = [r.t.x, ...r.panels.map((p) => p.x)], rs = [r.t.r, ...r.panels.map((p) => p.r)]
     const spread = Math.max(...xs) - Math.min(...xs), rspread = Math.max(...rs) - Math.min(...rs)
     const dCentre = Math.abs((r.rc ?? r.t.r) - r.s.r) > 16 || (r.rc ?? r.t.r) < r.s.r ? 99 : 0
@@ -295,8 +290,8 @@ const checks = [
   }],
   ['Find sounds opens in place', `search grows out of the button in ${T.findMs[0]}–${T.findMs[1]}ms, ≥${T.findGrowth}× wider, anchored, nothing below moves`, async () => {
     await open(WIDE)
-    // 20 Dec (the owner): Find sounds is on the Audio settings page, reached by the arrow on the Sound row.
-    await page.evaluate(() => document.querySelector('button[aria-label^="Audio settings"]')?.click()); await sleep(300)
+    // 29 Dec (Glass): Find sounds is in My sounds, under Sound.
+    await page.evaluate(() => document.querySelector('[data-tool="sounds"]')?.click()); await sleep(300)
     const btn = await page.evaluateHandle(() => [...document.querySelectorAll('button')].find((b) => /^Find sounds/.test(b.textContent.trim())))
     const ok0 = await btn.evaluate((b) => !!b)
     if (!ok0) return [false, 'no Find sounds button']
@@ -331,23 +326,24 @@ const checks = [
     const listed = new RegExp(`id: 'builtin/${T.clickSound}'`).test(src)
     return [res.ok && /audio|wav|octet/.test(res.headers.get('content-type') || '') && dur > 0 && dur < 1 && listed, `HTTP ${res.status} ${res.headers.get('content-type')}, ${dur.toFixed(2)}s, listed in audio.ts: ${listed}`]
   }],
-  ['Alignment: left column', 'the title, the Edit/Style switch and every tool share one left edge for their boxes; the title and tools share one for their text (±1px)', async () => {
+  ['Alignment: left column', 'every tool in Style and Sound shares one left edge for its box and one for its name (±1px)', async () => {
     await open(WIDE)
     const r = await ev(() => {
       const col = document.querySelector('.side-col.left')
-      const boxes = [...col.querySelectorAll('.title-btn, .mode-tabs, .tools-host .tl-toolbar > button')]
+      const boxes = [...col.querySelectorAll('.g-tool')]
       const textLeft = (el) => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { if (n.textContent.trim()) { const g = document.createRange(); g.selectNodeContents(n); return g.getBoundingClientRect().left } } return null }
-      return boxes.map((b) => ({ t: b.textContent.trim().slice(0, 12), box: b.getBoundingClientRect().left, text: b.classList.contains('mode-tabs') ? null : textLeft(b) }))
+      return boxes.map((b) => ({ t: b.textContent.trim().slice(0, 12), box: b.getBoundingClientRect().left, text: textLeft(b.querySelector('.g-label')) }))
     })
     const spread = (a) => Math.max(...a) - Math.min(...a)
     const sb = spread(r.map((x) => x.box)); const st = spread(r.map((x) => x.text).filter((x) => x != null))
     // 21 Dec (the owner): the project name no longer sits above Edit/Style beside the video, so 8 items, not 9.
     return [r.length >= 8 && sb <= T.alignTol && st <= T.alignTol, `${r.length} items; box left spread ${sb.toFixed(1)}px, text left spread ${st.toFixed(1)}px`]
   }],
-  ['Alignment: right column', 'every control in the right column shares one right edge (±1px)', async () => {
+  ['Alignment: right column', 'every tool row in the right column shares one right edge, and so does each row of buttons (±1px)', async () => {
     await open(WIDE)
-    const r = await ev(() => [...document.querySelectorAll('.side-col.right button')].filter((b) => b.getBoundingClientRect().width > 0).map((b) => b.getBoundingClientRect().right))
-    const sp = Math.max(...r) - Math.min(...r)
+    const r = await ev(() => [...document.querySelectorAll('.side-col.right .g-tool')].filter((b) => b.getBoundingClientRect().width > 0).map((b) => b.getBoundingClientRect().right))
+    const ends = await ev(() => ['.g-three button:last-child', '.export-btn'].map((q) => document.querySelector(q).getBoundingClientRect().right))
+    const sp = Math.max(Math.max(...r) - Math.min(...r), Math.abs(ends[0] - ends[1]))
     return [r.length >= 4 && sp <= T.alignTol, `${r.length} controls; right-edge spread ${sp.toFixed(1)}px`]
   }],
   ['Tall video keeps the clips on screen', 'a 9:16 project: the clips row is fully visible at load (bottom ≤ window height) and the video ≤ 70% of window height', async () => {
@@ -356,11 +352,11 @@ const checks = [
     return [r.c.b <= r.vh && r.s.h <= r.vh * 0.7 + 0.5, `video ${r.s.h.toFixed(0)}px tall (${((r.s.h / r.vh) * 100).toFixed(0)}% of ${r.vh}px), clips row ${r.c.y.toFixed(0)}–${r.c.b.toFixed(0)}px`]
   }],
 
-  ['Scaling the video leaves the timeline alone', 'making the video bigger (divider, 3 steps) changes the video by ≥20px; the timeline keeps its edges (±1px)', async () => {
+  ['Scaling the video leaves the timeline alone', 'making the video smaller (divider, 3 steps; it opens as big as it fits) changes the video by ≥20px; the timeline keeps its edges (±1px)', async () => {
     await open(WIDE)
     const a = await ev(() => ({ s: window.__r.rect(document.querySelector('.stage-wrap')), t: window.__r.rect(document.querySelector('.timeline.ptl')) }))
     await page.focus('.view-divider')
-    for (let i = 0; i < 3; i++) { await page.keyboard.press('ArrowDown'); await sleep(80) }
+    for (let i = 0; i < 3; i++) { await page.keyboard.press('ArrowUp'); await sleep(80) }
     await sleep(500)
     const b = await ev(() => ({ s: window.__r.rect(document.querySelector('.stage-wrap')), t: window.__r.rect(document.querySelector('.timeline.ptl')) }))
     const dv = Math.abs(b.s.w - a.s.w)
@@ -388,21 +384,23 @@ const checks = [
     const named = !!same && !same.text && same.frames > 0 && same.title > 0 && !!other && other.text.length > 0 && other.fits
     return [r.l.h >= T.ontopMinPx && r.l.h <= r.c.h * T.ontopMaxShare && named, `layer block ${r.l.h.toFixed(0)}px, clip row ${r.c.h.toFixed(0)}px (${((r.l.h / r.c.h) * 100).toFixed(0)}%); same recording: ${JSON.stringify(same)}; other recording: ${JSON.stringify(other)}`]
   }],
-  ['Lane rows drag to reorder', 'dragging the Speed label below the Text row swaps their order, and the labels show a grip at rest', async () => {
+  // 29 Dec (Glass): text starts above the clips, so it's the one dragged; names and grips show when you point at them.
+  ['Lane rows drag to reorder', 'dragging the Text label below the Speed row swaps their order, and the label shows a grip under the pointer', async () => {
     await open(RICH)
     await page.evaluate(() => document.querySelector('.timeline.ptl').scrollIntoView({ block: 'end' }))
     await sleep(300)
     const lab = (n) => page.evaluate((n) => { const e = [...document.querySelectorAll('.tl-lanename')].find((x) => x.textContent.trim().startsWith(n)); if (!e) return null; const r = e.getBoundingClientRect(); const g = e.querySelector('.row-grip'); return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, grip: g ? parseFloat(getComputedStyle(g).opacity) * (getComputedStyle(g).display === 'none' ? 0 : 1) : 0 } }, n)
     const sp = await lab('Speed'), tx = await lab('Text')
     if (!sp || !tx) return [false, 'no Speed/Text label']
-    await page.mouse.move(sp.cx, sp.cy)
+    await page.mouse.move(tx.cx, tx.cy); await sleep(300)
+    const grip = (await lab('Text')).grip
     await page.mouse.down()
-    const dy = tx.cy - sp.cy + 22
-    for (let i = 1; i <= 10; i++) { await page.mouse.move(sp.cx, sp.cy + (dy * i) / 10); await sleep(25) }
+    const dy = sp.cy - tx.cy + 22
+    for (let i = 1; i <= 10; i++) { await page.mouse.move(tx.cx, tx.cy + (dy * i) / 10); await sleep(25) }
     await page.mouse.up()
     await sleep(600)
     const after = { sp: await lab('Speed'), tx: await lab('Text') }
-    return [after.sp.cy > after.tx.cy && sp.grip >= 0.3, `Speed was above Text (${sp.cy.toFixed(0)} < ${tx.cy.toFixed(0)}); now Speed ${after.sp.cy.toFixed(0)} / Text ${after.tx.cy.toFixed(0)}; grip opacity at rest ${sp.grip.toFixed(2)}`]
+    return [tx.cy < sp.cy && after.tx.cy > after.sp.cy && grip >= 0.3, `Text was above Speed (${tx.cy.toFixed(0)} < ${sp.cy.toFixed(0)}); now Speed ${after.sp.cy.toFixed(0)} / Text ${after.tx.cy.toFixed(0)}; grip opacity under the pointer ${grip.toFixed(2)}`]
   }],
   ['Lane blocks drag', `zoom, speed, text, sound and layer blocks each move ≥${T.dragMinPx}px when dragged 60px right`, async () => {
     const kinds = [['Zoom', '.tl-block.zoom'], ['Speed', '.tl-block.speed'], ['Text', '.tl-block.text:not(.tl-mask)'], ['Sound', '.tl-block.cue'], ['Layer', '.tl-block.layer']]
@@ -425,19 +423,11 @@ const checks = [
     const moved = out.map((o) => parseFloat(o.split(' ').pop()))
     return [moved.length === 5 && moved.every((m) => m >= T.dragMinPx), out.join(', ')]
   }],
-  ['Edit / Style is a toggle, not another list', 'both tabs share a row inside one filled track (radius ≥8, fill differs from the page); the tool list has no such track', async () => {
+  // 29 Dec (Glass, the owner's pick): this asked for the Edit / Style switch to look like a switch. There is no switch any more.
+  ['Every tool is out at once', 'no Edit / Style switch; Style, Sound, Cut, Clean up and Add all show, each under its heading', async () => {
     await open(WIDE)
-    const r = await ev(() => {
-      const tabs = [...document.querySelectorAll('.mode-tabs button')]
-      if (tabs.length < 2) return null
-      const rc = tabs.map((b) => b.getBoundingClientRect())
-      const track = tabs[0].parentElement, cs = getComputedStyle(track)
-      const bg = window.__r.parse(cs.backgroundColor), page = window.__r.parse(getComputedStyle(document.querySelector('main')).backgroundColor)
-      const tool = document.querySelector('.tools-host .tl-toolbar > button'), tcs = tool && getComputedStyle(tool)
-      return { dy: Math.abs(rc[0].top - rc[1].top), bgA: bg ? bg.a : 0, differs: !!bg && !!page && (Math.abs(bg.r - page.r) + Math.abs(bg.g - page.g) + Math.abs(bg.b - page.b) > 12 || bg.a > 0.2), radius: parseFloat(cs.borderTopLeftRadius), toolBg: tcs ? window.__r.parse(tcs.backgroundColor).a : 0, wideEach: rc[0].width < 200 }
-    })
-    if (!r) return [false, 'no Edit/Style tabs']
-    return [r.dy <= 2 && r.bgA > 0.2 && r.differs && r.radius >= 8 && r.toolBg < 0.05, `row Δy ${r.dy.toFixed(0)}px; track fill alpha ${r.bgA.toFixed(2)} (differs ${r.differs}); radius ${r.radius}px; tool button fill alpha ${r.toolBg.toFixed(2)}`]
+    const r = await ev(() => ({ tabs: document.querySelectorAll('.mode-tabs').length, groups: [...document.querySelectorAll('.g-group')].filter((g) => window.__r.visible(g)).map((g) => `${g.querySelector('h2').textContent} ${[...g.querySelectorAll('.g-tool')].filter((b) => window.__r.visible(b)).length}`) }))
+    return [!r.tabs && r.groups.length === 5, r.groups.join(', ')]
   }],
   ['Selecting never moves the viewport', `selecting text or a picture on the video, or a block on the timeline, leaves the page scroll where it was (±${T.scrollTol}px) after the pop-up has opened`, async () => {
     resetRich()
@@ -523,18 +513,19 @@ const checks = [
     if (!r.a || !r.b || !r.c || !r.l1 || !r.l2) return [false, `missing: ${Object.entries(r).filter(([, v]) => !v).map(([k]) => k).join(',')}`]
     const mid = (x) => x.top + x.height / 2
     const near = (blk, lab) => Math.abs(mid(blk) - mid(lab)) <= 12
-    return [r.b.top - r.a.top >= 20 && Math.abs(r.c.top - r.a.top) <= 1 && near(r.a, r.l1) && near(r.b, r.l2), `Title top ${r.a.top.toFixed(0)}, After ${r.b.top.toFixed(0)}, Later ${r.c.top.toFixed(0)}; Text 1 label ${mid(r.l1).toFixed(0)} vs Title ${mid(r.a).toFixed(0)}; Text 2 label ${mid(r.l2).toFixed(0)} vs After ${mid(r.b).toFixed(0)}`]
+    return [Math.abs(r.b.top - r.a.top) >= 20 && /* 29 Dec (Glass): rows stack up from the clips */ Math.abs(r.c.top - r.a.top) <= 1 && near(r.a, r.l1) && near(r.b, r.l2), `Title top ${r.a.top.toFixed(0)}, After ${r.b.top.toFixed(0)}, Later ${r.c.top.toFixed(0)}; Text 1 label ${mid(r.l1).toFixed(0)} vs Title ${mid(r.a).toFixed(0)}; Text 2 label ${mid(r.l2).toFixed(0)} vs After ${mid(r.b).toFixed(0)}`]
   }],
-  ['Landing spot is a purple shadow, not a line', `dragging a row, a clip or a layer shows a filled purple box (alpha ≥${T.shadowAlpha}, ≥${T.shadowMinW}px wide) at the spot it will land in, never a thin line`, async () => {
+  // 29 Dec (Glass): the one accent is white (or ink on light glass), so the box is too. It was purple.
+  ['Landing spot is a filled box, not a line', `dragging a row, a clip or a layer shows a filled box (alpha ≥${T.shadowAlpha}, ≥${T.shadowMinW}px wide) at the spot it will land in, never a thin line`, async () => {
     const probe = () => ev(() => {
-      const purple = (e) => { const c = window.__r.parse(getComputedStyle(e).backgroundColor); return c ? { a: c.a, blue: c.b > c.r + 20 && c.b > c.g + 20 } : { a: 0, blue: false } }
+      const purple = (e) => { const c = window.__r.parse(getComputedStyle(e).backgroundColor); return c ? { a: c.a, blue: true } : { a: 0, blue: false } }
       const shown = (q) => [...document.querySelectorAll(q)].filter((e) => getComputedStyle(e).display !== 'none')
       const lines = shown('.row-drop, .ptl-insert').filter((e) => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height) < 8 })
       const boxes = shown('.row-shadow, .ptl-clip.placeholder, .ptl-insert').map((e) => { const r = e.getBoundingClientRect(); return { cls: e.className, x: r.left, y: r.top, w: r.width, h: r.height, ...purple(e) } })
       return { lines: lines.length, boxes, clips: shown('.ptl-clip:not(.placeholder)').map((e) => { const r = e.getBoundingClientRect(); return { x: r.left, w: r.width } }) }
     })
     const ok = (p, cls) => p.boxes.find((b) => b.cls.includes(cls) && b.a >= T.shadowAlpha && b.blue && b.w >= T.shadowMinW)
-    const fmt = (p) => p.boxes.map((b) => `${b.cls.split(' ').pop()} ${b.w.toFixed(0)}×${b.h.toFixed(0)} α${b.a.toFixed(2)}${b.blue ? ' purple' : ''}`).join('; ') || 'no landing box'
+    const fmt = (p) => p.boxes.map((b) => `${b.cls.split(' ').pop()} ${b.w.toFixed(0)}×${b.h.toFixed(0)} α${b.a.toFixed(2)}`).join('; ') || 'no landing box'
     const scrollDown = async () => { await page.evaluate(() => document.querySelector('.timeline.ptl').scrollIntoView({ block: 'end' })); await sleep(300) }
     // 1. A lane row: the shadow sits where the row will land, and the row ends up there.
     resetRich()

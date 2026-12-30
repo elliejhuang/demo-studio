@@ -79,16 +79,18 @@ const HELPERS = () => {
   const visible = (e) => { const r = e.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false; for (let x = e; x && x !== document.documentElement; x = x.parentElement) { const cs = getComputedStyle(x); if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.05) return false } return true }
   const rect = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, r: r.right, b: r.bottom } }
   const nameOf = (e) => (e.getAttribute('aria-label') || e.textContent || e.getAttribute('title') || '').replace(/\s+/g, ' ').trim()
+  // Glass (29 Dec): a section is a Style row; its settings are the floating panel. Look is called Color; Canvas is two rows, Canvas and Background.
   const col = () => document.querySelector('.side-col.left')
-  const SECT = /^(Look|Canvas|Window|Frame|Cursor)$/
-  const heads = () => [...(col()?.querySelectorAll('button[aria-expanded]') ?? [])].filter((b) => visible(b) && SECT.test(nameOf(b)))
-  const bodyOf = (h) => { const id = h.getAttribute('aria-controls'); return (id && document.getElementById(id)) || h.nextElementSibling }
+  const ROW = { Look: 'color', Canvas: 'background', Window: 'window', Frame: 'frame', Cursor: 'cursor' }
+  const heads = () => Object.values(ROW).map((id) => col()?.querySelector(`[data-tool="${id}"]`)).filter((b) => b && visible(b))
+  const secOf = (b) => Object.keys(ROW).find((k) => ROW[k] === b.dataset.tool)
+  const bodyOf = () => document.querySelector('.glass-panel')
   // Opens a section by name; returns its body.
-  const open = (name) => { const h = heads().find((b) => nameOf(b) === name); if (!h) return null; if (h.getAttribute('aria-expanded') !== 'true') h.click(); return h }
+  const open = (name) => { const h = heads().find((b) => secOf(b) === name); if (!h) return null; if (h.getAttribute('aria-expanded') !== 'true') h.click(); return h }
   // Visible text nodes in root, outside the given selector.
   const texts = (root, skip) => { const out = []; const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) { const t = n.textContent.trim(); const p = n.parentElement; if (t && p && visible(p) && !(skip && p.closest(skip))) out.push({ t, el: p }) } return out }
   const ctrls = (root) => [...root.querySelectorAll('button, input:not([type=hidden]), select, textarea, [role=switch], [role=slider]')].filter(visible)
-  window.__s = { visible, rect, nameOf, col, heads, bodyOf, open, texts, ctrls }
+  window.__s = { visible, rect, nameOf, col, heads, secOf, bodyOf, open, texts, ctrls }
 }
 
 // ---- Runner ---------------------------------------------------------------------------------
@@ -103,16 +105,17 @@ async function open(w = 1440, h = 900) {
   await sleep(1200)
 }
 async function mode(m) {
-  await ev((m) => [...document.querySelectorAll('.mode-tabs button')].find((b) => b.textContent.trim() === m)?.click(), m)
+  // No modes any more: "Edit" is with no settings open, "Style" with some.
+  if (m === 'Edit') await page.keyboard.press('Escape'); else await section('Canvas')
   await sleep(350)
 }
 // Opens a Style section; returns the body (as "found") or throws with a reason.
 async function section(name) {
   const ok = await ev((n) => !!window.__s.open(n), name)
-  if (!ok) throw new Error(`no "${name}" section header (button[aria-expanded] in .side-col.left)`)
+  if (!ok) throw new Error(`no "${name}" row in Style`)
   await sleep(300)
 }
-const inBody = (name, fn, a) => ev(([n, fn, a]) => { const h = window.__s.heads().find((b) => window.__s.nameOf(b) === n); const body = h && window.__s.bodyOf(h); if (!body) return { err: `no body for ${n}` }; return new Function('body', 'a', `return (${fn})(body, a)`)(body, a) }, [name, fn.toString(), a])
+const inBody = (name, fn, a) => ev(([n, fn, a]) => { const h = window.__s.heads().find((b) => window.__s.secOf(b) === n); const body = h && window.__s.bodyOf(h); if (!body) return { err: `no body for ${n}` }; return new Function('body', 'a', `return (${fn})(body, a)`)(body, a) }, [name, fn.toString(), a])
 const rect = (sel) => ev((s) => window.__s.rect(document.querySelector(s)), sel)
 const near = (a, b, t) => Math.abs(a - b) <= t
 const f = (n) => Number(n).toFixed(1)
@@ -124,35 +127,35 @@ async function clickIn(name, text) { // click a visible button with exactly this
 
 const SECTIONS = ['Look', 'Canvas', 'Window', 'Frame']
 const checks = [
-  ['Video rect in Edit and Style = Edit max', `x/y/w/h within ${T.rectTol}px of ${JSON.stringify(T.rects)}`, async () => {
+  // 29 Dec (Glass, the owner's pick): was the exact spot right of the tools. It sits between the two columns now.
+  ['The video is as big as before, and settings never move it', `with Projects closed, at least as wide and tall as before Glass (${JSON.stringify(T.rects)}); the same within ${T.rectTol}px with settings open`, async () => {
     const bad = []; const got = []
     for (const [w, h] of T.sizes) {
-      await open(w, h)
+      await open(w, h); await page.locator('.side-toggle:visible').first().click(); await sleep(500)
       const want = T.rects[`${w}x${h}`]
-      for (const m of ['Edit', 'Style']) {
-        await mode(m)
-        const r = await rect('.stage-wrap')
-        got.push(`${w}:${m} ${r.x.toFixed(0)},${r.y.toFixed(0)} ${r.w.toFixed(0)}x${r.h.toFixed(0)}`)
-        if (![['x', 'x'], ['y', 'y'], ['w', 'w'], ['h', 'h']].every(([a, b]) => near(r[a], want[b], T.rectTol))) bad.push(`${w}:${m}`)
-      }
+      await mode('Edit'); const a = await rect('.stage-wrap'); await mode('Style'); const b = await rect('.stage-wrap')
+      got.push(`${w}: ${a.w.toFixed(0)}x${a.h.toFixed(0)}`)
+      if (a.w < want.w || a.h < want.h) bad.push(`${w}: smaller than ${want.w}x${want.h}`)
+      if (!['x', 'y', 'w', 'h'].every((k) => near(a[k], b[k], T.rectTol))) bad.push(`${w}: moves when settings open`)
+      await page.locator('.side-toggle:visible').first().click(); await sleep(300)
     }
-    return [bad.length === 0, bad.length ? `off: ${bad.join(', ')} (${got.join(' | ')})` : got.join(' | ')]
+    return [bad.length === 0, bad.length ? `${bad.join(', ')} (${got.join(' | ')})` : got.join(' | ')]
   }],
-  ['Column lines up with the video; headers inside it', `column top within ${T.topTol}px of video top, bottom ≤ video bottom +${T.bottomSlack}; every header inside the column`, async () => {
+  ['Column lines up with the video; headers inside it', `first row within ${T.topTol}px of the video's top, every row inside the column, the last one above the timeline`, async () => {
     await open(); await mode('Style')
     const bad = []
     for (const s of ['Look', 'Canvas', 'Window', 'Frame', 'Cursor']) {
       const ok = await ev((n) => !!window.__s.open(n), s)
       if (!ok) { if (s !== 'Cursor') bad.push(`no ${s} header`); continue }
       await sleep(300)
-      const r = await ev(() => { const { rect, col, heads } = window.__s; return { c: rect(col()), v: rect(document.querySelector('.stage-wrap')), hs: heads().map((h) => ({ n: window.__s.nameOf(h), ...rect(h) })) } })
-      if (Math.abs(r.c.y - r.v.y) > T.topTol) bad.push(`${s}: top Δ${f(r.c.y - r.v.y)}`)
-      if (r.c.b > r.v.b + T.bottomSlack) bad.push(`${s}: column bottom ${f(r.c.b - r.v.b)} past video`)
+      const r = await ev(() => { const { rect, col, heads } = window.__s; return { c: rect(col()), first: rect(col().querySelector('.g-top')), last: rect([...col().querySelectorAll('.g-tool')].at(-1)), work: rect(document.querySelector('.work')), v: rect(document.querySelector('.stage-wrap')), hs: heads().map((h) => ({ n: window.__s.nameOf(h), ...rect(h) })) } })
+      if (Math.abs(r.first.y - r.v.y) > T.topTol) bad.push(`${s}: top Δ${f(r.first.y - r.v.y)}`)
+      if (r.last.b > r.work.y + T.bottomSlack) bad.push(`${s}: tools end ${f(r.last.b - r.work.y)} past the timeline's top`)
       for (const h of r.hs) if (h.y < r.c.y - 0.5 || h.b > r.c.b + 0.5) bad.push(`${s}: header ${h.n} outside column`)
     }
     return [bad.length === 0, bad.length ? bad.slice(0, 5).join(' | ') : 'aligned, headers inside']
   }],
-  ['Timeline in both modes, full width, scrubs in Style', `.ptl visible, below the video, spans left column left to right column right (±${T.edgeTol}px); ruler click moves the clock`, async () => {
+  ['Timeline beside the Add tools, to the window\'s edge, scrubs with settings open', `.ptl visible, below the video, from the left column's right edge +16 to 16 from the right (±${T.edgeTol}px); ruler click moves the clock`, async () => {
     await open()
     const bad = []
     for (const m of ['Edit', 'Style']) {
@@ -160,8 +163,8 @@ const checks = [
       const r = await ev(() => { const { rect, visible } = window.__s; const t = document.querySelector('.ptl'); return { vis: !!t && visible(t), t: rect(t), v: rect(document.querySelector('.stage-wrap')), l: rect(document.querySelector('.side-col.left')), r: rect(document.querySelector('.side-col.right')) } })
       if (!r.vis) { bad.push(`${m}: no visible .ptl`); continue }
       if (r.t.y < r.v.b - 0.5) bad.push(`${m}: timeline above video bottom`)
-      if (r.t.x > r.l.x + T.edgeTol) bad.push(`${m}: left ${f(r.t.x - r.l.x)} right of column`)
-      if (r.t.r < r.r.r - T.edgeTol) bad.push(`${m}: right ${f(r.r.r - r.t.r)} short of icon column`)
+      if (Math.abs(r.t.x - r.l.r - 16) > T.edgeTol) bad.push(`${m}: starts ${f(r.t.x - r.l.r)} from the column`)
+      if (Math.abs(r.r.r - r.t.r - 16) > T.edgeTol) bad.push(`${m}: ends ${f(r.r.r - r.t.r)} from the edge`)
     }
     if (!bad.length) {
       const rr = await rect('.tl-ruler'); const clock = () => ev(() => document.querySelector('.ptl-clock')?.textContent)
@@ -170,7 +173,7 @@ const checks = [
     }
     return [bad.length === 0, bad.length ? bad.join(' | ') : 'ok']
   }],
-  ['Nothing below the timeline; Auto zoom and Music inside the column', 'no page scroll, no scrolling ancestor with content past the timeline, no text below it; Auto zoom under Zoom, Music under Sound', async () => {
+  ['Nothing below the timeline; Zoom on clicks and Music in the columns', 'no page scroll, no scrolling ancestor with content past the timeline, no text below it; Zoom on clicks under Clean up, Music under Sound', async () => {
     const bad = []
     for (const [w, h] of T.sizes) {
       await open(w, h)
@@ -187,18 +190,13 @@ const checks = [
         if (r.below.length) bad.push(`${w}:${m} below timeline: ${r.below.slice(0, 2).join('/')}`)
       }
     }
-    await open(); await mode('Edit')
-    for (const [tool, find] of [['Zoom', /auto zoom/i], ['Sound', /music/i]]) {
-      const clicked = await ev((t) => { const b = [...document.querySelectorAll('.preview button, .preview [role=tab]')].find((x) => window.__s.visible(x) && !x.closest('.side-col.right') && window.__s.nameOf(x).toLowerCase().startsWith(t.toLowerCase())); if (b) b.click(); return !!b }, tool)
-      await sleep(400)
-      const has = clicked && (await ev((src) => { const re = new RegExp(src, 'i'); const c = window.__s.col(); return !!c && ([...c.querySelectorAll('*')].some((e) => window.__s.visible(e) && re.test(e.getAttribute('aria-label') || '')) || window.__s.texts(c).some((x) => re.test(x.t))) }, find.source))
-      if (!has) bad.push(clicked ? `${find.source} not in .side-col.left after ${tool}` : `no ${tool} tool button`)
-    }
+    await open()
+    for (const [group, tool] of [['Clean up', 'zooms'], ['Sound', 'music']]) if (!(await ev(([g, t]) => { const b = document.querySelector(`.g-group[aria-label="${g}"] [data-tool="${t}"]`); return !!b && window.__s.visible(b) }, [group, tool]))) bad.push(`no ${tool} under ${group}`)
     return [bad.length === 0, bad.length ? `${bad.length}: ${bad.slice(0, 4).join(' | ')}` : 'ok']
   }],
-  ['Style sections are an accordion', 'buttons with aria-expanded named Look, Canvas, Window, Frame (Cursor if present); exactly one expanded; opening one closes the other', async () => {
+  ['One Style panel at a time', 'buttons with aria-expanded named Look, Canvas, Window, Frame (Cursor if present); exactly one expanded; opening one closes the other', async () => {
     await open(); await mode('Style')
-    const st = () => ev(() => window.__s.heads().map((h) => [window.__s.nameOf(h), h.getAttribute('aria-expanded') === 'true']))
+    const st = () => ev(() => window.__s.heads().map((h) => [window.__s.secOf(h), h.getAttribute('aria-expanded') === 'true']))
     let s = await st(); const names = s.map((x) => x[0])
     const miss = SECTIONS.filter((n) => !names.includes(n))
     if (miss.length) return [false, `missing headers: ${miss.join(', ')} (found ${names.join(', ') || 'none'})`]
@@ -211,28 +209,23 @@ const checks = [
     }
     return [bad.length === 0, bad.length ? bad.join(' | ') : `${names.join(', ')}`]
   }],
-  ['One Reset, bottom-right, in Look, Canvas, Window, Frame', `one button named Reset; no control below it (+${T.resetBottom}); its right edge within ${T.resetRight}px of the body's content right, and nothing sits right of it`, async () => {
+  ['One Reset, in the heading, in Look, Canvas, Window, Frame', `one button named Reset, level with the title (±${T.resetRight}px), left of the close button, clear when there is nothing to reset`, async () => {
     await open(); await mode('Style')
     const bad = []
     for (const s of SECTIONS) {
       await section(s)
-      const r = await inBody(s, (body, T) => {
-        const resets = [...body.querySelectorAll('button')].filter((b) => window.__s.visible(b) && /^Reset$/.test(b.textContent.trim()))
-        if (resets.length !== 1) return { n: resets.length }
-        const rb = resets[0].getBoundingClientRect(); const cs = getComputedStyle(body); const br = body.getBoundingClientRect()
-        const content = br.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth)
-        const others = window.__s.ctrls(body).filter((c) => c !== resets[0] && !resets[0].contains(c))
-        return { n: 1, edge: content - rb.right, lowest: Math.max(0, ...others.map((c) => c.getBoundingClientRect().bottom - rb.bottom)), rightmost: Math.max(0, ...others.map((c) => c.getBoundingClientRect().right - rb.right)) }
-      }, T)
+      const r = await inBody(s, (body) => {
+        const resets = [...body.querySelectorAll('button')].filter((b) => /^Reset$/.test(b.textContent.trim()))
+        const mid = (e) => { const q = e.getBoundingClientRect(); return (q.top + q.bottom) / 2 }
+        return { n: resets.length, off: resets[0] ? Math.abs(mid(resets[0]) - mid(body.querySelector('.glass-head strong'))) : 0, left: resets[0] ? resets[0].getBoundingClientRect().right <= body.querySelector('.glass-close').getBoundingClientRect().left : false, clear: resets[0]?.disabled === (resets[0] && getComputedStyle(resets[0]).opacity === '0') }
+      })
       if (r.err) { bad.push(r.err); continue }
       if (r.n !== 1) bad.push(`${s}: ${r.n} Reset buttons`)
-      else if (r.edge > T.resetRight || r.edge < -T.resetRight) bad.push(`${s}: right edge off by ${f(r.edge)}`)
-      else if (r.lowest > T.resetBottom) bad.push(`${s}: a control ${f(r.lowest)} below Reset`)
-      else if (r.rightmost > T.resetBottom) bad.push(`${s}: a control ${f(r.rightmost)} right of Reset`)
+      else if (r.off > T.resetRight || !r.left || !r.clear) bad.push(`${s}: ${f(r.off)} off the title, left of close ${r.left}, clear when unused ${r.clear}`)
     }
     return [bad.length === 0, bad.length ? bad.join(' | ') : 'ok in all four']
   }],
-  ['Frame: None / Browser / iPad / iPhone and compact browser options', 'segmented None·Browser·iPad·iPhone; no "Type"/"Browser bar" text; Tab title, Address, Dark browser bar toggle ≤40px, number Bar height, Browser Y offset = 0, avatar button with colours in a popover', async () => {
+  ['Frame: None / Browser / iPad / iPhone and compact browser options', 'segmented None·Browser·iPad·iPhone; no "Type"/"Browser bar" text; Tab title, Address, Dark bar switch, number Bar height, Browser Y offset = 0, avatar button with colours in a popover', async () => {
     await open(); await mode('Style'); await section('Frame')
     const r = await inBody('Frame', (body) => {
       const { visible, texts } = window.__s
@@ -249,20 +242,20 @@ const checks = [
       const { visible, rect, nameOf } = window.__s
       const by = (sel) => [...body.querySelectorAll(sel)].filter(visible)
       const named = (sel, re) => by(sel).filter((e) => re.test(e.getAttribute('aria-label') || ''))
-      const dark = named('button', /^Dark browser bar$/i)[0]
+      const dark = by('[role=switch]').filter((e) => /^Dark bar$/i.test(nameOf(e)))[0]
       const num = (re) => named('input[type=number]', re)[0]
       const av = by('button').filter((b) => /profile|avatar|picture/i.test(nameOf(b)) && !/colou?r/i.test(nameOf(b)))
       const dots = () => by('button, input[type=color]').filter((b) => /picture colou?r|colou?r dot|^colou?r/i.test(b.getAttribute('aria-label') || ''))
-      return { tab: named('input', /^Tab title$/i).length, addr: named('input', /^Address$/i).length, dark: dark ? { p: dark.hasAttribute('aria-pressed'), w: rect(dark).w } : null, h: !!num(/^Bar height$/i), range: by('input[type=range]').filter((e) => /height/i.test(e.getAttribute('aria-label') || '')).length, y: num(/^Browser Y offset$/i)?.value ?? null, av: av.length, dotsBefore: dots().length }
+      return { tab: named('input', /^Tab title$/i).length, addr: named('input', /^Address$/i).length, dark: dark ? { p: dark.hasAttribute('aria-checked'), w: rect(dark).w } : null, h: !!num(/^Bar height$/i), range: by('input[type=range]').filter((e) => /height/i.test(e.getAttribute('aria-label') || '')).length, y: num(/^Browser Y offset$/i)?.value ?? null, av: av.length, dotsBefore: dots().length }
     })
     if (q.tab !== 1) bad.push('no Tab title input'); if (q.addr !== 1) bad.push('no Address input')
-    if (!q.dark) bad.push('no "Dark browser bar" button'); else { if (!q.dark.p) bad.push('Dark browser bar has no aria-pressed'); if (q.dark.w > T.maxBtnW) bad.push(`Dark browser bar ${f(q.dark.w)}px wide`) }
+    if (!q.dark) bad.push('no "Dark bar" switch'); else if (!q.dark.p) bad.push('Dark bar does not say if it is on')
     if (!q.h) bad.push('Bar height is not input[type=number]'); if (q.range) bad.push('Bar height still a slider')
     if (q.y !== '0') bad.push(`Browser Y offset value ${q.y}`)
     if (q.av !== 1) bad.push(`${q.av} profile picture buttons`)
     if (q.dotsBefore) bad.push(`${q.dotsBefore} colour dots visible before click`)
     if (q.av === 1) {
-      await ev(() => { const b = [...document.querySelectorAll('.side-col.left button')].filter((b) => window.__s.visible(b) && /profile|avatar|picture/i.test(window.__s.nameOf(b)) && !/colou?r/i.test(window.__s.nameOf(b)))[0]; b?.click() }); await sleep(300)
+      await ev(() => { const b = [...document.querySelectorAll('.glass-panel button')].filter((b) => window.__s.visible(b) && /profile|avatar|picture/i.test(window.__s.nameOf(b)) && !/colou?r/i.test(window.__s.nameOf(b)))[0]; b?.click() }); await sleep(300)
       const n = await ev(() => { const pop = [...document.querySelectorAll('[role=dialog], [role=listbox], [role=menu]')].filter(window.__s.visible)[0]; return pop ? [...pop.querySelectorAll('button, [role=option], [role=menuitem], [role=radio], input[type=color]')].filter(window.__s.visible).length : -1 })
       if (n === -1) bad.push('no popover (dialog/listbox/menu) after clicking the avatar'); else if (n < 2) bad.push(`popover has ${n} choices`)
       await page.keyboard.press('Escape')
@@ -277,7 +270,7 @@ const checks = [
     const bad = []
     if (Math.abs(g.bar.b - g.media.y) > T.yTol) bad.push(`Y=0 bar bottom ${f(g.bar.b)} vs media top ${f(g.media.y)}`)
     if (g.bar.b - g.media.y > T.yTol) bad.push(`bar covers media by ${f(g.bar.b - g.media.y)}`)
-    const inp = page.locator('.side-col.left input[type=number][aria-label="Browser Y offset"]')
+    const inp = page.locator('.glass-panel input[type=number][aria-label="Browser Y offset"]')
     if (!(await inp.count())) return [false, [...bad, 'no Browser Y offset input'].join(' | ')]
     await inp.fill('-4'); await page.keyboard.press('Enter'); await sleep(400)
     g = await geo()
@@ -285,33 +278,33 @@ const checks = [
     if (Math.abs(got - want) > T.yTol) bad.push(`Y=-4 overlap ${f(got)} vs ${f(want)}`)
     return [bad.length === 0, bad.length ? bad.join(' | ') : `Y=0 gap 0, Y=-4 overlap ${f(got)} (want ${f(want)})`]
   }],
-  ['Canvas: no leftover labels, no angle, hex and two swatches', 'no text Color/From/To/Angle/Image outside the segmented buttons; no angle slider; Solid shows hex; Gradient two swatches in a row', async () => {
+  ['Background: no angle, hex and two swatches', 'no text Angle/Image outside the segmented buttons; no angle slider; Solid shows hex; Gradient has From and To, each on its own row, lined up', async () => {
     await open(); await mode('Style'); await section('Canvas')
     const bad = []
     for (const kind of ['Solid', 'Gradient', 'Image']) {
       try { await clickIn('Canvas', kind) } catch (e) { bad.push(e.message); continue }
       const r = await inBody('Canvas', (body, kind) => {
         const { visible, texts, rect, ctrls } = window.__s
-        const lab = texts(body, 'button, [role=radio], [role=tab], option').filter((x) => /^(Colou?r|From|To|Angle|Image)$/i.test(x.t)).map((x) => x.t)
+        const lab = texts(body, 'button, [role=radio], [role=tab], option').filter((x) => /^(Angle|Image)$/i.test(x.t)).map((x) => x.t)
         const angle = [...body.querySelectorAll('input[type=range]')].filter((e) => visible(e) && /angle/i.test(e.getAttribute('aria-label') || '')).length
         const hex = texts(body).some((x) => /^#[0-9a-f]{6}$/i.test(x.t)) || [...body.querySelectorAll('input')].some((i) => visible(i) && /^#[0-9a-f]{6}$/i.test(i.value))
         const sw = ctrls(body).filter((e) => e.matches('input[type=color]') || (e.matches('button') && (/^(colou?r|from|to|swatch)/i.test(e.getAttribute('aria-label') || '') || /swatch/i.test(e.className)))).map(rect)
-        return { lab, angle, hex, sw: sw.length, row: sw.length < 2 || Math.max(...sw.map((s) => s.y)) - Math.min(...sw.map((s) => s.y)) <= 4 }
+        return { lab, angle, hex, sw: sw.length, row: sw.length < 2 || Math.max(...sw.map((s) => s.x)) - Math.min(...sw.map((s) => s.x)) <= 4 }
       }, kind)
       if (r.lab.length) bad.push(`${kind}: label ${r.lab.join('/')}`)
       if (r.angle) bad.push(`${kind}: angle slider`)
       if (kind === 'Solid' && !r.hex) bad.push('Solid: no hex text')
-      if (kind === 'Gradient' && (r.sw !== 2 || !r.row)) bad.push(`Gradient: ${r.sw} swatches${r.row ? '' : ', not in a row'}`)
+      if (kind === 'Gradient' && (r.sw !== 2 || !r.row)) bad.push(`Gradient: ${r.sw} swatches${r.row ? '' : ', not lined up'}`)
     }
     return [bad.length === 0, bad.length ? bad.join(' | ') : 'ok']
   }],
-  ['Look: starred presets, no Default/Fades, fades in one row', 'no Default button, no "Fades"; Fade in, Fade out, Film grain tops within 4px; ≥1 aria-pressed "Star …" button; no chip truncated', async () => {
+  ['Look: starred presets, no Default/Fades, fades lined up', 'no Default button, no "Fades"; Fade in, Fade out, Film grain share an edge within 4px; ≥1 aria-pressed "Star …" button; no chip truncated', async () => {
     await open(); await mode('Style'); await section('Look')
     const r = await inBody('Look', (body, T) => {
       const { visible, texts, nameOf, ctrls } = window.__s
       const c = ctrls(body)
       const pick = (re) => c.filter((e) => re.test(nameOf(e)))[0]
-      const tops = [/fade in/i, /fade out/i, /film grain/i].map((re) => pick(re)?.getBoundingClientRect().top)
+      const tops = [/fade in/i, /fade out/i, /film grain/i].map((re) => pick(re)?.getBoundingClientRect().right)
       const stars = c.filter((e) => /^Star /.test(e.getAttribute('aria-label') || '') && e.hasAttribute('aria-pressed')).length
       const trunc = [...body.querySelectorAll('button, button *')].filter((e) => visible(e) && e.scrollWidth > e.clientWidth + 0.5 && e.clientWidth > 0).map((e) => (e.textContent || '').trim().slice(0, 16))
       return { def: c.filter((e) => e.matches('button') && e.textContent.trim() === 'Default').length, fades: texts(body).filter((x) => /^Fades$/i.test(x.t)).length, tops, stars, trunc }
@@ -320,7 +313,7 @@ const checks = [
     if (r.def) bad.push('Default button present')
     if (r.fades) bad.push('"Fades" text present')
     if (r.tops.some((t) => t == null)) bad.push(`missing fade/grain control (${r.tops.map((t) => (t == null ? 'x' : 'ok')).join(',')})`)
-    else if (Math.max(...r.tops) - Math.min(...r.tops) > T.rowTol) bad.push(`not one row (spread ${f(Math.max(...r.tops) - Math.min(...r.tops))})`)
+    else if (Math.max(...r.tops) - Math.min(...r.tops) > T.rowTol) bad.push(`not lined up (spread ${f(Math.max(...r.tops) - Math.min(...r.tops))})`)
     if (!r.stars) bad.push('no aria-pressed "Star <preset>" buttons')
     if (r.trunc.length) bad.push(`truncated: ${r.trunc.slice(0, 3).join('/')}`)
     return [bad.length === 0, bad.length ? bad.join(' | ') : `${r.stars} stars`]

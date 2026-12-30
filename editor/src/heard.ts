@@ -93,3 +93,13 @@ export function useHeard(media: string[]): { of: (m: string) => Heard | undefine
   }, [key])
   return { of: (m) => heard.get(m), version: v }
 }
+
+// What to say in place of the words while there are none.
+export function trouble(h: Heard | undefined): { text: string; again?: boolean } | null {
+  if (!h || h.state === 'waiting') return { text: 'Waiting to transcribe…' }
+  if (h.state === 'listening') return { text: h.progress === null ? 'Transcribing…' : `Transcribing… ${Math.round(h.progress * 100)}%` }
+  if (h.state === 'ready') return h.words.length ? null : { text: h.source ? 'No speech' : 'No sound' }
+  if (/model is missing/i.test(h.error)) return { text: 'The speech model isn’t here yet. Put ggml-base.en.bin in the models folder, then try again.', again: true }
+  if (/ENOENT|whisper-cli/i.test(h.error)) return { text: 'Couldn’t start whisper-cli. Install it with “brew install whisper-cpp”, then try again.', again: true }
+  return { text: 'Couldn’t transcribe this.', again: true }
+}

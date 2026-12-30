@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent as Key } from 'react'
 import type { ClipState } from './clipOps'
 import { FloatingCard } from './FloatingCard'
+import { GlassIcon } from './glassIcons'
 import { ClipThumb } from './ProjectTimeline'
 import { SPREADS, shotUsed, shotsToTry, type Spread } from './swap'
 
@@ -15,7 +16,7 @@ export function SwapBoard(p: { clip: ClipState; clips: ClipState[]; src: string;
   const shots = shotsToTry(from, len, p.duration, spread)
   const { onClose } = p
   useEffect(() => {
-    const down = (e: PointerEvent) => !(e.target as Element | null)?.closest?.('.swap-board, .stage-wrap, .transport') && onClose()
+    const down = (e: PointerEvent) => !(e.target as Element | null)?.closest?.('.swap-board, .stage-wrap, .transport, [data-tool=swap]') && onClose()
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       e.stopPropagation()
@@ -46,17 +47,16 @@ export function SwapBoard(p: { clip: ClipState; clips: ClipState[]; src: string;
   return (
     <FloatingCard anchor={p.anchor} deps={[spread]}>
       <div className="swap-board" role="dialog" aria-label="Swap shot">
-        <div className="swap-head">
-          <div className="chips mini" role="radiogroup" aria-label="Where to look">
-            {SPREADS.map((s) => (
-              <button key={s.id} role="radio" aria-checked={spread === s.id} className={spread === s.id ? 'on' : ''} onClick={() => (setSpread(s.id), setFrom(start))}>
-                {s.label}
-              </button>
-            ))}
-          </div>
-          <button className="swap-done" onClick={onClose}>
-            Done
-          </button>
+        <div className="pop-head">
+          <GlassIcon n="swap" />
+          <strong>Swap shot</strong>
+        </div>
+        <div className="chips mini" role="radiogroup" aria-label="Where to look">
+          {SPREADS.map((s) => (
+            <button key={s.id} role="radio" aria-checked={spread === s.id} className={spread === s.id ? 'on' : ''} onClick={() => (setSpread(s.id), setFrom(start))}>
+              {s.label}
+            </button>
+          ))}
         </div>
         <div className="swap-grid" ref={grid} onKeyDown={arrows}>
           {shots.map((t) => {
@@ -71,6 +71,12 @@ export function SwapBoard(p: { clip: ClipState; clips: ClipState[]; src: string;
           })}
         </div>
         {shots.length < 2 && <p className="muted small">This is all the footage there is.</p>}
+        <button className="btn primary swap-done" onClick={onClose}>
+          Done
+        </button>
+        <button className="glass-close" onClick={onClose} aria-label="Close">
+          <GlassIcon n="close" />
+        </button>
       </div>
     </FloatingCard>
   )

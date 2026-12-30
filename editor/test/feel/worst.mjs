@@ -34,11 +34,11 @@ try {
     await page.goto(`${url}?project=${encodeURIComponent(name)}`); await page.locator('.stage-wrap').waitFor(); await sleep(1200)
     const spill = (q) => page.evaluate((q) => { const out = []; for (const root of document.querySelectorAll(q)) { const b = root.getBoundingClientRect(); for (const e of [root, ...root.querySelectorAll('*')]) { const r = e.getBoundingClientRect(); if (r.width && (r.right > b.right + 1 || r.left < b.left - 1)) out.push(`${e.tagName.toLowerCase()}.${String(e.className).slice(0, 24)} ${Math.round(r.left - b.left)}..${Math.round(r.right - b.right)}`) } if (root.scrollWidth > root.clientWidth + 1) out.push(`${q} scrolls sideways ${root.scrollWidth}>${root.clientWidth}`) } return out.slice(0, 5) }, q)
     const shot = (n) => process.env.OUT && page.screenshot({ path: `${process.env.OUT}/${n}-${w}.png` })
-    const inside = await page.evaluate(() => [...document.querySelectorAll('button')].filter((b) => /^(Export|Versions|Edit|Style)$/.test((b.getAttribute('aria-label') || b.innerText).trim())).map((b) => { const r = b.getBoundingClientRect(); return [(b.getAttribute('aria-label') || b.innerText).trim(), r.left >= 0 && r.right <= innerWidth && r.width > 0] }))
+    const inside = await page.evaluate(() => [...document.querySelectorAll('button')].filter((b) => /^(Export|Versions|Transcript|Comments)$/.test((b.getAttribute('aria-label') || b.innerText).trim())).map((b) => { const r = b.getBoundingClientRect(); return [(b.getAttribute('aria-label') || b.innerText).trim(), r.left >= 0 && r.right <= innerWidth && r.width > 0] }))
     ok(`${w} wide, a very long project name: the buttons stay on screen`, inside.length >= 4 && inside.every((x) => x[1]), inside.map((x) => x.join(' ')).join(', ')); await shot('open')
     await page.getByRole('button', { name: 'Transcript' }).first().click(); await sleep(1200); const words2 = await spill('[role=listbox]'); await shot('transcript')
     ok(`${w} wide, long words, Arabic, Japanese, emoji and a link stay inside the transcript`, !words2.length, words2.join('; ') || 'nothing sticks out')
-    const back = page.locator('.drill-back'); if (await back.count()) await back.click()
+    const back = page.locator('.g-dock .dock-close'); if (await back.count()) await back.click()
     const off = [], pops = []
     for (let i = 0; i < 4; i++) {
       await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Escape'); if (i) await page.keyboard.press('Shift+ArrowRight'); await sleep(300)

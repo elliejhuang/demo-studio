@@ -3,7 +3,7 @@
 // see it.
 // 'audio' is clips' detached sound (detach.ts): it only shows once there is some.
 export type RowId = 'layers' | 'clips' | 'audio' | 'zoom' | 'speed' | 'text' | 'sound'
-export const ROW_IDS: RowId[] = ['layers', 'clips', 'audio', 'zoom', 'speed', 'text', 'sound']
+export const ROW_IDS: RowId[] = ['layers', 'text', 'clips', 'audio', 'sound', 'zoom', 'speed']
 export const ROW_NAMES: Record<RowId, string> = { layers: 'Clips 2', clips: 'Clips', audio: 'Clip audio', zoom: 'Zoom', speed: 'Speed', text: 'Text', sound: 'Sound' }
 export const ORDER_KEY = 'demo-studio:timeline-rows'
 export const sameOrder = (a: RowId[], b: RowId[]) => a.length === b.length && a.every((x, i) => x === b[i])

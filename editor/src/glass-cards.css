@@ -1,0 +1,179 @@
+/* Glass: the two cards with an inside of their own: Swap shot and How it works. */
+.glass .floating-card > .swap-board,
+.glass .help-pop {
+  position: relative;
+  box-sizing: border-box;
+  width: 280px;
+  max-width: none;
+  padding: 8px 12px 12px;
+}
+.glass :is(.swap-board, .help-pop) :is(.pop-head, header) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding-right: 24px;
+}
+.glass :is(.swap-board, .help-pop) :is(.pop-head strong, h2) {
+  font-weight: 500;
+}
+.swap-board .swap-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 7px 0 12px;
+}
+.glass .swap-shot {
+  position: relative;
+  height: 46px;
+  border-radius: 4px;
+}
+.swap-shot .ptl-thumb {
+  position: absolute;
+  inset: 0;
+  border-radius: 4px;
+  background-position: center;
+  background-size: cover;
+}
+.swap-shot.on::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border: 2px solid var(--g-lit);
+  border-radius: 6px;
+}
+.swap-shot:has(.swap-used) .ptl-thumb {
+  opacity: 0.5;
+}
+.swap-used {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: #000000b3;
+  color: #fff;
+}
+.glass .swap-board .swap-done {
+  width: 100%;
+}
+.swap-board p {
+  padding-bottom: 10px;
+}
+
+/* ---- How it works ---- */
+.glass .help-pop {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+  animation: glass-in 0.16s var(--g-ease);
+}
+.glass .help-pop.leaving {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.help-pop > :is(header, .seg) {
+  flex: none;
+}
+.help-pop > :is(.help-keys, .help-start) {
+  min-height: 0;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+.help-pop .help-keys > div,
+.help-pop li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 26px;
+}
+.help-pop .help-keys dt {
+  order: 2;
+  flex: none;
+  color: var(--g-dim);
+}
+.help-start p {
+  padding: 6px 0;
+}
+.help-start ol:not(.in-app) li {
+  display: grid;
+  justify-content: stretch;
+  gap: 4px;
+  padding-bottom: 8px;
+}
+.help-start li > .muted {
+  text-align: right;
+}
+.glass .help-cmd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--g-fill);
+  font: 400 12px/18px ui-monospace, 'SF Mono', Menlo, monospace;
+  text-align: left;
+  color: var(--g-text);
+}
+.glass .help-cmd code {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: inherit;
+}
+.glass .help-copy {
+  flex: none;
+  color: var(--g-dim);
+}
+@media (hover: hover) {
+  .glass .help-cmd:hover {
+    background: var(--g-over);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glass .help-pop {
+    animation: none;
+  }
+}
+
+/* ---- Before any project ---- */
+.glass .first-run {
+  position: absolute;
+  inset: 0;
+  height: max-content;
+  border-radius: 6px;
+  background: none;
+  box-shadow: none;
+}
+.glass .first-run.over {
+  background: var(--g-fill);
+  box-shadow: 0 0 0 2px var(--g-lit);
+}
+.glass .first-run-art {
+  stroke: var(--g-text);
+  stroke-width: 1.5;
+}
+.glass .first-run h2 {
+  font: 500 16px/22px 'SF Pro Display', system-ui, sans-serif;
+  color: var(--g-text);
+}
+.glass .first-run p {
+  font: inherit;
+  color: var(--g-dim);
+}
+.glass .first-run .btn.primary {
+  height: 32px;
+  border-radius: 6px;
+  font: 500 13px/18px 'SF Pro Text', system-ui, sans-serif;
+}
+.glass .first-run .btn.primary:hover:not(:disabled) {
+  background: var(--g-lit);
+}

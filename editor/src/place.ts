@@ -6,6 +6,8 @@ export interface Place { at: number; view: View | null }
 
 const key = (name: string) => `studio-place:${name}`
 const LONG = 120 // seconds
+// What a long one shows of its timeline the first time: enough to read. The strip over it has the rest.
+export const firstView = (total: number): View | null => (total < LONG ? null : { vs: 0, len: 40 })
 const END = 0.5 // seconds: left at the very end, it opens at the start
 
 export function keepPlace(name: string, p: Place) {

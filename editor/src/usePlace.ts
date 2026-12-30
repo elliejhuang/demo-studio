@@ -1,12 +1,12 @@
 // Opens a project where it was left (place.ts). Returns the timeline's view, which the timeline keeps up to date.
 import { useEffect, useRef, type RefObject } from 'react'
-import { keepPlace, placeOf, type View } from './place'
+import { firstView, keepPlace, placeOf, type View } from './place'
 
 export function usePlace(o: { name: string; total: number; at: () => number; seek: (T: number) => void; off?: boolean }): RefObject<View | null> {
   const now = useRef(o)
   now.current = o
   const was = useRef(o.off ? null : placeOf(o.name, o.total)).current
-  const view = useRef<View | null>(was?.view ?? null)
+  const view = useRef<View | null>(was ? was.view : o.off ? null : firstView(o.total))
   useEffect(() => {
     const { name, off } = now.current
     if (off) return

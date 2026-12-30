@@ -174,18 +174,3 @@ export function useMaskEls() {
   }).current
   return [els, register] as const
 }
-
-// The Blur item in the Text menu: an oval blur at the playhead, in the middle of the picture.
-export function BlurMenuItem({ onPick }: { onPick: () => void }) {
-  return (
-    <button role="menuitem" onClick={onPick}>
-      <span className="tpl-icon tpl-blur" aria-hidden>
-        <span />
-      </span>
-      <span className="tpl-text">
-        <strong>Blur</strong>
-        <span className="muted small">Hide a face or a label</span>
-      </span>
-    </button>
-  )
-}

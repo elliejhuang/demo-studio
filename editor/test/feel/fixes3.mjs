@@ -28,7 +28,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 // ---- FROZEN THRESHOLDS ---------------------------------------------------------------------
 const T = {
   boxTol: 1, // 1: px a painting element may stick out of the frame, and the shadow element's rect tolerance
-  chipH: 32, chipGap: 8, groupGap: 14, bodyPad: 14, resetGap: 8, // 2
+  chipH: 28, chipGap: 6, groupGap: 4, bodyPad: 8, resetGap: 8, // 2 (29 Dec, Glass: 28 px rows as in the mockup; was 32, 8, 14, 14)
   gapFrameTol: 0.1, // 3: seconds; the clock shows tenths. Which clip owns the frame is read from the picture.
 }
 
@@ -85,7 +85,7 @@ async function open(scn, w = 1440, h = 900) {
   await page.waitForSelector('.preview .stage-wrap', { timeout: 20000 })
   await sleep(1500)
 }
-async function mode(m) { await ev((m) => [...document.querySelectorAll('.mode-tabs button')].find((b) => b.textContent.trim() === m)?.click(), m); await sleep(350) }
+async function mode() { await page.keyboard.press('Escape'); await sleep(350) } // Glass (29 Dec): no modes; settings float over the video, so close them
 const f = (n) => Number(n).toFixed(1)
 
 // 1. one box -------------------------------------------------------------------------------------
@@ -155,7 +155,7 @@ const checks = [
     }
     // The bar changed from the Frame section after load (height, then Y): still one box.
     await open({ frame: 'browser' }); await mode('Style')
-    await ev(() => { const h = [...document.querySelectorAll('.side-col.left button[aria-expanded]')].find((b) => b.textContent.trim() === 'Frame'); if (h && h.getAttribute('aria-expanded') !== 'true') h.click() })
+    await ev(() => { const h = document.querySelector('[data-tool="frame"]'); if (h && h.getAttribute('aria-expanded') !== 'true') h.click() })
     await sleep(300)
     for (const [label, val] of [['Bar height', '160'], ['Browser Y offset', '30'], ['Browser Y offset', '-6']]) {
       const inp = page.locator(`input[aria-label="${label}"]`).first()
@@ -169,12 +169,12 @@ const checks = [
   }],
   ['Look has room', `chips >=${T.chipH}px tall, >=${T.chipGap}px between chips, >=${T.groupGap}px between groups, body padding >=${T.bodyPad}px, Reset >=${T.resetGap}px below the last control`, async () => {
     await open({ frame: 'browser' }); await mode('Style')
-    const ok = await ev(() => { const h = [...document.querySelectorAll('.side-col.left button[aria-expanded]')].find((b) => b.textContent.trim() === 'Look'); if (!h) return false; if (h.getAttribute('aria-expanded') !== 'true') h.click(); return true })
+    const ok = await ev(() => { const h = document.querySelector('[data-tool="color"]'); if (!h) return false; if (h.getAttribute('aria-expanded') !== 'true') h.click(); return true })
     if (!ok) throw new Error('no Look section header')
     await sleep(400)
     const r = await ev(() => {
-      const h = [...document.querySelectorAll('.side-col.left button[aria-expanded]')].find((b) => b.textContent.trim() === 'Look')
-      const body = (h.getAttribute('aria-controls') && document.getElementById(h.getAttribute('aria-controls'))) || h.nextElementSibling
+      const h = document.querySelector('[data-tool="color"]')
+      const body = document.querySelector('.glass-panel')
       const R = (e) => e.getBoundingClientRect()
       // the scroller is the body or an ancestor/descendant of it; scroll it to the end
       for (const e of [body, ...body.querySelectorAll('*'), ...(function* () { for (let a = body.parentElement; a && !a.matches('.side-col'); a = a.parentElement) yield a })()]) if (e.scrollHeight > e.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(e).overflowY)) e.scrollTop = e.scrollHeight
@@ -184,6 +184,7 @@ const checks = [
       for (const g of groups) {
         const rs = g.chips.map(R)
         out.nchips += rs.length
+        if (g.n === 'effects') continue // Glass: these are switches in 30 px rows, not chips side by side
         for (const r of rs) out.chipH = Math.min(out.chipH, r.height)
         for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) {
           const a = rs[i], b = rs[j]
@@ -247,17 +248,17 @@ const checks = [
     return [bad.length === 0, bad.length ? `${bad.join(' | ')} (${got.join('; ')})` : got.join('; ')]
   }],
   // Added 20 Dec after grader round 1: room was measured after scrolling, so a Look that hides rows under a scroll passed.
-  ['Look shows everything at rest', 'at 1440x900 and 1280x800, the open Look section shows every control and Reset without scrolling (each inside the visible column, no scroller with hidden content)', async () => {
+  ['Look shows everything at rest', 'at 1440x900 and 1280x800, the open Look section shows every control and Reset without scrolling (each on screen, no scroller with hidden content)', async () => {
     const bad = []; const got = []
     for (const [w, h] of [[1440, 900], [1280, 800]]) {
       await open({ frame: 'browser' }, w, h); await mode('Style')
-      await ev(() => { const b = [...document.querySelectorAll('.side-col.left button[aria-expanded]')].find((b) => b.textContent.trim() === 'Look'); if (b && b.getAttribute('aria-expanded') !== 'true') b.click() })
+      await ev(() => { const b = document.querySelector('[data-tool="color"]'); if (b && b.getAttribute('aria-expanded') !== 'true') b.click() })
       await sleep(400)
       const r = await ev(() => {
-        const hd = [...document.querySelectorAll('.side-col.left button[aria-expanded]')].find((b) => b.textContent.trim() === 'Look')
+        const hd = document.querySelector('[data-tool="color"]')
         if (!hd) return { err: 'no Look header' }
-        const body = (hd.getAttribute('aria-controls') && document.getElementById(hd.getAttribute('aria-controls'))) || hd.nextElementSibling
-        const col = document.querySelector('.side-col.left').getBoundingClientRect()
+        const body = document.querySelector('.glass-panel')
+        const col = { top: 0, bottom: innerHeight }
         let hiddenScroll = 0
         for (const e of [body, ...body.querySelectorAll('*')]) if (/auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1) hiddenScroll = Math.max(hiddenScroll, e.scrollHeight - e.clientHeight)
         const ctrls = [...body.querySelectorAll('button, input, select, [role=switch]')].filter((e) => e.getBoundingClientRect().width > 0)

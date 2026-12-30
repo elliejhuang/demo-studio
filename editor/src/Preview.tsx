@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { avatarOf, BrowserHeader, placeBar, type Avatar, type Cover } from './Chrome'
 import { barPxOf, frameRect } from './frameRect'
 import { boxPaints } from './frameBox'
@@ -12,10 +12,10 @@ import { drawnFrom, type DrawnFrom } from './drawnFrom'
 import { firstUse, loaded, nextSeek, putUp, SEEK_SLACK, seekLatest, seekTo } from './seek'
 import { framesWhilePlaying } from './frames'
 
-import { AudioEngine, audioPlan, clipGainAt, normalizeMusic, OverhangPlayer, sourceGainAt, type AudioPlan, type ClickSound, type LibraryItem, type SoundCue, type SoundId } from './audio'
+import { AudioEngine, audioPlan, musicAt, clipGainAt, normalizeMusic, OverhangPlayer, sourceGainAt, type AudioPlan, type ClickSound, type LibraryItem, type SoundCue, type SoundId } from './audio'
 import { AudioPanel, type ClicksSetting } from './AudioPanel'
 import { fmt, frameTimes, inSection, outputTime, rateAt, type EditState, type SpeedSection } from './edit'
-import { importFile, MEDIA_HINT, pickMedia } from './importing'
+import { importFile, MEDIA_ACCEPT, MEDIA_HINT, pickMedia } from './importing'
 import { clipAudioPlays, clipAudioSources, detachAudio, normalizeClipAudio, type ClipAudio, type SoundInfo } from './detach'
 import { BoxGrid, BoxHandles, BoxMover, dragBox, useDismiss, type BoxDrag, type Corner, type Guides } from './Layers'
 import {
@@ -27,7 +27,7 @@ import {
 } from './look'
 import { ProjectTimeline, type ClipMeta, type LayerMedia } from './ProjectTimeline'
 import { EXPORT_RATES, clipRangeAt, matchFps, rippleDelete, shiftPoint, shiftSpan, shiftSpeed, trimToPlayhead } from './editing'
-import { tallBy, videoSize } from './tallLayout'
+import { BOTH_SIDES, glassSizes, soloColumn, TIGHT } from './glassPlace'
 import { cloneClip, clipRate, moveTileEdge, rearrange, segsOf, selectionAfterSplit, splitClip, tileEdgeAt, tilesOf, uniformRate, wholeClipSpeed, type ClipState, type Seg, type Tile } from './clipOps'
 import {
   assignTracks,
@@ -63,14 +63,9 @@ import { hearQuiet, joinQuiet, removePauses as cutPauses } from './removePauses'
 import { useEndScreen } from './useEndScreen'
 import { useSpacePlays } from './useSpacePlays'
 import {
-  CUSTOM_MAX,
-  CUSTOM_MIN,
-  CUSTOM_STEP,
-  lengthsLabel,
   normalizeCustom,
   pauseLengths,
   PAUSE_DB,
-  PAUSE_MODES,
   QUIET_MIN,
   readCustomPause,
   readPauseMode,
@@ -90,7 +85,16 @@ import { commentsText } from './commentsText'
 import { FloatingCard } from './FloatingCard'
 import { SafeGuides, liftedY } from './SafeArea'
 import { StylePanel, type StyleSection } from './StylePanel'
-import { AccSection, Drill, ToolMores } from './Accordion'
+import { CommentsDock, DoneGlyph } from './CommentsDock'
+import { ExportStatus, type ExportState } from './ExportStatus'
+import { GlassPanel } from './GlassPanel'
+import { LOOKS } from './vlog'
+import { GlassTint } from './GlassTint'
+import { GlassIcon, type IconName } from './glassIcons'
+import { ToolGroup, type Tool } from './GlassTools'
+import { autoTone, readTone, saveTone, type Tone } from './glassTone'
+import { PausesPanel } from './PausesPanel'
+import { TextMenu } from './TextMenu'
 import { AutoZoom } from './AutoZoom'
 import { applyPreset, appliedPreset, withFill, PRESETS, type PresetId, type PresetState } from './presets'
 import { SCENE_LEVELS, SCENE_NORMAL, sceneCuts, type SceneScore } from './scenes'
@@ -128,7 +132,7 @@ import {
   type ReviewStatus,
   type StudioEvent,
 } from './types'
-import { Versions } from './Versions'
+import { StatusMenu, VersionList } from './Versions'
 import { deviceGeometry, devicePlacement, normalizeDevice, screenCorners, type DeviceFrame } from './device'
 import { frameOf, joinFrame, withCover, withFrame, withoutFrame, type FrameKind } from './frameAll'
 import { DeviceBezel, DeviceShadow } from './DeviceFrame'
@@ -139,7 +143,7 @@ import { useUnsaved } from './useUnsaved'
 import { useFaceCheck } from './useFaceCheck'
 import { useFreezeFrame } from './useFreezeFrame'
 import { areaToMask, BLUR_STRONG, boxAt, maskAt, maskToArea, MASK_SECONDS, MASK_TITLES, normalizeMask, placeAt, reachCuts, type MaskBox, type MaskKind, type MaskShape } from './masks'
-import { BlurMenuItem, MaskLayer, paintMasks, useMaskEls } from './MaskLayer'
+import { MaskLayer, paintMasks, useMaskEls } from './MaskLayer'
 import { quietParts, savedBy, QUIET, type Motion } from './quiet'
 import { defaultFrom, newClipFrame, newProjectLook, saveDefaultLook, savedDefault } from './defaultLook'
 import { GIF_SIZES } from './gif'
@@ -147,10 +151,9 @@ import { SaveSound } from './SaveSound'
 import { exportForOf, keepExportFor } from './exportFor'
 import { ExportPanel, EXPORT_SIZES, canvasPicture } from './ExportPanel'
 import { exportChecks } from './findings'
-import { ExportRun } from './ExportRun'
 import { StageHint } from './StageHint'
 import { shortcutLetter, typingIn } from './keys'
-import { AlertGlyph, CheckGlyph, ContextMenu, ExportGlyph, Slider, type MenuItem } from './ui'
+import { ContextMenu, type MenuItem } from './ui'
 import {
   DEFAULT_ZOOM,
   activeFocus,
@@ -198,7 +201,8 @@ const POOL = 3
 
 type PointerEvent_ = Extract<StudioEvent, { type: 'move' | 'down' | 'up' }>
 
-type Mode = 'edit' | 'style'
+// What the floating panel shows when it isn't for something selected on the timeline.
+type PanelId = StyleSection | 'clicks' | 'music' | 'sounds' | 'text' | 'pauses' | 'zooms' | 'versions' | 'export'
 
 function cursorAt(moves: PointerEvent_[], t: number) {
   let lo = 0
@@ -247,16 +251,6 @@ declare global {
   }
 }
 
-interface ExportState {
-  state: 'idle' | 'running' | 'done' | 'error' | 'cancelled'
-  name?: string
-  done?: number
-  total?: number
-  file?: string
-  error?: string
-  phase?: 'audio' | 'gif'
-  credits?: string[]
-}
 
 // Examples shown under Comments. Each one is something the review agent can really do.
 
@@ -292,21 +286,14 @@ function readMedia(data: EventsFile): MediaInfo {
 
 // The narrowest the columns beside the video can be (the name, Edit / Style, and icon buttons for
 // Export and the rest), and the gap between them and the video.
-const LEFT_W = 320 // the column beside the video: title, Edit / Style, tools or Style sections
-const RIGHT_W = 48 // the icon column at the right
-const SIDE_VIDEO_MIN = 360 // narrower than this and the bar goes on top instead
-const SIDE_GAP = 16
-const WORDS_W = 264 // the transcript beside the video, at least, in a window too small for the columns
-// How tall the video may be, as a share of the window. The rest goes to the timeline, as in
-// iMovie; drag the line between them to trade space (remembered on this Mac, double-click resets).
 const VIEW_KEY = 'demo-studio:viewer-height'
-const VIEW_DEFAULT = 0.44
 const VIEW_MIN = 0.25
+const viewMin = () => Math.min(VIEW_MIN, 225 / window.innerHeight) // no bigger than it is in a 900 px window
 const VIEW_MAX = 0.8
 const readView = () => {
   try {
     const v = Number(localStorage.getItem(VIEW_KEY))
-    return v >= VIEW_MIN && v <= VIEW_MAX ? v : null // null: nothing dragged, sized automatically
+    return v >= viewMin() - 0.001 && v <= VIEW_MAX ? v : null // null: nothing dragged, sized automatically
   } catch {
     return null
   }
@@ -367,6 +354,10 @@ export function Preview({
   media: initialMedia,
   saved,
   title,
+  projectsButton,
+  helpButton,
+  listOpen = false,
+  onDockOpen,
   exportMode = false,
   onProjectsChanged,
 }: {
@@ -374,6 +365,11 @@ export function Preview({
   media: Record<string, EventsFile>
   saved: ProjectFile | null
   title?: ReactNode
+  // From the app: they sit at the top of the left column.
+  projectsButton?: ReactNode
+  helpButton?: ReactNode
+  listOpen?: boolean // Projects is beside the editor
+  onDockOpen?: () => void
   exportMode?: boolean
   // The project's clips changed in a way the sidebar should know about (clips were added).
   onProjectsChanged?: () => void
@@ -440,7 +436,6 @@ export function Preview({
   const isNew = useRef(!saved?.look).current
   const [look, setLook] = useState<LookSettings>(() => (saved?.look ? lookSettingsOf(saved.look) : newProjectLook(savedDefault())))
   const [selected, setSelected] = useState<Sel | null>(null)
-  const [mode, setMode] = useState<Mode>('edit')
   const [status, setStatus] = useState<ReviewStatus>(saved?.status ?? 'draft')
   // A file that had a layers list (even an empty one) keeps it when saved.
   const hadLayers = useRef(Array.isArray(saved?.layers))
@@ -2194,24 +2189,46 @@ export function Preview({
     const end = Math.min(start + template.seconds, total)
     const o: TextOverlay = normalizeOverlay({ ...template.make, id: newId(), start, end })
     setProject((e) => ({ ...e, overlays: [...e.overlays, o] }))
-    setMode('edit') // T works from the Style tab too; the Text lane is in Edit
     setSelected({ kind: 'text', id: o.id })
     setEditingText(o.id)
     if (Math.abs(nowT() - start) > 1e-3) seekProject(start)
   }
   const addTextRef = useRef(() => addText())
   addTextRef.current = () => addText()
-  const [textMenu, setTextMenu] = useState(false)
-  const textBtn = useRef<HTMLButtonElement>(null)
-  const closeTextMenu = useCallback(() => setTextMenu(false), [])
-  useDismiss(textMenu, '.text-menu, .text-btn', closeTextMenu)
-  // Tools: the whole-clip helpers (each works on the selected clip, or every clip).
-  const [toolsMenu, setToolsMenu] = useState(false)
-  const toolsBtn = useRef<HTMLButtonElement>(null)
-  const closeToolsMenu = useCallback(() => setToolsMenu(false), [])
-  useDismiss(toolsMenu, '.tools-menu, .tools-btn', closeToolsMenu)
+  // ---- The floating settings panel ----------------------------------------------------
+  // One at a time: a tool's (this state), or what's selected on the timeline (ProjectTimeline draws those). Opening one
+  // closes the other. `from` is the row it was opened from, which is lit, and where it's put beside.
+  const cardApi = useRef<((card: string | null) => void) | null>(null)
+  const [panel, setPanel] = useState<{ id: PanelId; from: string } | null>(null)
+  const [clipCard, setClipCard] = useState<string | null>(null) // a clip's or an overlay's settings, open on the timeline
+  const closePanel = useCallback(() => {
+    // Closed from inside it (Esc, ×), the keyboard goes back to the row it came from.
+    const within = document.activeElement?.closest('.glass-panel')
+    setPanel((p) => {
+      if (p && within) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-tool="${p.from}"]`)?.focus({ preventScroll: true }))
+      return null
+    })
+  }, [])
+  const openPanel = (id: PanelId) => (row: HTMLElement) => {
+    const from = row.dataset.tool ?? id
+    if (panel?.id === id && panel.from === from) return closePanel()
+    // A clip stays picked (Remove pauses works on it); anything else has a panel of its own, which goes.
+    if (selected && selected.kind !== 'clip') setSelected(null)
+    cardApi.current?.(null)
+    setPanel({ id, from })
+  }
+  useEffect(() => {
+    if (selected && selected.kind !== 'clip') setPanel(null)
+  }, [selected])
+  const onCard = useCallback((card: string | null) => {
+    setClipCard(card)
+    if (card) setPanel(null)
+  }, [])
+  // These are menus: a press anywhere else puts them away. The rest stay while you scrub and try things.
+  useDismiss(panel?.id === 'text' || panel?.id === 'export' || panel?.id === 'versions', '.glass-panel, .g-actions, [data-tool="text"]', closePanel)
+  const setTextMenu = (open: false) => !open && setPanel((p) => (p?.id === 'text' ? null : p))
   const runTool = (f: () => unknown) => {
-    setToolsMenu(false)
+    setPanel((p) => (p?.id === 'pauses' ? null : p))
     void f()
   }
 
@@ -2279,7 +2296,6 @@ export function Preview({
       anchor.current = n
       return n
     })
-    setMode('edit')
     setSelected({ kind: 'audio', id: made[0].id })
   }
   const detachRef = useRef(detachSel)
@@ -2360,7 +2376,7 @@ export function Preview({
     { label: 'Spotlight', onPick: () => addMask('spotlight', pin) },
     { ...captions.menuItem(sel), sep: true },
   ]
-  const { makingEnd, addEndScreen } = useEndScreen({ live, screenAspect, load: loadClip, srcOf: (m) => mediaSrc(m, infoOf(m).data), ensureMedia, setClips, setProject, begin: () => (pause(), setTextMenu(false), (lastChangeAt.current = 0)), notice: setNotice, shown: (id, T) => (setMode('edit'), setSelected({ kind: 'text', id }), (afterRender.current = () => seekProject(T))) })
+  const { makingEnd, addEndScreen } = useEndScreen({ live, screenAspect, load: loadClip, srcOf: (m) => mediaSrc(m, infoOf(m).data), ensureMedia, setClips, setProject, begin: () => (pause(), setTextMenu(false), (lastChangeAt.current = 0)), notice: setNotice, shown: (id, T) => (setSelected({ kind: 'text', id }), (afterRender.current = () => seekProject(T))) })
   const addMarkerRef = useRef(addMarker)
   addMarkerRef.current = addMarker
 
@@ -2523,7 +2539,7 @@ export function Preview({
         return n
       }),
     )
-    showToast(color ? 'Colour evened out. ⌘Z undoes it.' : 'This clip already looks balanced')
+    showToast(color ? 'Color evened out. ⌘Z undoes it.' : 'This clip already looks balanced')
   }
 
   // Holding K: J and L step one frame (slow motion, a frame at a time).
@@ -3239,10 +3255,8 @@ export function Preview({
     })
     setFades(() => undefined)
   }
-  const CANVAS_KEYS = ['ratio', 'kind', 'colorA', 'colorB', 'angle', 'solid', 'image', 'blur', 'texture'] as const
+  const BACK_KEYS = ['kind', 'colorA', 'colorB', 'angle', 'solid', 'image', 'blur', 'texture'] as const
   const WINDOW_KEYS = ['padding', 'radius', 'shadow'] as const
-  const canvasIsDefault = lookIsDefault(CANVAS_KEYS) && !look.fill
-  const windowIsDefault = lookIsDefault(WINDOW_KEYS)
   const resetKeys = (keys: readonly (keyof LookSettings)[]) =>
     setLook((l) => {
       const next = { ...l }
@@ -3250,8 +3264,16 @@ export function Preview({
       if (keys.includes('ratio')) delete next.fill
       return next
     })
-  const resetCanvas = () => resetKeys(CANVAS_KEYS)
-  const resetWindow = () => resetKeys(WINDOW_KEYS)
+  const resetColor = () => {
+    setLook((l) => {
+      const next = { ...l }
+      delete next.grade
+      delete next.gradeStrength
+      delete next.grain
+      return next
+    })
+    setFades(() => undefined)
+  }
   const zoomIsDefault = JSON.stringify(zoom) === JSON.stringify(DEFAULT_ZOOM)
   const cursor: CursorSettings = look.cursor ?? PLAIN_CURSOR
   const setCursor = (c: CursorSettings) => setLook((l) => ({ ...l, cursor: c }))
@@ -3311,7 +3333,6 @@ export function Preview({
     const start = Math.floor(clamp(nowT(), 0, Math.max(0, lay.total - 0.5)) * 1000) / 1000
     const m = maskAt(kind, newId(), start, r3(Math.min(start + MASK_SECONDS, lay.total)), x, y, aspectOf(c), look)
     setProject((e) => ({ ...e, boxes: [...(e.boxes ?? []), m] }))
-    setMode('edit')
     setSelected({ kind: 'mask', id: m.id })
   }
   // A box as the handles over the video show it (on the recording area, through the camera, where
@@ -3474,10 +3495,7 @@ export function Preview({
   const [blurChoice, setBlurChoice] = useState<boolean | null>(null)
   const motionBlur = blurChoice ?? doc.clips.some((c) => c.edit.zooms.length > 0 || infoOf(c.media).pointer.length > 0)
   // Export opens a small panel: format, size and Export, with the rest under More.
-  const [exportOpen, setExportOpen] = useState(false)
-  const [exportMore, setExportMore] = useState(false)
-  const closeExport = useCallback(() => setExportOpen(false), [])
-  useDismiss(exportOpen, '.export-anchor', closeExport)
+  const [exportMore, setExportMore] = useState(false) // Export's More is open
   // Asks the server once on open (an export may already be running), then follows a running
   // one. Only polling while running keeps a message set here, like a failed save, on screen.
   const [expChecked, setExpChecked] = useState(false)
@@ -3655,7 +3673,6 @@ export function Preview({
       layout: preset,
     }
     setLayers((ls) => [...ls, { ...l, track: freeTrack(ls, l.start, l.end, track) }])
-    setMode('edit')
     setSelected({ kind: 'layer', id: l.id })
     if (Math.abs(nowT() - l.start) > 1e-3) seekProject(l.start)
   }
@@ -3864,7 +3881,6 @@ export function Preview({
   // on screen with it; a double-click opens its settings. (A clip and a layer can't be picked
   // together, as on the timeline.)
   const videoTap = useRef<{ id: string; at: number } | null>(null)
-  const cardApi = useRef<((card: string) => void) | null>(null)
   const pressOnVideo = (e: React.PointerEvent, kind: 'clip' | 'layer', layerId?: string) => {
     if (e.button !== 0) return
     const ts = tilesOf(clips, lay)
@@ -4124,57 +4140,69 @@ export function Preview({
     </div>
   )
 
-  // Is there room beside the video for the top bar's controls? The video keeps its size (the
-  // width it can have, and no taller than its share of the window), so this is about the space
-  // left either side of it: a wide 16:9 frame in a small window has none, and keeps the bar on top.
+  // ---- The Glass window ---------------------------------------------------------------
+  // Tools in a column either side of the video, Add and the timeline under it, all on one sheet of glass. Transcript and
+  // Comments open down the right and push the rest over. The sizes are in glassPlace.ts.
   const previewRef = useRef<HTMLDivElement>(null)
   const [viewH, setViewH] = useState(readView)
-  const [styleSection, setStyleSection] = useState<StyleSection | null>('look')
-  const [editView, setEditView] = useState<'zoom' | 'audio' | 'words' | null>(null)
-  const [findN, setFindN] = useState(0) // the Music row: open the audio page with its search focused
-  // Edit and Style each start at the top of the area under the video.
+  const [dock, setDock] = useState<'words' | 'comments' | null>(null)
+  // Opening Projects puts it away when there isn't room for both.
+  const [hadList, setHadList] = useState(listOpen)
+  if (hadList !== listOpen) {
+    setHadList(listOpen)
+    if (listOpen && dock && window.innerWidth < BOTH_SIDES) setDock(null)
+  }
+  const [findN, setFindN] = useState(0) // Add, Music: open the music panel with its search focused
+  const overlayInput = useRef<HTMLInputElement>(null)
+  // Where the timeline's play row and its little switches are drawn.
   const workRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (workRef.current) workRef.current.scrollTop = 0
-  }, [mode])
-  // Where the play button, the tools and the timeline's little switches are drawn: under and beside
-  // the video (the timeline box itself holds only the tracks).
   const [transportEl, setTransportEl] = useState<HTMLElement | null>(null)
-  const [sideToolsEl, setSideToolsEl] = useState<HTMLElement | null>(null)
-  const [stripToolsEl, setStripToolsEl] = useState<HTMLElement | null>(null)
-  const [sideIconsEl, setSideIconsEl] = useState<HTMLElement | null>(null)
-  const [stripIconsEl, setStripIconsEl] = useState<HTMLElement | null>(null)
-  const [room, setRoom] = useState({ w: 0, vh: window.innerHeight })
+  const [iconsEl, setIconsEl] = useState<HTMLElement | null>(null)
+  const [room, setRoom] = useState({ w: 0, vh: window.innerHeight, tl: 330 })
   useEffect(() => {
     const el = previewRef.current
-    if (!el) return
-    const measure = () => setRoom((r) => (r.w === el.clientWidth && r.vh === window.innerHeight ? r : { w: el.clientWidth, vh: window.innerHeight }))
+    const tl = workRef.current?.firstElementChild
+    if (!el || !tl) return
+    const measure = () => {
+      const next = { w: el.clientWidth, vh: window.innerHeight, tl: (tl as HTMLElement).offsetHeight + 72 }
+      setRoom((r) => (r.w === next.w && r.vh === next.vh && r.tl === next.tl ? r : next))
+    }
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)
+    ro.observe(tl)
     window.addEventListener('resize', measure)
     return () => {
       ro.disconnect()
       window.removeEventListener('resize', measure)
     }
-  }, [])
-  // Beside the video: a fixed left column, free space, the video, then the icon column (tallLayout.ts).
-  const rowRoom = room.w - LEFT_W - RIGHT_W - 2 * SIDE_GAP
-  const { sides, slim, stageW, share } = videoSize({ busy: exp.state !== 'idle', room: room.w, beside: rowRoom, sideMin: SIDE_VIDEO_MIN, vh: room.vh, aspect: layoutFrame.aspect, set: viewH, auto: VIEW_DEFAULT, max: VIEW_MAX })
-  // With the columns above the video, the transcript opens in the room beside it: the video gives up some width for that.
-  const wordsCol = !sides && mode === 'edit' && editView === 'words'
-  const wordsBeside = room.w >= WORDS_W + SIDE_GAP + 240
+  }, [exportMode])
+  const { col, stageW, top, share, most } = glassSizes({ room: room.w || window.innerWidth, vh: room.vh, aspect: layoutFrame.aspect, set: viewH, timeline: room.tl, dock: !!dock })
+  // Light or dark glass: by the background, unless you've switched it.
+  const [toneSet, setToneSet] = useState<Tone | null>(readTone)
+  const [imageLum, setImageLum] = useState<number | null>(null)
+  const [videoLum, setVideoLum] = useState<number | null>(null)
+  const auto = autoTone(look, clips.some((c) => c.device), imageLum, videoLum)
+  const tone = toneSet ?? auto
+  const flipTone = () => {
+    const next = tone === 'light' ? 'dark' : 'light'
+    setToneSet(next === auto ? null : next)
+    saveTone(next === auto ? null : next)
+  }
+  useLayoutEffect(() => {
+    if (exportMode) return
+    document.documentElement.classList.toggle('glass-light', tone === 'light')
+  }, [tone, exportMode])
   // The line under the video: drag it to make the video taller or shorter.
   const dragDivider = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
     e.preventDefault()
     const y0 = e.clientY
     const v0 = share
-    // Past the height the width allows, the video can't grow, so the line stops there too.
-    const most = Math.min(VIEW_MAX, room.w / layoutFrame.aspect / window.innerHeight)
     let v = v0
     const move = (ev: PointerEvent) => {
-      v = clamp(v0 + (ev.clientY - y0) / window.innerHeight, VIEW_MIN, Math.max(VIEW_MIN, most))
+      // Past the height the width allows, the video can't grow, so the line stops there too.
+      v = clamp(v0 + (ev.clientY - y0) / window.innerHeight, viewMin(), Math.max(viewMin(), most))
       setViewH(v)
     }
     const up = () => {
@@ -4212,8 +4240,6 @@ export function Preview({
         e.preventDefault()
         openMenu(e.clientX, e.clientY)
       }}
-      // The video is capped by height (its share of the window), so the timeline keeps its room.
-      style={{ width: sides ? '100%' : 'var(--col-w)' }}
     >
       {stageEl}
       <div className="edit-plane">
@@ -4289,39 +4315,25 @@ export function Preview({
     </button>
   )
 
-  const stylePanel = (
+  const stylePanel = (section: StyleSection) => (
     <StylePanel
-      {...{ look, setL, setLook, cover, setC, avatar, setAvatar, frameKind, setFrame, hasCursor, cursor, setCursor, hasKeys, keySet, setKeys, mixedShapes, setFill, pickImage, pickAvatar, styleIsDefault, resetStyle, canvasIsDefault, resetCanvas, windowIsDefault, resetWindow }}
-      section={styleSection}
-      setSection={setStyleSection}
+      {...{ look, setL, setLook, cover, setC, avatar, setAvatar, frameKind, setFrame, hasCursor, cursor, setCursor, hasKeys, keySet, setKeys, mixedShapes, setFill, pickImage, pickAvatar, styleIsDefault, resetStyle }}
+      section={section}
       clipLabel={multi ? clipLabel : null}
       device={focus.device}
       videoH={focusInfo.data.video.height}
       videoW={focusInfo.data.video.width}
       {...{ cutting: !!cutting, setCut, setCutting: chooseCut }}
-      frameIsDefault={coverIsDefault && !focus.device && (!frameEvery || clips.every((c) => c.endScreen || frameOf(c) === frameOf(focus)))}
-      resetFrame={() => setClips((cs) => withoutFrame(cs, focus.id, frameEvery, (c) => defaultCover(infoOf(c.media).data)))}
       {...{ frameEvery, setFrameEvery }}
       fades={{ in: doc.fades?.in ?? 0, out: doc.fades?.out ?? 0 }}
       setFades={(patch) => setFades((f) => ({ ...f, ...patch }))}
       preset={{ applied: appliedPreset(presetState()), apply: applyStylePreset, starred, star: (id) => void starPreset(id) }}
+      picture={() => canvasPicture(canvasRef.current)}
     />
   )
-  // Audio and Auto zoom: settings pages in Edit's column (arrows on the Zoom and Sound rows; back or Esc returns); sections when narrow.
-  const zoomBody = (
-    <AutoZoom
-      zoom={zoom}
-      set={set}
-      clicks={focusClicks.length}
-      clipLabel={multi ? clipLabel : null}
-      regenerate={() => regenerate()}
-      sampleClicks={focusInfo.realClicks.length === 0 && focusInfo.testClicks.length > 0}
-      useSample={focus.useTest}
-      setUseSample={(on) => (patchClip(focus.id, { useTest: on }), regenerate(on))}
-    />
-  )
-  const audioBody = (
+  const audioPart = (only: 'clicks' | 'music' | 'sounds') => (
     <AudioPanel
+      only={only}
       edit={doc.edit}
       setEdit={setProject}
       clicks={clicksSetting}
@@ -4335,7 +4347,6 @@ export function Preview({
       onSelectMusic={(id) => setSelected({ kind: 'music', id })}
       onPlaceSound={addSound}
       findN={findN}
-      voice={clips.some((c) => infoOf(c.media).data.video.hasAudio && c.edit.videoSound.on) ? voice : null}
     />
   )
   // Edit by transcript (TranscriptPanel.tsx): cuts made from words are ordinary clip cuts, one undo step each.
@@ -4346,304 +4357,467 @@ export function Preview({
     afterRender.current = () => seekProject(T)
   }
   const transcript = () => (
-    <TranscriptPanel {...{ clips, lay, time, playing }} onBack={() => setEditView(null)} meta={clipMeta} onSeek={seekProject} onClips={editByWords} notify={showToast} elsewhere={selected || range ? JSON.stringify([selected, range]) : ''} onPick={() => (setSelected(null), clearMarks())} />
+    <TranscriptPanel {...{ clips, lay, time, playing }} onBack={() => setDock(null)} meta={clipMeta} onSeek={seekProject} onClips={editByWords} notify={showToast} elsewhere={selected || range ? JSON.stringify([selected, range]) : ''} onPick={() => (setSelected(null), clearMarks())} />
   )
   const resetZoom = () => setZoom({ ...DEFAULT_ZOOM })
-  const editSettings = (
-    <div className="edit-settings">
-      <AccSection title="Auto zoom" open={editView === 'zoom'} onToggle={() => setEditView((o) => (o === 'zoom' ? null : 'zoom'))} onReset={resetZoom} resetDisabled={zoomIsDefault}>
-        {zoomBody}
-      </AccSection>
-      <AccSection title="Audio" open={editView === 'audio'} onToggle={() => setEditView((o) => (o === 'audio' ? null : 'audio'))}>
-        {audioBody}
-      </AccSection>
-    </div>
-  )
 
-  // The project's name and Edit / Style, and the save and export controls: beside the video when
-  // there's room either side of it (so the timeline gets the height of a top bar), otherwise in a
-  // slim bar above it.
-  const headLeft = (
-    <>
-      {/* Beside the video the sidebar already names and renames the project, so the column starts at Edit / Style. */}
-      {!sides && title}
-      <div className={`tabs mode-tabs${sides ? ' vertical' : ''}`} role="tablist" aria-label="Edit or style" aria-orientation={sides ? 'vertical' : undefined}>
-        <button role="tab" aria-selected={mode === 'edit'} className={mode === 'edit' ? 'on' : ''} onClick={() => setMode('edit')}>
-          Edit
-        </button>
-        <button role="tab" aria-selected={mode === 'style'} className={mode === 'style' ? 'on' : ''} onClick={() => setMode('style')}>
-          Style
-        </button>
-      </div>
-    </>
-  )
-  const headRight = (
-    <div className="top-actions">
-      <div className="controls-right">
-        <Versions
-          compact={slim}
-          name={name}
-          status={status}
-          onStatus={setStatus}
-          beforeSnapshot={saveNow}
-          onRestore={async (n) => {
-            // Writes the snapshot back as the current edit and loads it in place (a page
-            // reload would jump back to the first project in the sidebar).
-            const snap = await fetch(`/api/projects/${encodeURIComponent(name)}/versions/${n}`)
-              .then((r) => (r.ok ? r.json() : null))
-              .catch(() => null)
-            // The review status stays as it is now: restoring "Before agent changes" would
-            // otherwise bring back Changes requested and send the watcher straight back in.
-            const res = snap?.spec ? await write(JSON.stringify({ ...snap.spec, status }), false, true).catch(() => null) : null
-            const disk = res?.ok ? migrate(await fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null)) : null
-            if (!disk) {
-              setNotice(`Couldn't restore v${n}. Try again.`)
-              return false
-            }
-            await applyExternal(disk)
-            setNotice(`Restored v${n}. Undo steps back to what you had.`)
-            return true
-          }}
+  // ---- The tools -----------------------------------------------------------------------
+  // Each row says what it's set to, and is lit while its settings are open or what it makes is selected.
+  const opens = (id: PanelId, row: string) => ({ id: row, opens: true, on: panel?.from === row, onPick: openPanel(id) })
+  const sel = selected?.kind
+  const selTextRole = sel === 'text' ? doc.edit.overlays.find((o) => o.id === selected!.id) : undefined
+  const selMaskKind = sel === 'mask' ? doc.edit.boxes?.find((b) => b.id === selected!.id)?.kind : undefined
+  const musicNow = musicAt(doc.edit.music, time, lay.total) ?? doc.edit.music[0]
+  const pct = (v: number) => `${Math.round(v * 100)}%`
+  const setClipAt = () => {
+    const T = nowT()
+    const list = tilesNow()
+    const t = (sel === 'clip' && list.find((x) => x.key === selected!.id)) || list.find((x) => T < x.end) || list[list.length - 1]
+    if (!t) return
+    if (clipCard === `clip:${t.key}`) return cardApi.current?.(null)
+    setSelected({ kind: 'clip', id: t.key })
+    cardApi.current?.(`clip:${t.key}`)
+  }
+  // The join nearest the playhead, with its settings open.
+  const openTransition = () => {
+    const T = nowT()
+    const joins = tilesNow().filter((t) => t.index > 0 && t.piece === 0)
+    if (!joins.length) return showToast('A transition goes between two clips. Split this one, or add another')
+    const near = joins.reduce((a, b) => (Math.abs(b.start - T) < Math.abs(a.start - T) ? b : a))
+    setSelected(sel === 'join' && selected!.id === near.key ? null : { kind: 'join', id: near.key })
+  }
+  // With no space round the clips and no frame, the background is covered.
+  const backShows = look.padding > 0 || clips.some((c) => c.device) || (look.ratio !== 'auto' && look.fill === undefined)
+  const styleTools: Tool[] = [
+    { ...opens('canvas', 'canvas'), icon: 'canvas', label: 'Canvas', value: look.ratio === 'auto' ? 'Auto' : look.ratio },
+    { ...opens('background', 'background'), icon: 'image', label: 'Background', value: !backShows ? 'None' : look.kind === 'solid' ? 'Solid' : look.kind === 'image' ? 'Image' : 'Gradient' },
+    { ...opens('window', 'window'), icon: 'window', label: 'Window', value: look.padding ? `${Math.round(look.padding)}%` : 'None' },
+    { ...opens('frame', 'frame'), icon: 'frame', label: 'Frame', value: { none: 'None', browser: 'Browser', iphone: 'iPhone', ipad: 'iPad' }[frameKind] },
+    { ...opens('cursor', 'cursor'), icon: 'cursor', label: 'Cursor', value: !hasCursor ? 'None' : cursor.smoothing === 'off' ? 'Plain' : 'Smooth' },
+    { ...opens('color', 'color'), icon: 'look', label: 'Color', value: LOOKS.find((x) => x.id === look.grade && x.id !== 'none')?.title ?? 'None' },
+  ]
+  const soundTools: Tool[] = [
+    { id: 'clip', icon: 'sound', label: 'Clip', opens: true, on: !!clipCard?.startsWith('clip:'), value: focus.edit.videoSound.on ? pct(focus.edit.videoSound.volume) : 'Muted', title: 'The clip at the playhead: its volume, voice, color and fit', onPick: setClipAt },
+    { ...opens('music', 'music'), on: panel?.from === 'music' || sel === 'music', icon: 'music', label: 'Music', value: musicNow ? pct(musicNow.volume) : 'None' },
+    { ...opens('clicks', 'clicks'), icon: 'cursor', label: 'Click sounds', value: clicksSetting?.onMixed ? 'Mixed' : clicksSetting?.on ? 'On' : 'Off' },
+    { ...opens('sounds', 'sounds'), icon: 'level', label: 'My sounds', value: String(library.filter((x) => x.kind === 'sound').length) },
+  ]
+  const addTools: Tool[] = [
+    { id: 'zoom', icon: 'zoom', label: 'Zoom', on: sel === 'zoom' || sel === 'pan', title: 'Zoom in at the playhead', onPick: () => addZoom() },
+    { id: 'speed', icon: 'speed', label: 'Speed', on: sel === 'speed', title: 'Speed up or slow down a stretch at the playhead', onPick: addSpeed },
+    { ...opens('text', 'text'), on: panel?.from === 'text' || (!!selTextRole && !selTextRole.caption), icon: 'text', label: 'Text', title: 'Put text or a ready-made title on the video at the playhead (T adds plain text)' },
+    { id: 'captions', icon: 'cc', label: 'Captions', on: !!selTextRole?.caption, disabled: captionTool.disabled, title: `${captionTool.label}${toolScope ? ` (${toolScope.toLowerCase()})` : ''}. Turns what’s said into captions. ⌘Z undoes it`, onPick: () => runTool(captionTool.onPick) },
+    { id: 'sound', icon: 'sound', label: 'Sound', on: sel === 'sound', title: 'Put a sound effect at the playhead', onPick: () => addSound() },
+    { id: 'add-music', icon: 'music', label: 'Music', opens: true, on: panel?.from === 'add-music', title: 'Find free music, or add a track from your Mac', onPick: (row) => (setFindN((n) => n + 1), openPanel('music')(row)) },
+    { id: 'blur', icon: 'blur', label: 'Blur', on: selMaskKind === 'blur', title: 'Hide a face or a label', onPick: () => addMask('blur', undefined, { shape: 'ellipse' }) },
+    { id: 'spotlight', icon: 'spot', label: 'Spotlight', on: selMaskKind === 'spotlight', title: 'Dim everything but one spot', onPick: () => addMask('spotlight') },
+    { id: 'overlay', icon: 'layer', label: 'Overlay', on: sel === 'layer', title: 'Put another video or image over this one', onPick: () => overlayInput.current?.click() },
+    { id: 'transition', icon: 'fade', label: 'Transition', on: sel === 'join', title: 'How the nearest two clips join', onPick: openTransition },
+    { id: 'comment', icon: 'comment', label: 'Comment', on: commenting, title: commenting ? 'Click a spot in the video to pin your comment. C or Esc stops.' : 'Pause and click a spot in the video to leave a comment (C)', onPick: toggleCommenting },
+    { id: 'marker', icon: 'marker', label: 'Marker', on: sel === 'marker', title: 'Mark the playhead, and name a chapter (M)', onPick: addMarker },
+  ]
+  const swapItem = swap.items(soundClipIds(selected))[0]
+  const cutTools: Tool[] = [
+    { id: 'split', icon: 'split', label: 'Split', keys: '⌘B', title: 'Cut at the playhead: what’s selected (an overlay, sound, music, text or blur), or the clip (⌘B)', onPick: splitAtPlayhead },
+    { id: 'freeze', icon: 'freeze', label: freezing ? 'Making freeze frame…' : 'Freeze frame', keys: freezing ? undefined : '⌥F', disabled: freezing, title: 'Hold the frame at the playhead as a still', onPick: () => void freezeFrame() },
+    { id: 'detach', icon: 'detach', label: 'Detach audio', keys: '⌥⌘B', title: 'Make the clip’s sound a block of its own', onPick: () => detachSel() },
+    { id: 'swap', icon: 'swap', label: 'Swap shot', on: !!swap.board, opens: true, disabled: !swapItem, title: 'Show another part of the recording here, keeping the length', onPick: () => (swap.board ? swap.close() : swapItem?.onPick()) },
+    { id: 'delete', icon: 'trash', label: 'Delete', keys: '⌫', disabled: !selected && !range, title: 'Take out what is selected (a clip, a zoom, text, a sound). Delete or ⌫ does the same', onPick: () => (range ? deleteRange() : deleteApi.current?.()) },
+  ]
+  const of = toolScope ? ` (${toolScope.toLowerCase()})` : ''
+  const cleanTools: Tool[] = [
+    { ...opens('pauses', 'pauses'), icon: 'pause', label: findingPauses ? 'Finding pauses…' : 'Remove pauses', title: `Cut the gaps out of the talking${of}` },
+    { id: 'quiet', icon: 'speed', label: findingQuiet ? 'Finding quiet parts…' : 'Speed up quiet parts', disabled: findingQuiet, title: `Plays the stretches with no clicks, cursor movement or talking at 4×${of}. ⌘Z takes them all back.`, onPick: () => runTool(speedUpQuiet) },
+    {
+      id: 'scenes',
+      icon: 'scenes',
+      label: findingScenes ? 'Finding scenes…' : 'Split at scenes',
+      disabled: findingScenes,
+      title: `Splits ${sel === 'clip' ? 'the selected clip' : 'the clip at the playhead'} where the picture changes all at once. ⌘Z undoes it.`,
+      onPick: () =>
+        runTool(() => {
+          const id = sceneTargetNow()
+          return id ? splitScenes(id) : showToast('Nothing to split in a still')
+        }),
+    },
+    { ...opens('zooms', 'zooms'), icon: 'wand', label: 'Zoom on clicks', title: 'Zooms made for you wherever you click' },
+    { id: 'even', icon: 'level', label: voice.busy === 'even' ? 'Listening…' : 'Even out voices', disabled: !!voice.busy, title: 'Brings every clip’s talking to the same loudness. ⌘Z undoes it.', onPick: () => runTool(voice.even) },
+    { id: 'fade-music', icon: 'fade', label: voice.busy === 'music' ? 'Listening…' : 'Fade music', disabled: !!voice.busy || !doc.edit.music.length, title: 'Turns the music down while someone talks. ⌘Z undoes it.', onPick: () => runTool(voice.music) },
+  ]
+
+  // ---- What's in the floating panel ------------------------------------------------------
+  const colorIsDefault = !look.grade && look.gradeStrength === undefined && !look.grain && !doc.fades
+  const PANELS: Record<PanelId, { title: string; icon: IconName; body: () => ReactNode; reset?: () => void; isDefault?: boolean }> = {
+    canvas: { title: 'Canvas', icon: 'canvas', body: () => stylePanel('canvas'), reset: () => resetKeys(['ratio']), isDefault: lookIsDefault(['ratio']) && !look.fill },
+    background: { title: 'Background', icon: 'image', body: () => stylePanel('background'), reset: () => resetKeys(BACK_KEYS), isDefault: lookIsDefault(BACK_KEYS) },
+    window: { title: 'Window', icon: 'window', body: () => stylePanel('window'), reset: () => resetKeys(WINDOW_KEYS), isDefault: lookIsDefault(WINDOW_KEYS) },
+    frame: {
+      title: 'Frame',
+      icon: 'frame',
+      body: () => stylePanel('frame'),
+      reset: () => setClips((cs) => withoutFrame(cs, focus.id, frameEvery, (c) => defaultCover(infoOf(c.media).data))),
+      isDefault: coverIsDefault && !focus.device && (!frameEvery || clips.every((c) => c.endScreen || frameOf(c) === frameOf(focus))),
+    },
+    cursor: { title: 'Cursor', icon: 'cursor', body: () => stylePanel('cursor') },
+    color: { title: 'Color', icon: 'look', body: () => stylePanel('color'), reset: resetColor, isDefault: colorIsDefault },
+    clicks: { title: 'Click sounds', icon: 'cursor', body: () => audioPart('clicks') },
+    music: { title: 'Music', icon: 'music', body: () => audioPart('music') },
+    sounds: { title: 'My sounds', icon: 'level', body: () => audioPart('sounds') },
+    text: { title: 'Text', icon: 'text', body: () => <TextMenu busy={makingEnd} onText={addText} onEnd={(blurred) => void addEndScreen(blurred)} /> },
+    pauses: { title: 'Remove pauses', icon: 'pause', body: () => <PausesPanel mode={pauseMode} custom={customPause} scope={toolScope} finding={findingPauses} onMode={choosePauseMode} onCustom={changeCustomPause} onGo={() => runTool(removePauses)} /> },
+    zooms: {
+      title: 'Zoom on clicks',
+      icon: 'wand',
+      reset: resetZoom,
+      isDefault: zoomIsDefault,
+      body: () => (
+        <AutoZoom
+          zoom={zoom}
+          set={set}
+          clicks={focusClicks.length}
+          clipLabel={multi ? clipLabel : null}
+          regenerate={() => regenerate()}
+          sampleClicks={focusInfo.realClicks.length === 0 && focusInfo.testClicks.length > 0}
+          useSample={focus.useTest}
+          setUseSample={(on) => (patchClip(focus.id, { useTest: on }), regenerate(on))}
         />
-        {/* A quiet label: edits save by themselves a few seconds after you stop (⌘S saves now).
-            Beside the video it's only a mark: a tick when saved, a dot while not yet. */}
-        {slim ? (
-          saveState === 'error' ? (
-            <button className="side-icon quiet save-mark bad" onClick={() => void saveNow()} aria-label="Not saved. Retry" title="Couldn't save. Click to try again (⌘S)">
-              <AlertGlyph />
-            </button>
-          ) : (
-            <span
-              className={`side-icon quiet save-mark ${saveState}`}
-              role="status"
-              aria-label={saveState === 'saving' ? 'Saving' : saveState === 'saved' ? 'Saved' : 'Unsaved'}
-              title={saveState === 'saved' ? 'Saved' : saveState === 'saving' ? 'Saving…' : 'Unsaved. Changes save by themselves after a few quiet seconds, or now with ⌘S'}
-            >
-              {saveState === 'saved' ? <CheckGlyph /> : <span className="save-dot" aria-hidden />}
-            </span>
-          )
-        ) : saveState === 'error' ? (
-          <button className="save-label bad" onClick={() => void saveNow()} title="Couldn't save. Click to try again (⌘S)">
-            Not saved · Retry
-          </button>
-        ) : (
-          <span
-            className={`save-label ${saveState}`}
-            role="status"
-            title={saveState === 'saved' ? 'All changes are saved' : 'Changes save by themselves after a few quiet seconds, or now with ⌘S'}
-          >
-            {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : 'Unsaved'}
-          </span>
-        )}
+      ),
+    },
+    versions: { title: 'Versions', icon: 'history', body: () => <VersionList name={name} beforeSnapshot={saveNow} onRestore={restoreVersion} onDone={closePanel} /> },
+    export: {
+      title: 'Export',
+      icon: 'export',
+      body: () => (
+          <ExportPanel
+            name={name}
+            at={nowT()}
+            save={saveNow}
+            aspect={layoutFrame.aspect}
+            total={lay.total}
+            checks={exportChecks(doc)}
+            onCheck={(t) => (document.activeElement?.matches(':focus-visible') && document.querySelector<HTMLElement>('.export-btn')?.focus(), setPanel(null), seekProject(t + 0.001))}
+            to={exportFor}
+            onTo={(to) => (keepExportFor(name, to), setExportFor(to), pickFormat(false))}
+            srt={!!captions.srtParam}
+            chapters={doc.markers.length > 0}
+            gif={exportGif}
+            width={exportWidth}
+            fps={exportFps}
+            sourceFps={sourceFps}
+            loudness={doc.loudness !== false}
+            joinFades={!!doc.joinFades}
+            motionBlur={motionBlur}
+            more={exportMore}
+            savingFrame={savingFrame}
+            captionsField={captions.exportField}
+            soundField={<SaveSound {...{ name, showToast }} save={saveNow} onStart={() => setPanel(null)} />}
+            onFormat={pickFormat}
+            onWidth={setExportWidth}
+            onFps={setExportFps}
+            onLoudness={(on) => setDocState((d) => ({ ...d, loudness: on ? undefined : false }))}
+            onJoinFades={(on) => setDocState((d) => ({ ...d, joinFades: on ? true : undefined }))}
+            onBlur={setBlurChoice}
+            onMore={setExportMore}
+            onSaveFrame={() => {
+              setPanel(null)
+              void saveFramePng()
+            }}
+            frame={() => canvasPicture(canvasRef.current)}
+            result={null}
+            onGo={() => {
+              setPanel(null)
+              void startExport()
+            }}
+          />
+      ),
+    },
+  }
+  // Writes the snapshot back as the current edit and loads it in place (a page reload would jump back to the first project).
+  const restoreVersion = async (n: number) => {
+    // Writes the snapshot back as the current edit and loads it in place (a page
+    // reload would jump back to the first project in the sidebar).
+    const snap = await fetch(`/api/projects/${encodeURIComponent(name)}/versions/${n}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)
+    // The review status stays as it is now: restoring "Before agent changes" would
+    // otherwise bring back Changes requested and send the watcher straight back in.
+    const res = snap?.spec ? await write(JSON.stringify({ ...snap.spec, status }), false, true).catch(() => null) : null
+    const disk = res?.ok ? migrate(await fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null)) : null
+    if (!disk) {
+      setNotice(`Couldn't restore v${n}. Try again.`)
+      return false
+    }
+    await applyExternal(disk)
+    setNotice(`Restored v${n}. Undo steps back to what you had.`)
+    return true
+  }
+  const shown = panel && PANELS[panel.id]
+
+  // Transcript, Comments, Versions and Export: at the top of the right column, or of the panel down the right when it's open.
+  const toggleDock = (d: 'words' | 'comments') => {
+    if (dock !== d) onDockOpen?.()
+    setDock(dock === d ? null : d)
+  }
+  const actions = (
+    <div className="g-actions keeps-sel">
+      <div className="g-three">
+        <button className={`btn${dock === 'words' ? ' on' : ''}`} aria-pressed={dock === 'words'} onClick={() => toggleDock('words')} title="Read what is said, and cut the video by its words">
+          Transcript
+        </button>
+        <button className={`btn${dock === 'comments' ? ' on' : ''}`} aria-pressed={dock === 'comments'} onClick={() => toggleDock('comments')} title={openComments.length ? `${openComments.length} open` : 'Comments'}>
+          Comments
+        </button>
+        <button className={`btn${panel?.id === 'versions' ? ' on' : ''}`} data-tool="versions" aria-haspopup="dialog" aria-expanded={panel?.id === 'versions'} onClick={(e) => openPanel('versions')(e.currentTarget)}>
+          Versions
+        </button>
       </div>
-      <div className="export-bar">
-        {exp.state === 'running' && slim ? (
-          <ExportRun exp={exp} />
-        ) : exp.state === 'running' ? (
-          <>
-            <span className="muted small">
-              {exp.phase === 'audio'
-                ? 'Adding audio…'
-                : exp.phase === 'gif'
-                ? 'Making the GIF…'
-                : `${exp.name === name ? 'Exporting' : `Exporting ${exp.name}`} ${exp.total ? Math.round(((exp.done ?? 0) / exp.total) * 100) : 0}%`}
-            </span>
-            <span className="progress">
-              <span style={{ width: `${exp.total ? ((exp.done ?? 0) / exp.total) * 100 : 0}%` }} />
-            </span>
-            <button className="btn" onClick={() => fetch('/api/export', { method: 'DELETE' })}>
-              Cancel
-            </button>
-          </>
-        ) : (
-          <>
-            {exp.state === 'done' && exp.file && !slim && (
-              <>
-                <button className="btn" onClick={() => fetch(`/api/export/reveal?file=${encodeURIComponent(exp.file!)}`, { method: 'POST' })}>
-                  Show in Finder
-                </button>
-                <button className="btn" onClick={() => void copyExport(exp.file!)} title="Copy the file, to paste into Slack or Figma">
-                  Copy
-                </button>
-                {exp.credits && exp.credits.length > 0 && (
-                  <span className="muted small" title={exp.credits.join('\n')}>
-                    Credits saved next to it
-                  </span>
-                )}
-              </>
-            )}
-            {exp.state === 'error' &&
-              (slim ? (
-                <span className="side-icon quiet bad" role="img" aria-label={`Export failed: ${exp.error}`} title={`Export failed: ${exp.error}`}>
-                  <AlertGlyph />
-                </span>
-              ) : (
-                <span className="small bad">{exp.error}</span>
-              ))}
-            {exp.state === 'cancelled' && !slim && <span className="muted small">Export cancelled</span>}
-              <span className="export-anchor">
-                {slim ? (
-                  <button
-                    className="side-icon primary export-btn"
-                    onClick={() => setExportOpen((o) => !o)}
-                    aria-haspopup="dialog"
-                    aria-expanded={exportOpen}
-                    aria-label="Export"
-                    title={exp.state === 'done' && exp.file ? 'Exported. Open for Show in Finder and Copy' : 'Export'}
-                    data-done={exp.state === 'done' && exp.file ? '' : undefined}
-                  >
-                    {exp.state === 'done' && exp.file ? <CheckGlyph /> : <ExportGlyph />}
-                  </button>
-                ) : (
-                  <button className="btn primary export-btn" onClick={() => setExportOpen((o) => !o)} aria-haspopup="dialog" aria-expanded={exportOpen}>
-                    Export
-                  </button>
-                )}
-                {exportOpen && (
-                  <ExportPanel
-                    name={name}
-                    at={nowT()}
-                    save={saveNow}
-                    aspect={layoutFrame.aspect}
-                    total={lay.total}
-                    checks={exportChecks(doc)}
-                    onCheck={(t) => (document.activeElement?.matches(':focus-visible') && document.querySelector<HTMLElement>('.export-btn')?.focus(), setExportOpen(false), seekProject(t + 0.001))}
-                    to={exportFor}
-                    onTo={(to) => (keepExportFor(name, to), setExportFor(to), pickFormat(false))}
-                    srt={!!captions.srtParam}
-                    chapters={doc.markers.length > 0}
-                    gif={exportGif}
-                    width={exportWidth}
-                    fps={exportFps}
-                    sourceFps={sourceFps}
-                    loudness={doc.loudness !== false}
-                    joinFades={!!doc.joinFades}
-                    motionBlur={motionBlur}
-                    more={exportMore}
-                    savingFrame={savingFrame}
-                    captionsField={captions.exportField}
-                    soundField={<SaveSound {...{ name, showToast }} save={saveNow} onStart={() => setExportOpen(false)} />}
-                    onFormat={pickFormat}
-                    onWidth={setExportWidth}
-                    onFps={setExportFps}
-                    onLoudness={(on) => setDocState((d) => ({ ...d, loudness: on ? undefined : false }))}
-                    onJoinFades={(on) => setDocState((d) => ({ ...d, joinFades: on ? true : undefined }))}
-                    onBlur={setBlurChoice}
-                    onMore={setExportMore}
-                    onSaveFrame={() => {
-                      setExportOpen(false)
-                      void saveFramePng()
-                    }}
-                    frame={() => canvasPicture(canvasRef.current)}
-                    result={
-                      exp.state === 'done' && exp.file ? (
-                        <div className="export-result">
-                          <button className="reset-btn" onClick={() => fetch(`/api/export/reveal?file=${encodeURIComponent(exp.file!)}`, { method: 'POST' })}>
-                            Show in Finder
-                          </button>
-                          <button className="reset-btn" onClick={() => void copyExport(exp.file!)} title="Copy the file, to paste into Slack or Figma">
-                            Copy
-                          </button>
-                        </div>
-                      ) : null
-                    }
-                    onGo={() => {
-                      setExportOpen(false)
-                      void startExport()
-                    }}
-                  />
-                )}
-              </span>
-          </>
-        )}
-      </div>
+      <button className="btn primary export-btn" data-tool="export" aria-label="Export" aria-haspopup="dialog" aria-expanded={panel?.id === 'export'} onClick={(e) => openPanel('export')(e.currentTarget)}>
+        Export
+      </button>
+      <ExportStatus exp={exp} name={name} onCopy={(f) => void copyExport(f)} />
     </div>
   )
+  // A quiet label: edits save by themselves a few seconds after you stop (⌘S saves now).
+  const savedMark =
+    saveState === 'error' ? (
+      <button className="save-label bad" onClick={() => void saveNow()} title="Couldn't save. Click to try again (⌘S)">
+        Not saved · Retry
+      </button>
+    ) : (
+      <span className={`save-label ${saveState}`} role="status" title={saveState === 'saved' ? 'All changes are saved' : 'Changes save by themselves after a few quiet seconds, or now with ⌘S'}>
+        {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : 'Unsaved'}
+      </span>
+    )
 
   return (
-    <div
-      className={`preview ${sides ? 'sides' : ''} ${tallBy(room.vh) ? 'tall' : ''}`}
-      ref={previewRef}
-      style={{ '--col-w': `min(100%, ${share * 100 * layoutFrame.aspect}vh)` } as React.CSSProperties}
-    >
-      {!sides && (
-        <div className="mode-bar">
-          {headLeft}
-          {headRight}
+    <div className={`preview glass-window${dock ? ' docked' : ''}${col < TIGHT ? ' tight' : ''}${soloColumn(room.w || window.innerWidth, !!dock) ? ' solo' : ''}`} ref={previewRef} style={{ '--col': `${col}px`, '--stage-w': `${stageW}px`, '--top': `${top}px` } as React.CSSProperties}>
+      <GlassTint look={look} tone={tone} playing={playing} time={time} onImageLum={setImageLum} name={name} onVideoLum={setVideoLum} />
+      <div className="g-main">
+        <div className="side-col left">
+          <div className="g-top">
+            {projectsButton ?? title}
+            <span className="g-status">
+              {projectsButton && savedMark}
+              <button type="button" className="g-icon-btn ptl-undo keeps-sel" disabled={!canUndo} onClick={undo} aria-label="Undo" title="Undo the last change (⌘Z). ⇧⌘Z brings it back">
+                <GlassIcon n="undo" />
+              </button>
+              {helpButton}
+            </span>
+          </div>
+          <div className="g-name">
+            {projectsButton && title}
+            <StatusMenu status={status} onStatus={setStatus} />
+            {!projectsButton && savedMark}
+          </div>
+          <ToolGroup title="Style" tools={styleTools} />
+          <ToolGroup title="Sound" tools={soundTools} />
         </div>
-      )}
-      {conflict && (
-        <div className="notice warn">
-          <span>This video was changed outside the editor (revision {conflict.revision}) while you had unsaved changes here. Which version do you want?</span>
-          <button className="reset-btn" onClick={() => void applyExternal(conflict)}>
-            Load the new version
-          </button>
-          <button
-            className="reset-btn"
-            onClick={async () => {
-              const body = bodyOf({ status, doc, zoom, look })
-              const res = await write(body, false, true)
-              if (res.ok) {
-                lastSaved.current = body
-                pending.current = null
-                setSaveState('saved')
-                setConflict(null)
-              }
-            }}
-          >
-            Keep mine
-          </button>
-        </div>
-      )}
-      {notice && !conflict && (
-        <div className="notice">
-          <span>{notice}</span>
-          <button className="reset-btn" onClick={() => setNotice(null)}>
-            OK
-          </button>
-        </div>
-      )}
-      <div className={`stage-row${wordsCol ? ` with-words${wordsBeside ? '' : ' under'}` : ''}`}>
-        {wordsCol && <div className="side-col words-col">{transcript()}</div>}
-        {sides && (
-          <div className="side-col left">
-            {headLeft}
-            {mode === 'edit' ? (
-              <>
-                <div className="col-body tools-page" hidden={!!editView}>
-                  <div className="tools-host" ref={setSideToolsEl} />
-                  <ToolMores onZoom={() => setEditView('zoom')} onSound={() => {
-                      setFindN(0)
-                      setEditView('audio')
-                    }} />
-                </div>
-                {editView === 'words' && transcript()}
-                {editView && editView !== 'words' && (
-                  <Drill title={editView === 'zoom' ? 'Auto zoom' : 'Audio'} onBack={() => setEditView(null)} onReset={editView === 'zoom' ? resetZoom : undefined} resetDisabled={zoomIsDefault}>
-                    {editView === 'zoom' ? zoomBody : audioBody}
-                  </Drill>
-                )}
-              </>
-            ) : (
-              <div className="col-body">{stylePanel}</div>
+        <div className="stage-block">
+          {stageWrapEl}
+          <div className="g-notices">
+            {conflict && (
+              <div className="notice warn">
+                <span>This video was changed outside the editor (revision {conflict.revision}) while you had unsaved changes here. Which version do you want?</span>
+                <button className="reset-btn" onClick={() => void applyExternal(conflict)}>
+                  Load the new version
+                </button>
+                <button
+                  className="reset-btn"
+                  onClick={async () => {
+                    const body = bodyOf({ status, doc, zoom, look })
+                    const res = await write(body, false, true)
+                    if (res.ok) {
+                      lastSaved.current = body
+                      pending.current = null
+                      setSaveState('saved')
+                      setConflict(null)
+                    }
+                  }}
+                >
+                  Keep mine
+                </button>
+              </div>
+            )}
+            {notice && !conflict && (
+              <div className="notice">
+                <span>{notice}</span>
+                <button className="reset-btn" onClick={() => setNotice(null)}>
+                  OK
+                </button>
+              </div>
             )}
           </div>
-        )}
-        <div className="stage-block" style={{ width: wordsCol && wordsBeside ? Math.min(stageW, room.w - WORDS_W - SIDE_GAP) : stageW }}>
-          {stageWrapEl}
         </div>
-        {sides && (
-          <div className="side-col right">
-            {headRight}
-            <div className="icons-host" ref={setSideIconsEl} />
+        <div className="side-col right">
+          {!dock && actions}
+          <ToolGroup title="Cut" tools={cutTools} />
+          <ToolGroup title="Clean up" tools={cleanTools} />
+        </div>
+        <div
+          className="view-divider"
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Video height"
+          aria-valuenow={Math.round(share * 100)}
+          aria-valuemin={Math.round(viewMin() * 100)}
+          aria-valuemax={VIEW_MAX * 100}
+          tabIndex={0}
+          title="Drag to make the video bigger or smaller. Double-click resets."
+          onPointerDown={dragDivider}
+          onDoubleClick={resetDivider}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+            e.preventDefault()
+            e.stopPropagation()
+            const v = clamp(share + (e.key === 'ArrowDown' ? 0.05 : -0.05), viewMin(), VIEW_MAX)
+            setViewH(v)
+            try {
+              localStorage.setItem(VIEW_KEY, String(v))
+            } catch {
+              // Private mode.
+            }
+          }}
+        />
+        <div className="g-add">
+          <ToolGroup title="Add" two tools={addTools} />
+        </div>
+        <div className="g-time">
+          <div className="transport">
+            <div className="g-transport-side" />
+            <div className="transport-main" ref={setTransportEl} />
+            <div className="icons-host g-transport-side" ref={setIconsEl} />
           </div>
-        )}
+          <div className="work" ref={workRef}>
+            <ProjectTimeline
+              place={leftOff}
+              picAspect={(t) => aspectOf(clips[lay.slots.findIndex((s) => t < s.end)] ?? clips[0])}
+              hosts={{ transport: transportEl, icons: iconsEl }}
+              light={tone === 'light'}
+              onFlipTone={flipTone}
+              onCard={onCard}
+              transport={
+                <>
+                  <span className="ptl-clock" aria-label="Playhead">
+                    {/* The playhead's time, not the shadow playhead's while you skim. */}
+                    {hoverAt.current ? fmt(projectTimeOf(hoverAt.current.i, hoverAt.current.r)) : <ClockText clock={clock.current} playing={playing} time={time} />}
+                  </span>
+                  {playBtn}
+                  <span className="ptl-total" aria-label="Length">
+                    {fmt(lay.total)}
+                  </span>
+                  {rateBadge && (
+                    <span className="ptl-rate" role="status">
+                      {rateBadge}
+                    </span>
+                  )}
+                  {(adding || addingLayer) && <span className="ptl-busy">{adding ?? addingLayer}</span>}
+                </>
+              }
+              total={lay.total}
+              time={time}
+              clock={clock.current}
+              playing={playing}
+              clips={clips}
+              lay={lay}
+              meta={clipMeta}
+              zoom={zoom}
+              project={doc.edit}
+              setProject={setProject}
+              setClipEdit={setClipEdit}
+              onNotice={showToast}
+              cardApi={cardApi}
+              deleteApi={deleteApi}
+              patchClip={patchClip}
+              commentMarks={openComments.map((c) => c.t)}
+              markers={doc.markers}
+              setMarkers={setMarkers}
+              selected={selected}
+              setSelected={setSelected}
+              onSeek={seekProject}
+              onSeekClip={seekClip}
+              onFocusClip={setFocusId}
+              onSplit={splitAtPlayhead}
+              onDeleteTile={deleteTile}
+              onMoveTile={moveTile}
+              onDeleteTiles={deleteTiles}
+              onMoveTiles={moveTiles}
+              patchClips={patchClips}
+              onTrimTile={trimTile}
+              onTileToLayer={tileToLayer}
+              onGesture={(on) => (on ? beginGesture() : endGesture())}
+              onLayerToClip={layerToClip}
+              onMenu={(x, y, t, sel) => openMenu(x, y, t, sel)}
+              captions={captions}
+              onHideClick={hideClick}
+              onHideKey={hideShortcut}
+              onAddFiles={(files, to) => void addFiles(files, to)}
+              onAddLayerFiles={(files, at, track) => void addLayerFile(files, at, track)}
+              hoverSave={hoverSave}
+              hoverRestore={hoverRestore}
+              hoverCommit={hoverCommit}
+              library={library}
+              onListen={(sound, volume) => engine.current!.preview(sound, volume)}
+              layers={doc.layers}
+              setLayers={setLayers}
+              layerMedia={layerMedia}
+              areaAspect={screenAspect}
+              range={range}
+              fps={sourceFps}
+              onAutoColor={(id) => void autoColorClip(id)}
+              onAudioTransition={(id) => void voice.transition(id)}
+              autoColoring={autoColoring}
+            />
+          </div>
+        </div>
       </div>
-      <div className="transport">
-        <div className="transport-main" ref={setTransportEl} />
-        {!sides && mode === 'edit' && <div className="tools-host" ref={setStripToolsEl} />}
-        {!sides && <div className="icons-host" ref={setStripIconsEl} />}
-      </div>
+      {dock && (
+        <aside className="g-dock" aria-label={dock === 'words' ? 'Transcript' : 'Comments'}>
+          {actions}
+          {dock === 'words' ? (
+            transcript()
+          ) : (
+            <CommentsDock
+              comments={comments}
+              active={activeComment}
+              placing={commenting && !draft}
+              asText={asText}
+              handed={handed}
+              onAdd={toggleCommenting}
+              onPick={(c) => (seekProject(c.t), setActiveComment(c.id))}
+              onSave={(id, text) => patchComment(id, { text })}
+              actions={commentActions}
+              onCopy={() => void copyComments()}
+              onClearDone={clearDone}
+            />
+          )}
+        </aside>
+      )}
+      {panel && shown && (
+        <GlassPanel
+          key={panel.from}
+          id={panel.id}
+          label={shown.title}
+          icon={shown.icon}
+          title={shown.title}
+          anchor={() => document.querySelector(`[data-tool="${panel.from}"]`)}
+          onClose={closePanel}
+          onReset={shown.reset}
+          resetDisabled={shown.isDefault}
+        >
+          {shown.body()}
+        </GlassPanel>
+      )}
+      <input
+        ref={overlayInput}
+        type="file"
+        accept={MEDIA_ACCEPT}
+        multiple
+        hidden
+        onChange={(e) => {
+          if (e.target.files?.length) void addLayerFile([...e.target.files])
+          e.target.value = ''
+        }}
+      />
       {swap.board}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.pin, menu.sel)} onClose={() => setMenu(null)} label="At the playhead" />}
       {toast && (
@@ -4663,403 +4837,6 @@ export function Preview({
           ))}
         </div>
       )}
-
-      <div
-        className="view-divider"
-        role="separator"
-        aria-orientation="horizontal"
-        aria-label="Video height"
-        aria-valuenow={Math.round(share * 100)}
-        aria-valuemin={VIEW_MIN * 100}
-        aria-valuemax={VIEW_MAX * 100}
-        tabIndex={0}
-        title="Drag to make the video bigger or smaller. Double-click resets."
-        onPointerDown={dragDivider}
-        onDoubleClick={resetDivider}
-        onKeyDown={(e) => {
-          if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
-          e.preventDefault()
-          e.stopPropagation()
-          const v = clamp(share + (e.key === 'ArrowDown' ? 0.05 : -0.05), VIEW_MIN, VIEW_MAX)
-          setViewH(v)
-          try {
-            localStorage.setItem(VIEW_KEY, String(v))
-          } catch {
-            // Private mode.
-          }
-        }}
-      />
-
-      {/* The page scrolls as a whole (no inner scroll boxes, no scroll bars). */}
-      <div className="work" ref={workRef}>
-          <ProjectTimeline
-            place={leftOff}
-            picAspect={(t) => aspectOf(clips[lay.slots.findIndex((s) => t < s.end)] ?? clips[0])}
-            undo={{ can: canUndo, run: undo }}
-            hosts={{ transport: transportEl, tools: mode === 'edit' ? (sides ? sideToolsEl : stripToolsEl) : null, icons: sides ? sideIconsEl : stripIconsEl }}
-            transport={
-              <>
-                {playBtn}
-                <span className="ptl-clock" aria-label="Playhead">
-                  {/* The playhead's time, not the shadow playhead's while you skim. */}
-                  {hoverAt.current ? fmt(projectTimeOf(hoverAt.current.i, hoverAt.current.r)) : <ClockText clock={clock.current} playing={playing} time={time} />}
-                  <span> / {fmt(lay.total)}</span>
-                </span>
-                {rateBadge && (
-                  <span className="ptl-rate" role="status">
-                    {rateBadge}
-                  </span>
-                )}
-                {(adding || addingLayer) && <span className="ptl-busy">{adding ?? addingLayer}</span>}
-              </>
-            }
-            toolbar={
-                <div className="tl-toolbar">
-                  <button
-                    onClick={() => {
-                      addZoom()
-                    }}
-                    title="Zoom in at the playhead"
-                  >
-                    Zoom
-                  </button>
-                  <button onClick={addSpeed} title="Speed up or slow down a stretch at the playhead">
-                    Speed
-                  </button>
-                  <button
-                    onClick={() => {
-                      addSound()
-                    }}
-                    title="Put a sound effect at the playhead"
-                  >
-                    Sound
-                  </button>
-                  <button
-                    onClick={() => {
-                      setFindN((n) => n + 1)
-                      setEditView('audio')
-                    }}
-                    title="Find free music, or add a track from your Mac"
-                  >
-                    Music
-                  </button>
-                  <button
-                    ref={textBtn}
-                    className={`text-btn ${textMenu ? 'on' : ''}`}
-                    onClick={() => {
-                      pause()
-                      setTextMenu((o) => !o)
-                    }}
-                    aria-haspopup="menu"
-                    aria-expanded={textMenu}
-                    title="Put text or a ready-made title on the video at the playhead (T adds plain text)"
-                  >
-                    Text <kbd>T</kbd>
-                  </button>
-                  {textMenu && (
-                    <FloatingCard anchor={() => textBtn.current ?? undefined} deps={[textMenu]}>
-                      <div className="text-menu" role="menu" aria-label="Add text">
-                        {TEXT_TEMPLATES.map((t) => (
-                          <button key={t.id} role="menuitem" onClick={() => addText(t)}>
-                            <span className={`tpl-icon tpl-${t.id}`} aria-hidden>
-                              <span />
-                              {t.id === 'lower-third' && <span />}
-                            </span>
-                            <span className="tpl-text">
-                              <strong>{t.title}</strong>
-                              <span className="muted small">{t.note}</span>
-                            </span>
-                            {t.id === 'plain' && <kbd>T</kbd>}
-                          </button>
-                        ))}
-                        <BlurMenuItem onPick={() => (setTextMenu(false), addMask('blur', undefined, { shape: 'ellipse' }))} />
-                        <button role="menuitem" disabled={makingEnd} onClick={() => void addEndScreen()}>
-                          <span className="tpl-icon tpl-end" aria-hidden>
-                            <span />
-                          </span>
-                          <span className="tpl-text">
-                            <strong>End screen</strong>
-                            <span className="muted small">A 20 s card to finish on</span>
-                          </span>
-                        </button>
-                        <button role="menuitem" disabled={makingEnd} onClick={() => void addEndScreen(true)}>
-                          <span className="tpl-icon tpl-end blurred" aria-hidden>
-                            <span />
-                          </span>
-                          <span className="tpl-text">
-                            <strong>End screen on last frame</strong>
-                            <span className="muted small">The last frame, blurred</span>
-                          </span>
-                        </button>
-                      </div>
-                    </FloatingCard>
-                  )}
-                  <button className="keeps-sel" onClick={splitAtPlayhead} title="Cut at the playhead: what’s selected (an overlay, sound, music, text or blur), or the clip (⌘B)">
-                    Split <kbd>⌘B</kbd>
-                  </button>
-                  <button className="keeps-sel" disabled={!selected && !range} onClick={() => (range ? deleteRange() : deleteApi.current?.())} title="Take out what is selected (a clip, a zoom, text, a sound). Delete or ⌫ does the same">
-                    Delete <kbd>⌫</kbd>
-                  </button>
-                  <button
-                    className={commenting ? 'on' : ''}
-                    aria-pressed={commenting}
-                    onClick={toggleCommenting}
-                    title={commenting ? 'Click a spot in the video to pin your comment. C or Esc stops.' : 'Pause and click a spot in the video to leave a comment (C)'}
-                  >
-                    Comment <kbd>C</kbd>
-                  </button>
-                  <button className="words-btn" onClick={() => setEditView('words')} title="Read what is said, and cut the video by its words">
-                    Transcript
-                    <svg viewBox="0 0 6 10" aria-hidden>
-                      <path d="M1 1l4 4-4 4" />
-                    </svg>
-                  </button>
-                  <button
-                    ref={toolsBtn}
-                    className={`tools-btn ${toolsMenu ? 'on' : ''}`}
-                    onClick={() => {
-                      pause()
-                      setToolsMenu((o) => !o)
-                    }}
-                    aria-haspopup="menu"
-                    aria-expanded={toolsMenu}
-                    title="Remove pauses, speed up quiet parts, split at scene changes, captions"
-                  >
-                    Tools
-                    <svg className="tools-caret" viewBox="0 0 10 6" aria-hidden>
-                      <path d="M1 1l4 4 4-4" />
-                    </svg>
-                  </button>
-                  {toolsMenu && (
-                    <FloatingCard anchor={() => toolsBtn.current ?? undefined} deps={[toolsMenu]}>
-                      <div className="text-menu tools-menu" role="menu" aria-label="Tools">
-                        <div className="tools-pauses">
-                          <button
-                            role="menuitem"
-                            disabled={findingPauses}
-                            onClick={() => runTool(removePauses)}
-                            title={`Cuts out the pauses in the talking that are ${lengthsLabel(pauseSet)} long, leaving ${+(pauseSet.pad * 2).toFixed(2)} s. Each becomes a cut you can drag back or put back. ⌘Z takes them all back.`}
-                          >
-                            <span className="tpl-text">
-                              <strong>{findingPauses ? 'Finding pauses…' : 'Remove pauses'}</strong>
-                              {toolScope && <span className="muted small">{toolScope}</span>}
-                            </span>
-                          </button>
-                          <div className="chips mini" role="group" aria-label="Which pauses to remove">
-                            {(['gentle', 'tight', 'custom'] as const).map((m) => (
-                              <button
-                                key={m}
-                                className={pauseMode === m ? 'on' : ''}
-                                aria-pressed={pauseMode === m}
-                                onClick={() => choosePauseMode(m)}
-                                title={
-                                  m === 'gentle'
-                                    ? 'Only short pauses, 0.5 to 1 s; leaves 0.2 s'
-                                    : m === 'tight'
-                                      ? 'Also longer gaps, 0.4 to 3 s; leaves 0.15 s, and 0.3 s between clips'
-                                      : 'Pauses between the lengths you set; leaves 0.2 s'
-                                }
-                              >
-                                <span>
-                                  {m === 'gentle' ? 'Gentle' : m === 'tight' ? 'Tight' : 'Custom'}
-                                  {m !== 'custom' && <span className="chip-len"> · {lengthsLabel(PAUSE_MODES[m])}</span>}
-                                </span>
-                              </button>
-                            ))}
-                          </div>
-                          {pauseMode === 'custom' && (
-                            <div className="pause-custom">
-                              <Slider
-                                label="Shortest"
-                                value={customPause.shortest}
-                                min={CUSTOM_MIN}
-                                max={customPause.longest - CUSTOM_STEP}
-                                step={CUSTOM_STEP}
-                                unit="s"
-                                onChange={(v) => changeCustomPause({ shortest: v })}
-                              />
-                              <Slider
-                                label="Longest"
-                                value={customPause.longest}
-                                min={customPause.shortest + CUSTOM_STEP}
-                                max={CUSTOM_MAX}
-                                step={CUSTOM_STEP}
-                                unit="s"
-                                onChange={(v) => changeCustomPause({ longest: v })}
-                              />
-                            </div>
-                          )}
-                        </div>
-                        <button
-                          role="menuitem"
-                          disabled={findingQuiet}
-                          onClick={() => runTool(speedUpQuiet)}
-                          title="Plays the stretches with no clicks, cursor movement or talking at 4×. ⌘Z takes them all back."
-                        >
-                          <span className="tpl-text">
-                            <strong>{findingQuiet ? 'Finding quiet parts…' : 'Speed up quiet parts'}</strong>
-                            {toolScope && <span className="muted small">{toolScope}</span>}
-                          </span>
-                        </button>
-                        <button
-                          role="menuitem"
-                          disabled={findingScenes}
-                          onClick={() =>
-                            runTool(() => {
-                              const id = sceneTargetNow()
-                              return id ? splitScenes(id) : showToast('Nothing to split in a still')
-                            })
-                          }
-                          title="Splits the clip where the picture changes all at once (a cut, or where videos were joined into one file). ⌘Z undoes it."
-                        >
-                          <span className="tpl-text">
-                            <strong>{findingScenes ? 'Finding scene changes…' : 'Split at scene changes'}</strong>
-                            {doc.clips.length > 1 && <span className="muted small">{selected?.kind === 'clip' ? 'Selected clip' : 'Clip at the playhead'}</span>}
-                          </span>
-                        </button>
-                        <button
-                          role="menuitem"
-                          disabled={captionTool.disabled}
-                          onClick={() => runTool(captionTool.onPick)}
-                          title="Turns what's said into captions on the Text lane. ⌘Z undoes it."
-                        >
-                          <span className="tpl-text">
-                            <strong>{captionTool.label}</strong>
-                            {toolScope && <span className="muted small">{toolScope}</span>}
-                          </span>
-                        </button>
-                      </div>
-                    </FloatingCard>
-                  )}
-                </div>
-            }
-            total={lay.total}
-            time={time}
-            clock={clock.current}
-            playing={playing}
-            clips={clips}
-            lay={lay}
-            meta={clipMeta}
-            zoom={zoom}
-            project={doc.edit}
-            setProject={setProject}
-            setClipEdit={setClipEdit}
-            onNotice={showToast}
-            cardApi={cardApi}
-            deleteApi={deleteApi}
-            patchClip={patchClip}
-            commentMarks={openComments.map((c) => c.t)}
-            markers={doc.markers}
-            setMarkers={setMarkers}
-            selected={selected}
-            setSelected={setSelected}
-            onSeek={seekProject}
-            onSeekClip={seekClip}
-            onFocusClip={setFocusId}
-            onSplit={splitAtPlayhead}
-            onDeleteTile={deleteTile}
-            onMoveTile={moveTile}
-            onDeleteTiles={deleteTiles}
-            onMoveTiles={moveTiles}
-            patchClips={patchClips}
-            onTrimTile={trimTile}
-            onTileToLayer={tileToLayer}
-            onGesture={(on) => (on ? beginGesture() : endGesture())}
-            onLayerToClip={layerToClip}
-            onMenu={(x, y, t, sel) => openMenu(x, y, t, sel)}
-            captions={captions}
-            onHideClick={hideClick}
-            onHideKey={hideShortcut}
-            onAddFiles={(files, to) => void addFiles(files, to)}
-            onAddLayerFiles={(files, at, track) => void addLayerFile(files, at, track)}
-            hoverSave={hoverSave}
-            hoverRestore={hoverRestore}
-            hoverCommit={hoverCommit}
-            library={library}
-            onListen={(sound, volume) => engine.current!.preview(sound, volume)}
-            layers={doc.layers}
-            setLayers={setLayers}
-            layerMedia={layerMedia}
-            areaAspect={screenAspect}
-            range={range}
-            fps={sourceFps}
-            onAutoColor={(id) => void autoColorClip(id)}
-            onAudioTransition={(id) => void voice.transition(id)}
-            autoColoring={autoColoring}
-          />
-
-          {/* Comments show once there's one, or while you're placing one (C). */}
-          {(comments.length > 0 || commenting) && (
-          <section className="panel comments">
-            <div className="panel-head">
-              <h3>
-                Comments{openComments.length > 0 && ' '}
-                {openComments.length > 0 && <span className="count">{openComments.length} open</span>}
-              </h3>
-              {openComments.length > 0 && (
-                <button className="btn primary send-agent" onClick={() => void copyComments()} title="Copy every open comment as text, with its time">
-                  Copy for Claude ({openComments.length})
-                </button>
-              )}
-              {comments.length > openComments.length && (
-                <button className="btn clear-done" onClick={clearDone} title="Delete every comment that's marked done">
-                  Clear done ({comments.length - openComments.length})
-                </button>
-              )}
-            </div>
-            {handed?.ok && handed.text === asText && (
-              <p className="muted small waiting" role="status">
-                Copied. Paste them into your chat with Claude.
-              </p>
-            )}
-            {handed?.ok === false && handed.text === asText && (
-              <div className="waiting" role="status">
-                <p className="muted small">The browser blocked copying. Copy this text instead:</p>
-                <textarea className="comment-edit" readOnly rows={5} aria-label="Comments as text" value={asText} onFocus={(e) => e.currentTarget.select()} onKeyDown={(e) => e.stopPropagation()} />
-              </div>
-            )}
-            {comments.length > 0 && (
-              <ol className="comment-list">
-                {comments.map((c, i) => (
-                  <li key={c.id} className={`${c.resolved ? 'done' : ''} ${c.id === activeComment ? 'on' : ''}`}>
-                    <span className="comment-n">{c.resolved ? <DoneGlyph /> : i + 1}</span>
-                    <button
-                      className="comment-time"
-                      onClick={() => {
-                        seekProject(c.t)
-                        setActiveComment(c.id)
-                      }}
-                    >
-                      {fmt(c.t)}
-                    </button>
-                    <CommentText c={c} actions={(edit) => commentActions(c, edit)} onSave={(text) => patchComment(c.id, { text })} />
-                  </li>
-                ))}
-              </ol>
-            )}
-            {commenting && !draft && (
-              <p className="comment-placing">
-                <span>Now click the spot in the video you want changed.</span>
-                <button className="reset-btn" onClick={() => setCommenting(false)}>
-                  Cancel
-                </button>
-              </p>
-            )}
-          </section>
-          )}
-
-      {!sides && mode === 'edit' && editSettings}
-      {mode === 'style' && !sides && <div className="style-narrow">{stylePanel}</div>}
-      </div>
     </div>
-  )
-}
-
-// A done comment's mark, in place of its number.
-function DoneGlyph() {
-  return (
-    <svg viewBox="0 0 12 12" width="12" height="12" aria-label="Done" role="img" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M2.75 6.25 5 8.5l4.25-5" />
-    </svg>
   )
 }

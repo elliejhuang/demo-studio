@@ -1,0 +1,165 @@
+/* Glass: the settings of what is selected on the video or the timeline. */
+/* ---- Text, zoom, blur, overlay ---- */
+.glass-panel textarea {
+  display: block;
+  width: 100%;
+  margin: 3px 0;
+  resize: none;
+}
+.glass-panel input.text:not(.letter) {
+  width: 100%;
+  margin: 3px 0;
+}
+.glass-panel .weight-field {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+}
+.glass-panel .weight-field > span {
+  width: 112px;
+  color: var(--g-dim);
+}
+.glass-panel .weight-field output {
+  width: 72px;
+  text-align: right;
+}
+.glass-panel .weight-field input {
+  flex: 1;
+}
+.glass-panel .pop-time {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+}
+.glass-panel .pop-time > .muted {
+  width: 112px;
+  font-size: 13px;
+}
+.glass-panel .pop-time-box {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: var(--g-fill);
+}
+.glass-panel .pop-time-box input {
+  border: 0;
+  width: 26px;
+  height: 20px;
+  padding: 0;
+  background: none;
+  outline: none;
+}
+.glass-panel .pop-time-box:focus-within {
+  outline: 2px solid var(--g-text);
+}
+.glass-panel .pop-time-box .muted {
+  font-size: 13px;
+  color: inherit;
+}
+.glass-panel .pop-pans kbd {
+  margin-left: 4px;
+  opacity: 0.75;
+}
+.glass-panel .shape-chips {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin: 3px 0;
+}
+.glass-panel .shape-chips button {
+  display: grid;
+  place-items: center;
+  height: 32px;
+  border-radius: 4px;
+  background: var(--g-fill);
+}
+.glass-panel .shape-chips button.on {
+  background: var(--g-lit);
+  color: var(--g-ink);
+}
+.glass-panel .shape-chips svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+}
+.glass-panel .shape-chips svg path {
+  vector-effect: non-scaling-stroke;
+}
+.glass-panel .layout-chips {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 6px 0;
+}
+.glass-panel .layout-chips button {
+  height: 44px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--g-fill);
+}
+.glass-panel .layout-chips button.on {
+  outline: 2px solid var(--g-text);
+  outline-offset: 1px;
+}
+.glass-panel .caption-find {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  margin: 3px 0;
+  padding-right: 8px;
+  border-radius: 4px;
+  background: var(--g-fill);
+}
+.glass-panel .caption-find input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  background: none;
+}
+.glass-panel .caption-find .btn {
+  height: 24px;
+  padding: 0 4px;
+  background: none;
+}
+.glass-panel .pop-hint {
+  padding: 4px 0;
+  color: var(--g-dim);
+}
+.avatar-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: var(--g-fill);
+}
+.glass-panel .avatar-btn {
+  padding: 0 8px;
+  background: var(--g-fill);
+}
+.glass-panel .avatar-btn svg {
+  margin-left: auto;
+}
+.glass-panel .avatar-dot {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--g-over) center / cover;
+  font: 500 9px/14px 'SF Pro Text', system-ui, sans-serif;
+  color: #fff;
+}
+.glass-panel .join-pop .field.row > span:first-child {
+  width: 124px;
+}
+
+/* ---- On the video itself: white, with a dark edge so it shows on anything ---- */
+.glass .stage :is(.ov.on, .ov.multi),
+.glass .stage .ov.on > * {
+  outline-color: #fff;
+}

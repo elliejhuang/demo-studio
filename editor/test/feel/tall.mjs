@@ -35,8 +35,8 @@ const T = {
   sameTol: 2, // at 720 and 900, this close to the numbers from before the change
   slow: { from: 800, to: 1500, step: 20, tol: 0.5 },
 }
-// Measured on the code before the change (6e61493): [video height, timeline box height].
-const BEFORE = {"rich":{"1440x720":[317,548],"1440x900":[396,548],"1280x720":[317,548],"1280x900":[317,548],"1920x720":[317,548],"1920x900":[396,548]},"sparse":{"1440x720":[317,308],"1440x900":[396,308],"1280x720":[317,308],"1280x900":[317,308],"1920x720":[317,308],"1920x900":[396,308]},"vertical":{"1440x720":[317,548],"1440x900":[396,548],"1280x720":[317,548],"1280x900":[396,548],"1920x720":[317,548],"1920x900":[396,548]}}
+// Measured on Glass, 29 Dec (the columns, the Add tools and the hidden empty rows changed every size): [video height, timeline box height].
+const BEFORE = {"rich":{"1440x720":[360,454],"1440x900":[360,454],"1280x720":[309,454],"1280x900":[309,454],"1920x720":[402,454],"1920x900":[506,454]},"sparse":{"1440x720":[360,132],"1440x900":[360,132],"1280x720":[309,132],"1280x900":[309,132],"1920x720":[460,132],"1920x900":[603,132]},"vertical":{"1440x720":[402,454],"1440x900":[507,454],"1280x720":[402,454],"1280x900":[507,454],"1920x720":[402,454],"1920x900":[507,454]}}
 
 // ---- Fixtures -------------------------------------------------------------------------------
 const ff = (a) => execFileSync('ffmpeg', ['-nostdin', '-y', '-v', 'error', ...a], { stdio: ['ignore', 'ignore', 'pipe'] })
@@ -116,7 +116,10 @@ const measure = () => page.evaluate(() => {
   const s = r('.stage-wrap'), t = r('.timeline.ptl')
   // Empty means under the last thing: with the columns above the video, the closed Auto zoom and Audio headings sit under the timeline.
   const last = Math.max(...[...document.querySelectorAll('.work > *')].map((e) => e.getBoundingClientRect()).filter((b) => b.height > 0).map((b) => b.bottom))
-  return { video: s.height, box: t.height, seen: Math.max(0, Math.min(t.bottom, innerHeight) - t.top), strip: Math.max(0, innerHeight - last), stacked: !document.querySelector('.preview.sides') }
+  const L = r('.side-col.left'), R = document.querySelector('.side-col.right')?.getBoundingClientRect()
+  // Glass: the video already fills the space between the tools (full), and the clips row is at its tallest (rows).
+  const full = s.width >= (R ? R.left : innerWidth) - L.right - 34, rows = r('.ptl-clips').height >= 119
+  return { full, rows, video: s.height, box: t.height, seen: Math.max(0, Math.min(t.bottom, innerHeight) - t.top), strip: Math.max(0, innerHeight - last), stacked: !document.querySelector('.side-col.right') }
 })
 
 const data = {} // name -> width -> height -> numbers
@@ -137,7 +140,7 @@ const each = (names, hs, fn) => { const bad = []; for (const n of names) for (co
 const verdict = (bad, fine) => (bad.length ? `${bad.length}: ${bad.join(' | ')}` : fine)
 
 const checks = [
-  ['Unchanged at 720 and 900', `video and timeline within ${T.sameTol}px of before the change`, async () => {
+  ['Unchanged at 720 and 900', `video and timeline within ${T.sameTol}px of Glass as it was first drawn`, async () => {
     const bad = each([RICH, SPARSE, VERTICAL], [720, 900], (m, n, w, h) => {
       const b = BEFORE[n.slice(PREFIX.length)]?.[`${w}x${h}`]
       if (!b) return 'no baseline'
@@ -145,16 +148,17 @@ const checks = [
     })
     return [bad.length === 0, verdict(bad, 'all the same')]
   }],
-  ['Video gains its share', `at 1100 and 1400, ≥${T.share * 100}% of the height added over 900`, async () => {
-    const bad = each([RICH, SPARSE, VERTICAL], [1100, 1400], (m, n, w, h) => { const g = m.video - data[n][w][900].video, need = T.share * (h - 900); return g < need ? `+${g.toFixed(0)} < ${need.toFixed(0)}` : '' })
+  ['Video gains its share', `at 1100 and 1400, ≥${T.share * 100}% of the height added over 900, or as wide as fits between the tools`, async () => {
+    const bad = each([RICH, SPARSE, VERTICAL], [1100, 1400], (m, n, w, h) => { const g = m.video - data[n][w][900].video, need = T.share * (h - 900); return g < need && !m.full ? `+${g.toFixed(0)} < ${need.toFixed(0)}` : '' })
     return [bad.length === 0, verdict(bad, 'every size')]
   }],
-  ['Timeline gains its share', `at 1100 and 1400, what you see of it grows ≥${T.share * 100}% of the added height`, async () => {
-    const bad = each([RICH, SPARSE, VERTICAL], [1100, 1400], (m, n, w, h) => { const g = m.seen - data[n][w][900].seen, need = T.share * (h - 900); return g < need ? `+${g.toFixed(0)} < ${need.toFixed(0)}` : '' })
+  ['Timeline gains its share', `at 1100 and 1400, what you see of it grows ≥${T.share * 100}% of the added height, or its rows are as tall as they get`, async () => {
+    const bad = each([RICH, SPARSE, VERTICAL], [1100, 1400], (m, n, w, h) => { const g = m.seen - data[n][w][900].seen, need = T.share * (h - 900); return g < need && !m.rows ? `+${g.toFixed(0)} < ${need.toFixed(0)}` : '' })
     return [bad.length === 0, verdict(bad, 'every size')]
   }],
-  ['No dead strip', `at 1100 and 1400, ≤${T.stripMax}px empty at the bottom`, async () => {
-    const bad = each([RICH, SPARSE, VERTICAL], [1100, 1400], (m) => (m.strip > T.stripMax ? `${m.strip.toFixed(0)}px` : ''))
+  // 29 Dec (Glass): with both at their biggest, what's left is plain glass under the timeline. The layout keeps the tools beside the video at any height.
+  ['No dead strip', `at 1100 and 1400, ≤${T.stripMax}px empty at the bottom, unless the video and the rows are at their biggest`, async () => {
+    const bad = each([RICH, SPARSE, VERTICAL], [1100, 1400], (m) => (m.strip > T.stripMax && !(m.full && m.rows) ? `${m.strip.toFixed(0)}px` : ''))
     return [bad.length === 0, verdict(bad, 'none')]
   }],
   ['Slow resize', `${T.slow.from}→${T.slow.to} in ${T.slow.step}px steps: the video never shrinks`, async () => {
@@ -187,18 +191,18 @@ const checks = [
     const back = (await measure()).video
     return [set < auto - 100 && Math.abs(kept - set) <= 2 && Math.abs(back - auto) <= 2, `auto ${auto.toFixed(0)}, dragged ${set.toFixed(0)}, reloaded ${kept.toFixed(0)}, reset ${back.toFixed(0)}`]
   }],
-  ['Style and Audio stay in sight when tall', 'at 1440x1400 and 1440x1100: Style and the Music panel show on screen without scrolling; the video is the same size in Edit and Style', async () => {
+  ['Style and Audio stay in sight when tall', 'at 1440x1400 and 1440x1100: Style and the Music panel show on screen without scrolling; the video is the same size with settings open', async () => {
     const bad = [], said = []
     for (const h of [1100, 1400]) {
       await open(RICH); await size(1440, h)
       const edit = (await measure()).video
-      await page.getByRole('tab', { name: 'Style' }).click(); await sleep(200); await settle()
+      await page.locator('[data-tool="color"]').click(); await sleep(200); await settle()
       const style = (await measure()).video
       const seen = (sel) => page.evaluate((s) => { const e = [...document.querySelectorAll(s)].find((x) => x.getBoundingClientRect().height > 1); return !!e && e.getBoundingClientRect().top < innerHeight - 40 }, sel)
-      const styleSeen = await seen('[aria-expanded="true"]')
-      await page.getByRole('tab', { name: 'Edit' }).click(); await sleep(200)
-      await page.getByRole('button', { name: 'Music', exact: true }).first().click(); await sleep(500); await settle()
-      const audioSeen = await seen('.panel.audio')
+      const styleSeen = await seen('.glass-panel')
+      await page.keyboard.press('Escape'); await sleep(200)
+      await page.locator('[data-tool="add-music"]').click(); await sleep(500); await settle()
+      const audioSeen = await seen('.glass-panel[data-panel="music"]')
       said.push(`${h}: video ${edit.toFixed(0)}/${style.toFixed(0)}, style ${styleSeen}, audio ${audioSeen}`)
       if (Math.abs(edit - style) > 2 || !styleSeen || !audioSeen) bad.push(h)
     }

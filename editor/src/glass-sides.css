@@ -1,0 +1,260 @@
+/* Glass: Projects down the left, Transcript and Comments down the right. A shade deeper, and they push the rest over. */
+/* ---- Comments ---- */
+.g-dock .comments {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.glass .comments h2 .count {
+  margin-left: 4px;
+  font-weight: 400;
+  color: var(--g-dim);
+}
+.g-dock .comment-list {
+  display: grid;
+  gap: 2px;
+  margin: 0 -8px 20px;
+}
+.g-dock .comment-list li {
+  padding: 6px 8px;
+  border-radius: 4px;
+}
+.g-dock .comment-list li.on {
+  background: var(--g-fill);
+}
+.g-dock .comment-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.g-dock .comment-n {
+  font-weight: 500;
+}
+.g-dock .comment-time {
+  color: var(--g-dim);
+}
+.g-dock :is(.comment-tick) {
+  margin-left: auto;
+}
+.g-dock .comment-body {
+  display: grid;
+  gap: 4px;
+  padding-top: 4px;
+  overflow-wrap: anywhere;
+}
+.g-dock .comment-reply {
+  padding-left: 9px;
+  border-left: 1px solid var(--g-dim);
+  color: var(--g-dim);
+}
+.g-dock .comment-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.g-dock .comment-actions .reset-btn {
+  height: 24px;
+  padding: 0 10px;
+}
+.g-dock .comment-edit {
+  display: block;
+  width: 100%;
+  resize: none;
+}
+.g-dock :is(.dock-none, .comment-placing) {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.g-dock .dock-foot,
+.g-dock .tr-foot {
+  flex: none;
+  display: grid;
+  gap: 6px;
+  margin: 0 -16px;
+  padding: 12px 16px 16px;
+}
+.g-dock .dock-foot .btn {
+  width: 100%;
+}
+
+/* ---- The list of projects ---- */
+.projects > ul,
+.projects > ul ul {
+  display: grid;
+  gap: 4px;
+}
+.projects .folder {
+  margin-bottom: 8px;
+  border-radius: 4px;
+}
+.projects :is(.folder-head, .pick) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 8px;
+  border-radius: 4px;
+}
+.projects .folder-head {
+  height: 28px;
+  font-weight: 500;
+}
+.projects .folder-chev {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  transition: transform 0.16s var(--g-ease);
+}
+.projects [aria-expanded='true'] .folder-chev {
+  transform: rotate(90deg);
+}
+.projects .pick-name {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: 16px;
+}
+.projects .folder-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.projects :is(.folder-count, .folder-empty) {
+  font-weight: 400;
+  color: var(--g-dim);
+}
+.projects .folder-empty {
+  padding: 4px 8px 4px 28px;
+}
+.projects .pick {
+  min-height: 42px;
+  padding: 6px 8px;
+  gap: 10px;
+}
+.projects .proj-thumb {
+  flex: none;
+  position: relative;
+  width: 48px;
+  height: 30px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--g-fill);
+}
+.projects .proj-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.projects .proj-thumb.padded img {
+  object-fit: contain;
+  padding: 2px;
+}
+.projects .active .pick {
+  background: var(--g-over);
+}
+@media (hover: hover) {
+  .projects :is(.folder-head, .pick):hover {
+    background: var(--g-hover);
+  }
+  .projects .active .pick:hover {
+    background: var(--g-over);
+  }
+}
+.projects :is(.drop-in, .drop-out) {
+  background: var(--g-fill);
+}
+.projects .dragging {
+  opacity: 0.5;
+}
+.projects .name-input {
+  width: 100%;
+}
+.projects .confirm-row {
+  display: flex;
+  gap: 6px;
+  padding: 4px 8px;
+}
+.projects .confirm-row button {
+  flex: 1;
+  height: 28px;
+  border-radius: 4px;
+  background: var(--g-fill);
+  text-align: center;
+}
+.projects .confirm-row .danger {
+  background: var(--g-lit);
+  color: var(--g-ink);
+}
+
+/* ---- Projects on the left, Transcript and Comments on the right: a shade deeper, and they push the rest over ---- */
+.glass aside.projects,
+.g-dock {
+  height: 100vh;
+  border: 0;
+  background: var(--g-side);
+}
+.glass aside.projects {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 240px;
+  padding: 16px 8px;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+.glass aside.projects[hidden] {
+  display: none;
+}
+.glass .app.side-over aside.projects {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 60;
+  background: var(--g-panel);
+  backdrop-filter: var(--g-blur);
+}
+.glass .side-head,
+.side-tools {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0 8px;
+}
+.side-tools > * {
+  flex: 1;
+  width: auto;
+}
+.new-folder-host .btn {
+  width: 100%;
+}
+.side-note {
+  margin: 0;
+  padding: 0 8px;
+  color: var(--g-dim);
+  overflow-wrap: anywhere;
+}
+.g-dock {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 280px;
+  padding: 16px 16px 0;
+}
+.dock-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}

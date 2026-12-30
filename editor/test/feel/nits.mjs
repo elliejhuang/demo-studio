@@ -8,7 +8,8 @@
 //   3 no tooltip ([role=tooltip]) is visible after the audio panel opens with the pointer away
 //   4 zoom, text and music popovers never overlap .side-col.left, stay inside the window, and stay uncovered
 //   5 (grader round 1) the Finder / Copy UI overlaps no button and not .stage-wrap
-//   6 zoom and text popovers overlap neither .side-col.left nor .stage-wrap, stay in the window, uncovered
+//     29 Dec (Glass, the owner's pick): settings float over the video now, so 6 keeps them off the timeline instead
+//   6 zoom and text popovers overlap neither .side-col.left nor .ptl, stay in the window, uncovered
 //   7 a real click that opens a popover leaves no tooltip over the Edit list
 
 import { spawn, execFileSync } from 'node:child_process'
@@ -123,24 +124,22 @@ async function open(name, { mode = 'Edit' } = {}) {
   await page.mouse.up().catch(() => {})
   await page.goto(BASE)
   await page.waitForSelector('.ptl', { timeout: 20000 })
-  await until(() => [...document.querySelectorAll('.mode-tabs button')].some((b) => b.textContent.trim() === 'Edit'), null, 10000)
-  await ev((m) => [...document.querySelectorAll('.mode-tabs button')].find((b) => b.textContent.trim() === m)?.click(), mode)
-  await until(() => window.__f.listBtn(/^Zoom/), null, 10000)
+  await page.waitForSelector('[data-tool="zoom"]', { timeout: 10000 })
   await sleep(500)
 }
-const popsOk = () => until(() => [...document.querySelectorAll('.tl-pop')].some(window.__f.visible))
+const popsOk = () => until(() => [...document.querySelectorAll('.glass-panel')].some(window.__f.visible))
 // A popover that has stopped moving (they animate in), then every popover's box and inputs.
 async function popReport() {
   if (!(await popsOk())) return { none: true }
   let last = ''
   for (let i = 0; i < 40; i++) {
-    const s = await ev(() => JSON.stringify([...document.querySelectorAll('.tl-pop')].filter(window.__f.visible).map((e) => window.__f.rect(e))))
+    const s = await ev(() => JSON.stringify([...document.querySelectorAll('.glass-panel')].filter(window.__f.visible).map((e) => window.__f.rect(e))))
     if (s === last) break
     last = s; await sleep(100)
   }
   return ev(() => {
     const { visible, rect } = window.__f
-    return { vh: innerHeight, pops: [...document.querySelectorAll('.tl-pop')].filter(visible).map((p) => ({ cls: p.className, r: rect(p), inputs: [...p.querySelectorAll('input')].filter((i) => { const r = i.getBoundingClientRect(); return r.width > 0 && r.height > 0 }).map((i) => ({ n: i.getAttribute('aria-label') || i.type, top: i.getBoundingClientRect().top, b: i.getBoundingClientRect().bottom })) })) }
+    return { vh: innerHeight, pops: [...document.querySelectorAll('.glass-panel')].filter(visible).map((p) => ({ cls: p.className, r: rect(p), inputs: [...p.querySelectorAll('input')].filter((i) => { const r = i.getBoundingClientRect(); return r.width > 0 && r.height > 0 }).map((i) => ({ n: i.getAttribute('aria-label') || i.type, top: i.getBoundingClientRect().top, b: i.getBoundingClientRect().bottom })) })) }
   })
 }
 function popFails(tag, rep) {
@@ -156,22 +155,20 @@ function popFails(tag, rep) {
 const popSummary = (rep) => (rep.none ? 'none' : rep.pops.map((p) => `${p.r.y.toFixed(0)}-${p.r.b.toFixed(0)}`).join(','))
 async function closePops() {
   await page.keyboard.press('Escape')
-  if (!(await until(() => ![...document.querySelectorAll('.tl-pop')].some(window.__f.visible), null, 1500))) { await page.mouse.click(300, 820); await until(() => ![...document.querySelectorAll('.tl-pop')].some(window.__f.visible), null, 1500) }
+  if (!(await until(() => ![...document.querySelectorAll('.glass-panel')].some(window.__f.visible), null, 1500))) { await page.mouse.click(300, 820); await until(() => ![...document.querySelectorAll('.glass-panel')].some(window.__f.visible), null, 1500) }
 }
 // Opens the audio panel the way the interface offers: the Music row, else the Sound chevron.
 async function openAudio() {
-  const has = await ev(() => !!window.__f.listBtn(/^Music(\s*\S{0,4})?$/))
-  if (has) await ev(() => window.__f.listBtn(/^Music(\s*\S{0,4})?$/).click())
-  else await page.locator('button.tool-more[aria-label^="Audio"]').first().click()
+  await ev(() => document.querySelector('[data-tool="add-music"]').click())
   await page.locator('input[type=file][accept^="audio"]').first().waitFor({ state: 'attached', timeout: T.wait })
 }
 async function addMusic() {
   await openAudio()
   await page.locator('input[type=file][accept^="audio"]').first().setInputFiles(TRACK_PATH)
 }
-const addZoom = async () => { await ev(() => window.__f.listBtn(/^Zoom$/).click()) }
+const addZoom = async () => { await ev(() => document.querySelector('[data-tool="zoom"]').click()) }
 async function addText() {
-  await page.locator('.text-btn').first().click()
+  await page.locator('[data-tool="text"]').click()
   await page.locator('[role="menuitem"]').first().click()
 }
 
@@ -185,7 +182,7 @@ const checks = [
       MOCK.exp = { state: 'running', name: P.main, done: 3, total: 10 }
       await page.locator('button[aria-label="Export"]').first().click()
       await page.locator('[role="dialog"][aria-label="Export settings"] [data-export-youtube]').click()
-      await until(() => !!document.querySelector('.export-bar .progress, button[aria-label="Cancel export"]'), null, 8000)
+      await until(() => !!document.querySelector('.export-status .progress, button[aria-label="Cancel export"]'), null, 8000)
       MOCK.exp = { state: 'done', name: P.main, file: `${P.main}.mp4` }
       await until(() => !!document.querySelector('button[aria-label="Show in Finder"], button[aria-label="Export"][title^="Exported"]'), null, 8000)
       await sleep(600)
@@ -246,7 +243,7 @@ const checks = [
     if (t.length) fails.push(`after a script click: tooltip "${t[0].t}" at ${t[0].r.x.toFixed(0)},${t[0].r.y.toFixed(0)}`)
     got.push(`script click: ${t.length} tooltips`)
     await open(P.main)
-    const mb = await ev(() => window.__f.rect(window.__f.listBtn(/^Music(\s*\S{0,4})?$/) || document.querySelector('button.tool-more[aria-label^="Audio"]')))
+    const mb = await ev(() => window.__f.rect(document.querySelector('[data-tool="add-music"]')))
     await page.mouse.click(mb.x + mb.w / 2, mb.y + mb.h / 2)
     await page.locator('input[aria-label="Search free music"]').waitFor({ state: 'visible', timeout: T.wait })
     await page.mouse.move(700, 450)
@@ -274,7 +271,7 @@ const checks = [
           const { rect, visible } = window.__f
           const col = rect(document.querySelector('.side-col.left'))
           const out = []
-          for (const p of [...document.querySelectorAll('.tl-pop')].filter(visible)) {
+          for (const p of [...document.querySelectorAll('.glass-panel')].filter(visible)) {
             const b = rect(p)
             const ox = Math.min(b.r, col.r) - Math.max(b.x, col.x), oy = Math.min(b.b, col.b) - Math.max(b.y, col.y)
             if (ox > 0 && oy > 0) out.push(`overlaps the Edit column by ${ox.toFixed(0)}x${oy.toFixed(0)} px`)
@@ -304,7 +301,7 @@ const checks = [
       MOCK.exp = { state: 'running', name: P.main, done: 3, total: 10 }
       await page.locator('button[aria-label="Export"]').first().click()
       await page.locator('[role="dialog"][aria-label="Export settings"] [data-export-youtube]').click()
-      await until(() => !!document.querySelector('.export-bar .progress, button[aria-label="Cancel export"]'), null, 8000)
+      await until(() => !!document.querySelector('.export-status .progress, button[aria-label="Cancel export"]'), null, 8000)
       MOCK.exp = { state: 'done', name: P.main, file: `${P.main}.mp4` }
       await until(() => !document.querySelector('button[aria-label="Cancel export"]') && !!document.querySelector('button[aria-label="Export"]'), null, 8000)
       await sleep(700)
@@ -345,7 +342,7 @@ const checks = [
     return [!fails.length, fails.length ? fails.join(' | ') : got.join(', ')]
   }],
   // 6 (grader round 1): popovers touch neither the Edit column nor the stage
-  ['6', 'Zoom and text popovers touch neither column nor video', 'at 1440x900 and 1280x800, the zoom and text popovers have 0 px overlap with .side-col.left and .stage-wrap, are fully inside the window, and elementFromPoint at the centre and the inset corners hits the popover', async () => {
+  ['6', 'Zoom and text settings float over the video, off the columns and the timeline', 'at 1440x900 and 1280x800, the zoom and text popovers have 0 px overlap with .side-col.left and the timeline, are fully inside the window, and elementFromPoint at the centre and the inset corners hits the popover', async () => {
     const fails = [], got = []
     const kinds = [['zoom', async () => addZoom()], ['text', async () => addText()]]
     for (const [w, h] of [[1440, 900], [1280, 800]]) {
@@ -359,12 +356,12 @@ const checks = [
         await shot(`pop2-${w}x${h}-${k}`)
         const r = await ev(() => {
           const { rect, visible } = window.__f
-          const col = rect(document.querySelector('.side-col.left')), stage = rect(document.querySelector('.stage-wrap'))
+          const col = rect(document.querySelector('.side-col.left')), tl = rect(document.querySelector('.ptl'))
           const out = []
           const ov = (b, o) => [Math.min(b.r, o.r) - Math.max(b.x, o.x), Math.min(b.b, o.b) - Math.max(b.y, o.y)]
-          for (const p of [...document.querySelectorAll('.tl-pop')].filter(visible)) {
+          for (const p of [...document.querySelectorAll('.glass-panel')].filter(visible)) {
             const b = rect(p)
-            for (const [n, o] of [['the Edit column', col], ['the video (.stage-wrap)', stage]]) { const [ox, oy] = ov(b, o); if (ox > 0 && oy > 0) out.push(`overlaps ${n} by ${ox.toFixed(0)}x${oy.toFixed(0)} px`) }
+            for (const [n, o] of [['the Edit column', col], ['the timeline', tl]]) { const [ox, oy] = ov(b, o); if (ox > 0 && oy > 0) out.push(`overlaps ${n} by ${ox.toFixed(0)}x${oy.toFixed(0)} px`) }
             if (b.x < 0 || b.r > innerWidth || b.y < 0 || b.b > innerHeight) out.push(`not inside the window (${b.x.toFixed(0)},${b.y.toFixed(0)} to ${b.r.toFixed(0)},${b.b.toFixed(0)})`)
             const i = 6
             for (const [n, x, y] of [['centre', b.x + b.w / 2, b.y + b.h / 2], ['tl', b.x + i, b.y + i], ['tr', b.r - i, b.y + i], ['bl', b.x + i, b.b - i], ['br', b.r - i, b.b - i]]) {
@@ -388,7 +385,7 @@ const checks = [
     const tips = () => ev(() => { const col = window.__f.rect(document.querySelector('.side-col.left')); return [...document.querySelectorAll('[role="tooltip"], .ds-tooltip')].filter((e) => !e.hidden && window.__f.visible(e)).map((e) => ({ t: window.__f.txt(e), r: window.__f.rect(e) })).filter(({ r }) => Math.min(r.r, col.r) > Math.max(r.x, col.x) && Math.min(r.b, col.b) > Math.max(r.y, col.y)) })
     for (const k of ['zoom', 'text']) {
       await open(P.main)
-      const sel = k === 'zoom' ? () => window.__f.rect(window.__f.listBtn(/^Zoom$/)) : () => window.__f.rect(document.querySelector('.text-btn'))
+      const sel = k === 'zoom' ? () => window.__f.rect(document.querySelector('[data-tool="zoom"]')) : () => window.__f.rect(document.querySelector('[data-tool="text"]'))
       const b = await ev(sel)
       await page.mouse.move(b.x + b.w / 2, b.y + b.h / 2)
       await sleep(700) // the pointer rests on it, as a person's would, so its tooltip may arm

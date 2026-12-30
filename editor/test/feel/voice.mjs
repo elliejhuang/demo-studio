@@ -50,9 +50,8 @@ try {
   await page.keyboard.press('Meta+z'); await until(() => saved().edit.boxes[0].start === 18)
   ok('one undo brings it all back', saved().edit.boxes[0].start === 18 && saved().clips.length === 3, `blur at ${saved().edit.boxes[0].start}, ${saved().clips.length} clips`)
 
-  // Audio panel: the Voice row.
-  const row = page.locator('.panel.audio .audio-row', { hasText: 'Voice' })
-  if (!(await row.isVisible().catch(() => false))) await page.locator('button.tool-more[aria-label^="Audio"]').first().click()
+  // Clean up: Even out voices and Fade music.
+  const row = page.locator('.g-group[aria-label="Clean up"]')
   await row.waitFor(); await shot('voice-row')
   await row.getByRole('button', { name: 'Fade music' }).click(); await toast(/fades? out as you start talking/)
   await until(() => near(saved().edit.music[0].end, 11.1, 0.15))

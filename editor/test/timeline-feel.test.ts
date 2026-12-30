@@ -116,7 +116,8 @@ test('zooming out: below 1× the picture shrinks around the zoom point', () => {
 })
 
 test('rows: what was added comes up under the clips, past Clip audio', () => {
-  assert.deepEqual(raiseRow(ROW_IDS, 'text'), ['layers', 'clips', 'audio', 'text', 'zoom', 'speed', 'sound'])
+  assert.deepEqual(raiseRow(ROW_IDS, 'zoom'), ['layers', 'text', 'clips', 'audio', 'zoom', 'sound', 'speed'])
+  assert.deepEqual(raiseRow(ROW_IDS, 'text'), ['layers', 'clips', 'audio', 'text', 'sound', 'zoom', 'speed'])
   assert.deepEqual(raiseRow(ROW_IDS, 'audio'), ROW_IDS)
   assert.deepEqual(raiseRow(['clips', 'zoom', 'layers', 'speed', 'text', 'sound', 'audio'], 'audio'), ['clips', 'audio', 'zoom', 'layers', 'speed', 'text', 'sound'])
   // An order saved before Clip audio existed gets it after the clips.

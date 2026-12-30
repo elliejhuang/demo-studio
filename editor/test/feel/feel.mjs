@@ -427,7 +427,7 @@ const checks = []
 const check = (id, name, target, run, opts = {}) => checks.push({ id, name, target, run, ...opts })
 
 // Group A: a fresh project, nothing changes.
-check(4, 'Row heights and label sizes', 'clips row 80-120px (taller since 17 Dec, like iMovie); lanes <=40px; labels >=11px', async () => {
+check(4, 'Row heights and label sizes', 'clips row 80-120px (taller since 17 Dec, like iMovie); lanes <=44px (was 40; 29 Dec, Glass: the zoom ramp is 44 in the mockup); labels >=11px', async () => {
   const m = await ev(() => {
     const clips = document.querySelector('.ptl-clips')?.getBoundingClientRect().height ?? null
     const lanes = [...document.querySelectorAll('.tl-lane')].map((e) => ({ c: e.className.split(' ').slice(1, 2).join(''), h: e.getBoundingClientRect().height })).filter((l) => l.h > 0)
@@ -436,14 +436,14 @@ check(4, 'Row heights and label sizes', 'clips row 80-120px (taller since 17 Dec
       if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue
       const r = el.getBoundingClientRect()
       const cs = getComputedStyle(el)
-      if (!r.width || !r.height || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.05) continue
+      if (!r.width || !r.height || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.05 || cs.fontSize === '0px') continue // Glass: row names are tooltips
       fonts.push({ c: String(el.className).split(' ')[0] || el.tagName.toLowerCase(), f: parseFloat(cs.fontSize) })
     }
     fonts.sort((a, b) => a.f - b.f)
     return { clips, lanes, minFont: fonts[0] ?? null }
   })
   const maxLane = Math.max(...m.lanes.map((l) => l.h))
-  const ok = m.clips >= 80 && m.clips <= 120 && maxLane <= 40 && (m.minFont?.f ?? 99) >= 11
+  const ok = m.clips >= 80 && m.clips <= 120 && maxLane <= 44 && (m.minFont?.f ?? 99) >= 11
   return [ok, `clips row ${fmtPx(m.clips)}; lanes ${m.lanes.map((l) => `${l.c} ${r2(l.h)}`).join(', ')}px; smallest label ${m.minFont ? `${m.minFont.f}px (.${m.minFont.c})` : 'n/a'}`]
 })
 
@@ -863,7 +863,7 @@ check(14, 'Bare Z does not add a zoom; ⌘Z still undoes', 'zooms unchanged afte
   const n1 = await count()
   const j1 = (await saved()).clips.reduce((s, c) => s + (c.edit?.zooms?.length ?? 0), 0)
   await page.keyboard.press('Escape')
-  const btn = page.locator('.tl-toolbar button', { hasText: /^Zoom/ }).first()
+  const btn = page.locator('[data-tool="zoom"]')
   await btn.click()
   await sleep(300)
   const n2 = await count()
@@ -1200,14 +1200,14 @@ check(25, 'Chapter (marker) name field is styled', 'not the browser default: rad
 
 // 21 Dec (the owner): lanes keep one order (Zoom, Speed, Text, Sound) when you add things; this used to
 // check that the row you added to jumped under the clips.
-check(23, 'Lanes keep their order when you add things', 'after toolbar Zoom, then Text, then Zoom again: Zoom stays the first lane each time', async () => {
+check(23, 'Lanes keep their order when you add things', 'after toolbar Zoom, then Text, then Zoom again: the first lane under the clips stays the same (Sound, then Zoom, since Glass; it was Zoom)', async () => {
   const order = []
-  const zoomBtn = page.locator('.tl-toolbar button', { hasText: /^Zoom/ }).first()
+  const zoomBtn = page.locator('[data-tool="zoom"]')
   await zoomBtn.click()
   await away()
   await sleep(450)
   order.push((await firstLane())[0])
-  await page.locator('.tl-toolbar .text-btn').first().click()
+  await page.locator('[data-tool="text"]').click()
   await sleep(200)
   const item = page.locator('.text-menu [role="menuitem"]').first()
   if (await item.count()) await item.click()
@@ -1221,7 +1221,7 @@ check(23, 'Lanes keep their order when you add things', 'after toolbar Zoom, the
   await away()
   await sleep(450)
   order.push((await firstLane())[0])
-  const ok = order[0] === 'zoom' && order[1] === 'zoom' && order[2] === 'zoom'
+  const ok = !!order[0] && order[0] !== 'text' && order.every((o) => o === order[0])
   return [ok, `first lane after Zoom: ${order[0]}, after Text: ${order[1]}, after Zoom again: ${order[2]}`]
 }, { reset: true })
 
@@ -1378,6 +1378,7 @@ async function main() {
     }
   } finally {
     try {
+      await context?.unrouteAll({ behavior: 'ignoreErrors' }) // a request still on its way would throw as the browser closes
       await browser?.close()
     } catch {
       // ignore

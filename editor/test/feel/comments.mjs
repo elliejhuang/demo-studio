@@ -62,11 +62,12 @@ try {
   await page.goto(URL_)
   await page.locator('li', { hasText: NAME }).first().locator('button.pick').click({ timeout: 30000 })
   if (errors.length) throw new Error(errors[0])
+  await page.locator('.g-three button', { hasText: 'Comments' }).click({ timeout: 30000 })
   await page.waitForSelector('.comment-list li', { timeout: 30000 })
   const row = (n) => page.locator('.comment-list li').nth(n)
   const btn = (where, name) => where.getByRole('button', { name, exact: true })
   const box = page.locator('textarea.comment-edit')
-  const clock = () => page.evaluate(() => document.querySelector('.ptl')?.parentElement?.innerText.match(/\d+:\d+(\.\d)?/)?.[0])
+  const clock = () => page.evaluate(() => document.querySelector('.ptl-clock')?.textContent.match(/\d+:\d+(\.\d)?/)?.[0])
 
   ok('every comment has an Edit button', (await page.locator('.comment-list').getByRole('button', { name: 'Edit', exact: true }).count()) === 3)
   await btn(row(0), 'Edit').click()
@@ -118,7 +119,7 @@ try {
   const send = page.getByRole('button', { name: 'Copy for Claude (2)', exact: true })
   await send.click()
   const said = page.locator('.comments .waiting')
-  ok('Copy for Claude says it copied, and claims no agent is working', (await said.innerText()).startsWith('Copied') && !/working/i.test(await page.locator('.panel.comments').innerText()))
+  ok('Copy for Claude says it copied, and claims no agent is working', (await said.innerText()).startsWith('Copied') && !/working/i.test(await page.locator('.g-dock .comments').innerText()))
   const clip = await page.evaluate(() => navigator.clipboard.readText())
   ok('it copies the open comments with the project and their times', clip === `Comments on "${NAME}" in Demo Studio (2 open):\n1. 0:02.0 changed on the video\n2. 0:06.0 softer music / and a second line`, JSON.stringify(clip).slice(0, 160))
   if (process.env.CM_SHOTS) { await send.scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(process.env.CM_SHOTS, 'copied.png') }) }
@@ -133,7 +134,7 @@ try {
   await send.click()
   ok('when copying is blocked, the text is there to copy by hand', (await said.locator('textarea').inputValue()).includes('changed again'))
 
-  await page.locator('.tl-toolbar .text-btn').first().click()
+  await page.locator('[data-tool="text"]').click()
   await page.locator('.text-menu [role="menuitem"]', { hasText: 'Vlog caption' }).click()
   let cap
   for (let i = 0; i < 30 && !cap; i++) { await sleep(150); cap = JSON.parse(fs.readFileSync(FILE, 'utf8')).edit.overlays[0] }

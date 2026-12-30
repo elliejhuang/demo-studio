@@ -32,14 +32,17 @@ try {
     await page.setViewportSize({ width: 1440, height: 900 }); await sleep(400)
     const at = () => page.evaluate(() => { const e = document.activeElement; return (e?.getAttribute('aria-label') || e?.innerText || e?.tagName || '').trim().replace(/\s+/g, ' ').slice(0, 24) }), key = (k) => page.keyboard.press(k)
     const marked = () => page.evaluate(async () => { const e = document.activeElement, look = async () => { await new Promise((r) => setTimeout(r, 250)); const c = getComputedStyle(e); return [c.outlineStyle === 'none' ? '' : c.outlineWidth, c.backgroundColor, c.boxShadow].join() }, on = await look(); e.blur(); const off = await look(); e.focus(); return on !== off })
-    for (const [n, q] of [['Text', '.text-btn'], ['Tools', '.tools-btn']]) {
+    for (const [n, q] of [['Text', '[data-tool="text"]']]) {
       await page.locator(q).focus(); await key('Tab'); await key('Shift+Tab'); await key('Enter'); await sleep(400)
       const seen = [], bare = []; for (let k = 0; k < 4; k++) { seen.push(await at()); if (!(await marked())) bare.push(seen.at(-1)); await key('ArrowDown') }
       ok(`${n}: Enter goes into its menu, and the arrows move through it`, new Set(seen).size === 4 && !seen.includes('BODY'), seen.join(' > '))
       ok(`${n}: you can see which item you're on`, !bare.length, bare.length ? `no mark on ${bare.join(', ')}` : 'every item marked')
       await key('Escape'); await sleep(300); ok(`${n}: Esc closes it and goes back to its button`, (await at()).startsWith(n) && !(await page.locator('[role=menu]').count()), await at())
     }
-    await page.locator('.help-link').focus(); await key('Enter'); await sleep(500); const card = await at(); await key('Tab'); await key('Escape'); await sleep(500)
+    await page.locator('[data-tool="pauses"]').focus(); await key('Enter'); await sleep(400)
+    const inside = await page.evaluate(() => !!document.activeElement?.closest('.glass-panel')); await key('Tab'); const next = await marked(); await key('Escape'); await sleep(300)
+    ok('Remove pauses: Enter goes into its settings, Tab moves on, and Esc goes back to its row', inside && next && (await at()).startsWith('Remove pauses') && !(await page.locator('.glass-panel').count()), `inside ${inside}, marked ${next}, then ${await at()}`)
+    await page.locator('.help-btn').focus(); await key('Enter'); await sleep(500); const card = await at(); await key('Tab'); await key('Escape'); await sleep(500)
     ok('How it works: the same', card.startsWith('How it works') && (await at()) === 'How it works' && !(await page.locator('.help-pop').count()), `${card}, then ${await at()}`)
     // With no mouse at all: move the playhead a second, split there, add a title, save.
     await page.evaluate(() => document.activeElement?.blur()); await key('ArrowRight'); await key('Shift+ArrowRight'); await key('Meta+b'); await sleep(300); await key('t'); await sleep(400); await page.keyboard.type('Hello'); await key('Enter'); await key('Meta+s')
@@ -52,12 +55,12 @@ try {
     await key('Delete'); await key('Meta+s'); ok('and Delete takes it out', await until(() => !spec().edit.overlays.length), `${spec().edit.overlays.length} titles`)
     await key('t'); await sleep(400); await page.keyboard.type('Seen'); await key('Enter'); await key('Meta+s'); ok('E still types an e', await until(() => spec().edit.overlays[0]?.text === 'Seen'), spec().edit.overlays[0]?.text)
     // Small window, transcript open: each menu is all on screen, and Esc closes the menu and nothing else.
-    await page.keyboard.press('Escape'); await page.setViewportSize({ width: 1024, height: 600 }); await page.locator('.tl-toolbar button', { hasText: 'Transcript' }).click(); await sleep(500)
-    for (const [n, q] of [['Text', '.text-btn'], ['Tools', '.tools-btn']]) {
+    await page.keyboard.press('Escape'); await page.setViewportSize({ width: 1024, height: 600 }); await page.locator('.g-three button', { hasText: 'Transcript' }).click(); await sleep(500)
+    for (const [n, q] of [['Text', '[data-tool="text"]']]) { // the transcript stands in for the right column here, so Clean up is behind it
       await page.locator(q).click(); await sleep(400)
-      const b = await page.evaluate(() => { const r = document.querySelector('[role=menu]').getBoundingClientRect(); return [r.left, r.top, innerWidth - r.right, innerHeight - r.bottom].map(Math.round) })
+      const b = await page.evaluate(() => { const r = document.querySelector('.glass-panel').getBoundingClientRect(); return [r.left, r.top, innerWidth - r.right, innerHeight - r.bottom].map(Math.round) })
       ok(`${n} at 1024x600: the whole menu is on screen`, Math.min(...b) >= 0, `room left ${b[0]}, top ${b[1]}, right ${b[2]}, bottom ${b[3]}`)
-      await key('Escape'); await sleep(300); const left = await page.evaluate(() => [document.querySelectorAll('[role=menu]').length, document.querySelectorAll('.tr-words, .transcript').length])
+      await key('Escape'); await sleep(300); const left = await page.evaluate(() => [document.querySelectorAll('.glass-panel').length, document.querySelectorAll('.tr-words, .transcript').length])
       ok(`${n}: Esc closes the menu and leaves the transcript open`, !left[0] && left[1] > 0, `${left[0]} menus, transcript ${left[1] ? 'open' : 'closed'}`)
     }
     await page.close()

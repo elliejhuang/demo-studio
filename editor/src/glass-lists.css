@@ -1,0 +1,236 @@
+/* Glass: the lists in the floating panel: Sound, Versions and Export. */
+.glass-panel .audio-list {
+  display: grid;
+}
+.glass-panel .audio-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.glass .glass-panel .play-mini {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 28px;
+  margin: 0 -4px;
+  padding: 0;
+  background: none;
+}
+.glass-panel .audio-meta {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.glass-panel .audio-meta > * {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.glass-panel .audio-list .reset-btn {
+  flex: none;
+}
+.glass .glass-panel .audio-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  padding: 0;
+  background: none;
+}
+.glass-panel .audio-list li:has(.in-use) {
+  flex-wrap: wrap;
+  padding-bottom: 6px;
+}
+.glass-panel .audio-list li:has(.in-use) .audio-meta {
+  flex: 1 0 60%;
+}
+.glass-panel .license {
+  flex: none;
+  color: var(--g-dim);
+}
+.glass-panel :is(.audio-note, .audio-error) {
+  padding: 6px 0;
+}
+.glass-panel .audio-error {
+  color: var(--g-bad);
+}
+.glass-panel .drop-on {
+  outline: 2px dashed var(--g-text);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.glass-panel .audio-search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 0 0 8px;
+  border-radius: 4px;
+  background: var(--g-fill);
+  overflow: hidden;
+  animation: search-open 0.24s var(--g-ease);
+}
+/* Find music becomes the search box in its own place, and goes back the same way. */
+.glass-panel .audio-search.leaving {
+  animation: search-close 0.16s var(--g-ease) both;
+}
+@keyframes search-open {
+  from {
+    max-width: 50%;
+  }
+  to {
+    max-width: 100%;
+  }
+}
+@keyframes search-close {
+  from {
+    max-width: 100%;
+  }
+  to {
+    max-width: 50%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glass-panel .audio-search,
+  .glass-panel .audio-search.leaving {
+    animation: none;
+  }
+}
+.glass-panel .wraps {
+  flex-wrap: wrap;
+}
+.glass-panel .wraps > .audio-search {
+  flex: 1 0 100%;
+}
+.glass-panel .audio-search input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  outline: none;
+}
+.glass-panel .audio-search:focus-within {
+  outline: 2px solid var(--g-text);
+}
+.glass-panel .audio-search svg {
+  flex: none;
+}
+.glass-panel .audio-search-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+}
+
+/* ---- Versions ---- */
+.glass-panel .version-list > .btn,
+.glass-panel .export-go {
+  width: 100%;
+  margin: 3px 0;
+}
+.glass-panel .version-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+}
+.glass-panel .v-main {
+  display: grid;
+  min-width: 0;
+}
+.glass-panel .v-main > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.glass-panel .v-main b {
+  font-weight: 500;
+}
+.glass-panel .version-list li:has(.v-confirm) {
+  display: grid;
+  padding-bottom: 6px;
+}
+.glass-panel .v-confirm,
+.glass-panel .v-name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.glass-panel :is(.v-confirm, .v-name) .btn {
+  flex: 1;
+  height: 28px;
+}
+
+/* ---- Export ---- */
+.glass-panel .export-files li {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  min-height: 30px;
+}
+.glass-panel .export-files li > span {
+  flex: 1;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.glass-panel .export-thumb {
+  order: 3;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin: 2px 0 6px;
+  border-radius: 4px;
+  background: var(--g-fill) center / cover;
+}
+.glass-panel .more-toggle {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  height: 30px;
+  align-items: center;
+}
+.glass-panel .export-more-body {
+  padding-bottom: 6px;
+}
+.glass-panel .export-label {
+  display: block;
+  padding: 5px 0 1px;
+  color: var(--g-dim);
+}
+.glass-panel .export-field .chips > button {
+  height: 40px;
+}
+.glass-panel .export-field .chips > button > * {
+  display: block;
+}
+.glass-panel .chip-sub {
+  display: block;
+  font-size: 12px;
+  line-height: 16px;
+  opacity: 0.8;
+}
+.glass-panel .export-checks button {
+  display: flex;
+  gap: 8px;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 5px 8px;
+  border-radius: 4px;
+}
+.glass-panel .export-where {
+  padding-top: 4px;
+  color: var(--g-dim);
+}
+.glass-panel .auto-zoom .confirm-inline p {
+  padding: 6px 0 0;
+}
