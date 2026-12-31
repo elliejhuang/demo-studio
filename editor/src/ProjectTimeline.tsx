@@ -2763,7 +2763,7 @@ export function ProjectTimeline(p: Props) {
                 onClick={() => togglePref('snapping')}
                 aria-pressed={snapping}
                 aria-label="Snapping"
-                title={snapping ? 'Snapping on (N). Hold Option to skip it once' : 'Snapping off (N)'}
+                title={snapping ? 'Timeline snapping on (N). Hold Option to skip it once' : 'Timeline snapping off (N)'}
               >
                 <SnapGlyph />
               </button>

@@ -1,5 +1,4 @@
 import { useEffect } from 'react'
-import { prefOn } from './prefs'
 import { LAYOUTS } from './sequence.js'
 import type { FrameArea } from './look'
 import type { Box, LayerLayout } from './types'
@@ -61,6 +60,8 @@ export const gridCols = (aspect: number) => Math.max(2, Math.round(GRID_ROWS * a
 const MARGIN = 0.04
 const ACQUIRE = 5 // px on screen: an edge this close to a line snaps onto it
 const RELEASE = 7 // px: and stays on it until the pointer pulls it this far away
+const CENTRE = 10 // px: the middle of a box finds the middle of the frame from further out
+const CENTRE_RELEASE = 13
 const MIN_PX = 24 // the smallest a box gets, on screen
 
 // Boxes are fractions of the recording area, but they can go anywhere in the output frame,
@@ -96,8 +97,12 @@ type Lock = { t: number; k: number } | null
 // stays there until the pointer pulls it RELEASE px away; otherwise the nearest edge within
 // ACQUIRE px of a line jumps onto it. So two lines close together can't make the box flick
 // between them.
-function snapAxis(edges: number[], lines: number[], px: number, lock: Lock): { lock: Lock } {
-  if (lock && lock.k < edges.length && Math.abs(lock.t - edges[lock.k]) * px <= RELEASE) return { lock }
+// `centre` is the middle of the frame: a box's middle (the second of three edges) is caught there
+// from CENTRE px, and wins over any other line in reach.
+function snapAxis(edges: number[], lines: number[], px: number, lock: Lock, centre?: number): { lock: Lock } {
+  const onCentre = (t: number, k: number) => centre !== undefined && edges.length === 3 && k === 1 && Math.abs(t - centre) < 1e-9
+  if (lock && lock.k < edges.length && Math.abs(lock.t - edges[lock.k]) * px <= (onCentre(lock.t, lock.k) ? CENTRE_RELEASE : RELEASE)) return { lock }
+  if (centre !== undefined && edges.length === 3 && Math.abs(centre - edges[1]) * px <= CENTRE) return { lock: { t: centre, k: 1 } }
   let best: Lock = null
   let bd = Infinity
   edges.forEach((v, k) => {
@@ -159,6 +164,8 @@ export function dragBox(e: React.PointerEvent, o: BoxDrag) {
   const H = Math.max(r0.height, 1)
   const E = frameEdges(o.frame)
   const { xs, ys } = snapLines(o.frame, o.others, o.mode === 'move')
+  const midX = (0.5 - o.frame.x) / o.frame.w // the middle of the frame, in the area's fractions
+  const midY = (0.5 - o.frame.y) / o.frame.h
   const minW = Math.min(Math.max(0.02, MIN_PX / W), b0.w)
   const minH = Math.min(Math.max(0.02, MIN_PX / H), b0.h)
   let lockX: Lock = null
@@ -172,7 +179,8 @@ export function dragBox(e: React.PointerEvent, o: BoxDrag) {
   const compute = () => {
     const dx = (last.x - x0) / W
     const dy = (last.y - y0) / H
-    const snapOn = prefOn('snapping') && !last.alt
+    // Always on here: N turns off the timeline's snapping only. Option or ⌘ skips it.
+    const snapOn = !last.alt
     const g: Guides = { x: null, y: null }
     let b: Box
     if (o.mode === 'move') {
@@ -185,8 +193,8 @@ export function dragBox(e: React.PointerEvent, o: BoxDrag) {
       let x = clamp(b0.x + dx, minX, maxX)
       let y = clamp(b0.y + dy, minY, maxY)
       if (snapOn) {
-        const sx = snapAxis([x, x + b0.w / 2, x + b0.w], xs, W, lockX)
-        const sy = snapAxis([y, y + b0.h / 2, y + b0.h], ys, H, lockY)
+        const sx = snapAxis([x, x + b0.w / 2, x + b0.w], xs, W, lockX, midX)
+        const sy = snapAxis([y, y + b0.h / 2, y + b0.h], ys, H, lockY, midY)
         lockX = sx.lock
         lockY = sy.lock
         // Placed straight from the line, so a held box can't wobble by a rounding.
