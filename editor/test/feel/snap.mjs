@@ -102,6 +102,28 @@ try {
   await r.drop()
   ok(`cuts ${gap.toFixed(0)}px apart: it lands on each and rests in between`, seen.map((s) => s[1]).join('') === '1010', seen.map((s) => `${s[1] ? 'on' : 'free'} ${s[2].toFixed(2)}`).join(', '))
 
+  // A picture dragged on the video finds the middle of the frame, even with the timeline's snapping off (N).
+  for (const off of [false, true]) {
+    await open(layer(1, 3), { off })
+    const rul = await page.locator('.tl-ruler').boundingBox(), b1 = await box()
+    await page.mouse.click(b1.x + b1.width / 2, b1.y + b1.height / 2); await page.mouse.click(b1.x + b1.width / 2, rul.y + rul.height / 2); await page.waitForTimeout(300)
+    const mover = page.locator('.box-mover'); await mover.waitFor()
+    const toMiddle = async (px8, alt) => {
+      const m = await mover.boundingBox(), one = m.width / (await now()).box.w, tall = m.height / (await now()).box.h, was = (await now()).box
+      const dx = (0.5 - was.x - was.w / 2) * one + px8, dy = (0.5 - was.y - was.h / 2) * tall - px8, x = m.x + m.width / 2, y = m.y + m.height / 2
+      await page.mouse.move(x, y); await page.mouse.down(); if (alt) await page.keyboard.down('Alt')
+      await page.mouse.move(x + dx, y + dy, { steps: 12 }); await page.waitForTimeout(120); await page.mouse.up(); if (alt) await page.keyboard.up('Alt'); await page.waitForTimeout(250)
+      const b = (await now()).box; return { x: (b.x + b.w / 2 - 0.5) * one, y: (b.y + b.h / 2 - 0.5) * tall }
+    }
+    let at2 = await toMiddle(8)
+    ok(`dropped 8px from the middle of the video, it lands dead centre (timeline snapping ${off ? 'off' : 'on'})`, Math.abs(at2.x) < 0.1 && Math.abs(at2.y) < 0.1, `${at2.x.toFixed(2)}, ${at2.y.toFixed(2)}px off`)
+    at2 = await toMiddle(20)
+    ok('20px away it stays where it is put', Math.abs(at2.x) > 13 && Math.abs(at2.y) > 13, `${at2.x.toFixed(1)}, ${at2.y.toFixed(1)}px off`)
+    at2 = await toMiddle(6, true)
+    ok('Option skips it', Math.abs(at2.x) > 3 && Math.abs(at2.y) > 3, `${at2.x.toFixed(1)}, ${at2.y.toFixed(1)}px off`)
+    if (off) { await page.keyboard.press('n') }
+  }
+
   const err = await page.evaluate(() => document.body.innerText.includes('Something went wrong'))
   ok('no errors on the page', !err, err)
 } catch (e) { ok('ran to the end', false, String(e.message).split('\n')[0]) } finally {
