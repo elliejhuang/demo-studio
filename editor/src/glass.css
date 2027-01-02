@@ -388,39 +388,3 @@ html.glass.glass-light {
   margin: 0;
   overflow-wrap: anywhere;
 }
-/* While there's something to say about an export, the tools under it close up, so none is pushed out of view. */
-.glass .side-col.right:has(.export-status) {
-  gap: 12px;
-}
-.side-col.right:has(.export-status) .g-tool {
-  height: 26px;
-}
-.side-col.right .export-status p.g-row {
-  min-height: 0;
-}
-.glass .export-done p.g-row {
-  margin-top: 4px;
-}
-.glass .export-run > .progress {
-  display: block;
-  place-items: normal; /* fills from the left */
-  width: 100%;
-  background: var(--g-fill);
-}
-.glass .export-run .progress > span {
-  background: var(--g-text);
-}
-/* A long project name is cut short; how far it is always shows. */
-.export-what {
-  display: flex;
-  white-space: nowrap;
-  gap: 4px;
-  min-width: 0;
-}
-.export-run .g-link {
-  flex: none;
-}
-.export-what > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}

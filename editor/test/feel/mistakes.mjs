@@ -1,5 +1,5 @@
 // A project file written by hand or by an AI helper, with a mistake in it: the editor must open, show no "NaN" and
-// not crash: npm run test:mistakes.
+// not crash: npm run test:mistakes. (A picture written into a style is random letters, which can spell NaN: those don't count.)
 import { spawn, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -46,7 +46,7 @@ try {
     await page.goto(`${url}?project=${encodeURIComponent(name)}`)
     const open = await until(() => page.locator('.stage-wrap').isVisible(), 8000); await sleep(700)
     if (open) for (const q of ['.stage-wrap', '.tl-text, [data-lane="text"] button']) await page.locator(q).first().click({ timeout: 800 }).catch(() => {})
-    const nan = open ? await page.evaluate(() => { const t = document.body.innerText.match(/.{0,20}NaN.{0,10}/); const s = [...document.querySelectorAll('[style*="NaN"]')].length; return t?.[0] ?? (s ? `${s} styles with NaN` : '') }) : ''
+    const nan = open ? await page.evaluate(() => { const t = document.body.innerText.match(/.{0,20}NaN.{0,10}/); const s = [...document.querySelectorAll('[style*="NaN"]')].filter((e) => e.getAttribute('style').replace(/url\("data:[^"]*"\)/g, '').includes('NaN')).length; return t?.[0] ?? (s ? `${s} styles with NaN` : '') }) : ''
     const time = open ? (await page.locator('.ptl-total').first().innerText()).match(/\d+:\d+\.\d/)?.[0] ?? 'no length shown' : ''
     ok(what, open && !nan && !errs.length && time !== 'no length shown', !open ? `did not open; ${(errs[0] ?? '').slice(0, 110)}` : [nan, errs[0]?.slice(0, 110), time].filter(Boolean).join('; '))
     await page.close()
