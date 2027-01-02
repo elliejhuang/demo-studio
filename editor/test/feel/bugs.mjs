@@ -102,10 +102,12 @@ const CHECKS = {
     return [asked === 1 && a.join() === '0,1' && b.join() === '0,1', { zooms: a, versions: b }]
   },
   'Esc in a menu or a name box shuts only that, not the panel behind it': async (k) => {
-    await k.open(); const me = k.page.locator('.pick', { hasText: k.P }).first(), out = []; await me.scrollIntoViewIfNeeded()
-    const small = { 'status menu': ['.status-pop', () => k.page.locator('.status-btn').click()], 'project name': ['.title-input', () => k.page.locator('.title-btn').click()], 'project menu': ['.project-menu', () => me.click({ button: 'right' })], 'name in the list': ['.name-input', () => me.dblclick()], 'delete question': ['.confirm-row', async () => { await me.click({ button: 'right' }); await k.page.getByRole('menuitem', { name: /Delete|Trash/ }).click() }] }
+    // The folders are answered here, so the real ones are never touched.
+    await k.page.route('**/api/project-folders', (r) => r.fulfill({ json: [{ id: 'f1', name: 'Test folder', projects: [] }] })); await k.open(); const d = project(); d.clips[0].edit.cuts = [{ id: 'k1', start: 3.5, end: 4 }]; fs.writeFileSync(file(k.P), JSON.stringify(d)); await k.page.reload(); await k.page.locator('.ptl-clip').nth(1).waitFor(); await sleep(700)
+    const me = k.page.locator('.pick', { hasText: k.P }).first(), out = []; await me.scrollIntoViewIfNeeded()
+    const small = { 'status menu': ['.status-pop', () => k.page.locator('.status-btn').click()], 'project name': ['.title-input', () => k.page.locator('.title-btn').click()], 'project menu': ['.project-menu', () => me.click({ button: 'right' })], 'name in the list': ['.name-input', () => me.dblclick()], 'folder’s name': ['.name-input', () => k.page.locator('.folder-head', { hasText: 'Test folder' }).dblclick()], 'cut’s card': ['.cut-card', () => k.page.locator('.ptl-cut').first().click()], 'delete question': ['.confirm-row', async () => { await me.click({ button: 'right' }); await k.page.getByRole('menuitem', { name: /Delete|Trash/ }).click() }] }
     for (const [n, [sel, go]] of Object.entries(small)) { if (!(await k.panels()).length) await k.tool('frame').click(); await sleep(200); await go(); await sleep(200); const was = await k.count(sel); await k.esc(); const now = [await k.count(sel), (await k.panels()).length]; if (!was || now.join() !== '0,1') out.push([n, was ? 'panel or box wrong' : 'never opened', now]); if (now[0]) await k.esc() }
-    return [!out.length, out.length ? out : 'all five']
+    return [!out.length, out.length ? out : 'all seven']
   },
   'Esc closes Comments, as it does Transcript, but not from a comment being written': async (k) => {
     await k.open(); await k.page.getByRole('button', { name: 'Comments', exact: true }).click(); await sleep(300); await k.page.keyboard.press('c'); await sleep(150); const v = await k.page.locator('.stage').boundingBox(); await k.page.mouse.click(v.x + v.width * 0.3, v.y + v.height * 0.5); await k.page.locator('.pin-form textarea').waitFor(); await k.esc(); const a = [await k.count('.pin-form'), await k.count('.g-dock')]; await k.esc(); const b = await k.count('.g-dock')
@@ -119,6 +121,17 @@ const CHECKS = {
   'Esc with the status menu open over Versions shuts only the menu': async (k) => {
     await k.open(); await k.tool('versions').click(); await sleep(200); await k.page.locator('.status-btn').focus(); await k.page.keyboard.press('Enter'); await sleep(200); const was = [await k.count('.status-pop'), (await k.panels()).length]; await k.esc(); const now = [await k.count('.status-pop'), (await k.panels()).length]
     return [was.join() === '1,1' && now.join() === '0,1', { was, now }]
+  },
+  'Esc in the middle of a drag puts the block back, and ⌘Z then undoes the change before it': async (k) => {
+    const d = project(), no = []; d.edit.sounds = [{ id: 's1', t: 2, sound: 'builtin/pop', volume: 1 }]; d.edit.boxes = [{ id: 'b1', kind: 'blur', start: 1, end: 3, x: 0.4, y: 0.3, w: 0.2, h: 0.3, shape: 'rect', amount: 15 }]; d.markers = [{ id: 'm1', t: 4, label: 'One' }]; d.clips[1].edit.speeds = [{ id: 'sp', start: 6, end: 8, rate: 2 }]
+    await k.open(); fs.writeFileSync(file(k.P), JSON.stringify(d)); await k.page.reload(); await k.page.locator('.ptl-clip').nth(1).waitFor(); await sleep(700)
+    await k.page.keyboard.press('Home'); await k.page.keyboard.press('m'); await sleep(150); await k.esc(); const what = (p) => JSON.stringify([p.clips, p.edit, p.markers])
+    for (const [n, sel] of [['text', '.tl-block.text:not(.tl-mask)'], ['blur', '.tl-mask.blur'], ['sound', '.tl-block.cue'], ['zoom', '.tl-block.zoom'], ['speed', '.tl-block.speed'], ['marker', '.tl-marker >> nth=-1']]) {
+      const was = what(await k.save()), e = k.page.locator(sel).first(); await e.scrollIntoViewIfNeeded(); const b = await e.boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2
+      await k.page.mouse.move(x, y); await k.page.mouse.down(); await k.page.mouse.move(x - 50, y, { steps: 5 }); const mid = await e.boundingBox(), ghost = await k.count('.tl-block.pending'); if (Math.abs(mid.x - b.x) < 20 && !ghost) no.push(`${n} never moved`); await k.page.keyboard.press('Escape'); await k.page.mouse.move(x - 65, y, { steps: 2 }); await k.page.mouse.up(); await sleep(150); const now = what(await k.save()); if (now !== was) no.push(n); await k.esc(); await k.esc(); if (now !== was) { await k.page.keyboard.press('Meta+z'); await sleep(150) }
+    }
+    const before = (await k.save()).markers.length; await k.page.keyboard.press('Meta+z'); await sleep(200); const after = (await k.save()).markers.length
+    return [!no.length && before === 2 && after === 1, { moved: no, markers: [before, after] }]
   },
   'After a slider is used, Space still plays and ⌘B still splits; its arrows stay its own': async (k) => {
     await k.open(); for (let i = 0; i < 2; i++) await k.page.keyboard.press('Shift+ArrowRight'); await k.tool('window').click(); const s = k.page.locator('.glass-panel input[type=range]').first(); await s.click(); const v = await s.inputValue(), clock = () => k.page.locator('.ptl-clock').first().innerText(), at = await clock(); await k.page.keyboard.press('ArrowRight'); await sleep(120); const moved = (await s.inputValue()) !== v && (await clock()) === at
