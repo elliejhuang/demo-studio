@@ -319,7 +319,7 @@ export function ProjectTimeline(p: Props) {
     const down = (e: PointerEvent) => {
       if (!(e.target as Element).closest?.('.cut-card, .ptl-cut')) setCutCard(null)
     }
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && (e.preventDefault(), setCutCard(null))
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && !typingIn(e.target) && (e.preventDefault(), setCutCard(null))
     document.addEventListener('pointerdown', down)
     window.addEventListener('keydown', key, true)
     return () => {

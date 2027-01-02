@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { typingIn } from './keys'
 import { STATUS_LABEL, type ReviewStatus, type VersionInfo } from './types'
 
 
@@ -30,8 +31,8 @@ export function StatusMenu({ status, onStatus }: { status: ReviewStatus; onStatu
     const away = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) setOpen(false)
     }
-    // Before anything else hears it: Esc shuts only the menu.
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && (e.preventDefault(), setOpen(false))
+    // Before anything else hears it: Esc shuts only the menu. (A box being typed in goes first.)
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && !typingIn(e.target) && (e.preventDefault(), setOpen(false))
     window.addEventListener('pointerdown', away)
     window.addEventListener('keydown', esc, true)
     return () => {

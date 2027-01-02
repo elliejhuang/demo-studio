@@ -66,6 +66,20 @@ const CHECKS = {
     const before = await k.status(); await k.page.locator('.title-btn').click(); await k.page.locator('.title-input').fill(to); await k.page.keyboard.press('Enter'); await until(() => fs.existsSync(file(to))); await sleep(1500)
     return [!!before && (await k.status()) === before, { before, after: await k.status() }]
   },
+  'export: one that ends while you’re in another project says so once, done or failed': async (k) => {
+    const st = await k.exporting({ state: 'idle' }), said = []
+    for (const s of [{ state: 'done', file: 'x.mp4' }, { state: 'error', error: 'boom' }]) { st.v = { state: 'running', name: 'someone-else', done: 5, total: 10 }; await k.open(); await k.page.locator('.export-status').waitFor(); st.v = { ...s, name: 'someone-else' }; await until(async () => !(await k.status())); await sleep(300); said.push((await k.page.locator('.toast').innerText({ timeout: 1000 }).catch(() => '')).replace(/\s+/g, ' ')) }
+    return [/someone-else is exported/.test(said[0]) && /someone-else didn.t export/.test(said[1]), said]
+  },
+  'export: started while another project’s is running, it follows that one instead of an error': async (k) => {
+    const st = await k.exporting({ state: 'idle' }); await k.open(); await k.tool('export').click(); await k.page.locator('.export-go').waitFor(); st.v = { state: 'running', name: 'someone-else', done: 5, total: 10 }; await k.page.locator('.export-go').click(); await sleep(1200)
+    return [st.posts === 1 && /someone-else/.test((await k.status()) ?? '') && !/fail/i.test((await k.status()) ?? ''), { asked: st.posts, status: await k.status() }]
+  },
+  'export: the bar fills from the left, across the column, in a colour that shows': async (k) => {
+    await k.exporting({ state: 'running', name: 'A very long project name (draft, with all of the notes)', done: 25, total: 100 }); await k.open(); await k.page.locator('.export-status .progress').waitFor(); await sleep(500)
+    const r = await k.page.evaluate(() => { const b = document.querySelector('.export-status .progress'), f = b.firstElementChild, B = b.getBoundingClientRect(), F = f.getBoundingClientRect(), W = document.querySelector('.export-status').getBoundingClientRect(), T = document.querySelector('.export-status .g-row'); return { left: F.left - B.left, filled: F.width / B.width, across: B.width / W.width, colours: [getComputedStyle(b).backgroundColor, getComputedStyle(f).backgroundColor], text: T.innerText.replace(/\s+/g, ' '), lines: Math.round(T.getBoundingClientRect().height) } })
+    return [Math.abs(r.left) < 1 && Math.abs(r.filled - 0.25) < 0.02 && r.across > 0.98 && r.colours[0] !== r.colours[1] && r.lines <= 31 && /25%/.test(r.text), r]
+  },
   'Esc in a number box puts the old number back, and the panel stays': async (k) => {
     await k.open(); await k.tool('window').click(); const i = k.page.locator('.glass-panel .numbox input').first(); const was = await i.inputValue(), look = JSON.stringify((await k.save()).look); await i.click(); await i.fill('33'); await k.esc()
     return [(await k.panels()).length === 1 && (await i.inputValue()) === was && JSON.stringify((await k.save()).look) === look, { was, panels: await k.panels() }]
@@ -97,8 +111,17 @@ const CHECKS = {
     await k.open(); await k.page.getByRole('button', { name: 'Comments', exact: true }).click(); await sleep(300); await k.page.keyboard.press('c'); await sleep(150); const v = await k.page.locator('.stage').boundingBox(); await k.page.mouse.click(v.x + v.width * 0.3, v.y + v.height * 0.5); await k.page.locator('.pin-form textarea').waitFor(); await k.esc(); const a = [await k.count('.pin-form'), await k.count('.g-dock')]; await k.esc(); const b = await k.count('.g-dock')
     return [a.join() === '0,1' && b === 0, { writing: a, then: b }]
   },
+  'Esc on a comment’s “Delete?” takes back the question and leaves Comments open': async (k) => {
+    await k.open(); const d = project(); d.comments = [{ id: 'k1', t: 2, x: 0.5, y: 0.5, text: 'Bigger', createdAt: '2026-01-01T00:00:00Z', resolved: false }]; fs.writeFileSync(file(k.P), JSON.stringify({ ...d, revision: 1 })); await k.page.reload(); await k.page.locator('.ptl-clip').nth(1).waitFor(); await sleep(600)
+    await k.page.getByRole('button', { name: 'Comments', exact: true }).click(); await k.page.locator('.g-dock').getByRole('button', { name: 'Delete', exact: true }).click(); const asked = await k.page.locator('.g-dock').getByText('Delete?').count(); await k.esc(); const now = [await k.page.locator('.g-dock').getByText('Delete?').count(), await k.count('.g-dock'), await k.count('.g-dock .comment-list li')]
+    return [asked === 1 && now.join() === '0,1,1', { asked, after: now }]
+  },
+  'Esc with the status menu open over Versions shuts only the menu': async (k) => {
+    await k.open(); await k.tool('versions').click(); await sleep(200); await k.page.locator('.status-btn').focus(); await k.page.keyboard.press('Enter'); await sleep(200); const was = [await k.count('.status-pop'), (await k.panels()).length]; await k.esc(); const now = [await k.count('.status-pop'), (await k.panels()).length]
+    return [was.join() === '1,1' && now.join() === '0,1', { was, now }]
+  },
   'After a slider is used, Space still plays and ⌘B still splits; its arrows stay its own': async (k) => {
-    await k.open(); for (let i = 0; i < 2; i++) await k.page.keyboard.press('Shift+ArrowRight'); await k.tool('window').click(); const s = k.page.locator('.glass-panel input[type=range]').first(); await s.click(); const v = await s.inputValue(); await k.page.keyboard.press('ArrowRight'); await sleep(120); const moved = (await s.inputValue()) !== v
+    await k.open(); for (let i = 0; i < 2; i++) await k.page.keyboard.press('Shift+ArrowRight'); await k.tool('window').click(); const s = k.page.locator('.glass-panel input[type=range]').first(); await s.click(); const v = await s.inputValue(), clock = () => k.page.locator('.ptl-clock').first().innerText(), at = await clock(); await k.page.keyboard.press('ArrowRight'); await sleep(120); const moved = (await s.inputValue()) !== v && (await clock()) === at
     await k.page.keyboard.press('Meta+b'); await sleep(200); const clips = (await k.save()).clips.length; await k.page.keyboard.press('Space'); const plays = await until(() => k.count('[aria-label="Pause"]'), 2500)
     return [moved && clips === 3 && plays, { arrows: moved, clips, plays }]
   },

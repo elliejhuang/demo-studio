@@ -423,7 +423,7 @@ export function useDismiss(open: boolean, inside: string, close: () => void) {
     const onKey = (e: KeyboardEvent) => {
       const within = menu()?.contains(document.activeElement)
       // A box you're typing in has its own Esc (leave the name, clear the search); the panel's comes after it.
-      if (e.key === 'Escape' && within && typingIn(e.target)) return
+      if (e.key === 'Escape' && (e.defaultPrevented || (within && typingIn(e.target)))) return
       if (e.key === 'Escape') {
         // Only the pop-up: a panel or a selection behind it stays as it was.
         e.preventDefault()

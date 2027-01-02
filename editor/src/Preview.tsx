@@ -1653,7 +1653,8 @@ export function Preview({
   // Comments panel and in a pin's note on the video.
   const commentActions = (c: ReviewComment, edit: () => void) =>
     deleting === c.id ? (
-      <div className="comment-actions">
+      // Esc takes back the question, not the whole panel.
+      <div key="ask" className="comment-actions" onKeyDown={(e) => e.key === 'Escape' && (e.preventDefault(), setDeleting(null))}>
         <button className="reset-btn danger" autoFocus onClick={() => deleteComment(c.id)}>
           Delete?
         </button>
@@ -2053,7 +2054,7 @@ export function Preview({
       // One thing at a time: a tool's settings (their own listener shuts them), a comment being placed, then the range.
       if (e.key === 'Escape' && !typing && !e.defaultPrevented && !document.querySelector('.glass-panel:not(.of-pick)')) {
         if (cancelCommentingRef.current()) e.preventDefault()
-        else if (rangeRef.current) {
+        else if (rangeRef.current && !document.querySelector('.glass-panel')) {
           e.preventDefault()
           fckeys.current.clearMarks()
         }
@@ -3531,6 +3532,16 @@ export function Preview({
       window.clearInterval(id)
     }
   }, [exp.state, exportMode, expChecked])
+  // Another project's export only shows here while it runs, so its end is said once.
+  const elsewhere = useRef<string | null>(null)
+  useEffect(() => {
+    const was = elsewhere.current
+    elsewhere.current = exp.state === 'running' && exp.name && exp.name !== name ? exp.name : null
+    if (!was || exp.name !== was || exp.name === name) return
+    if (exp.state === 'done') showToast(`${was} is exported`)
+    else if (exp.state === 'error') showToast(`${was} didn't export. Open it to see why.`)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exp.state, exp.name])
 
   const layoutFrame = frameLayout(look, first.width, first.height)
 
