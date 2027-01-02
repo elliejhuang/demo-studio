@@ -319,12 +319,12 @@ export function ProjectTimeline(p: Props) {
     const down = (e: PointerEvent) => {
       if (!(e.target as Element).closest?.('.cut-card, .ptl-cut')) setCutCard(null)
     }
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && setCutCard(null)
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && !typingIn(e.target) && (e.preventDefault(), setCutCard(null))
     document.addEventListener('pointerdown', down)
-    window.addEventListener('keydown', key)
+    window.addEventListener('keydown', key, true)
     return () => {
       document.removeEventListener('pointerdown', down)
-      window.removeEventListener('keydown', key)
+      window.removeEventListener('keydown', key, true)
     }
   }, [cutCard?.pinned])
   const hoverT = hoverNow.current // for drawing; what a press or key does reads hoverNow itself
@@ -496,11 +496,22 @@ export function ProjectTimeline(p: Props) {
     window.addEventListener('blur', away)
     return end
   }
-  // dt is seconds of project time on screen.
-  const startDrag = (e: React.PointerEvent, onMove: (dt: number, ev?: PointerEvent) => void, onEnd?: () => void) => {
+  // Everything a drag can change, and the playhead, as they are now: calling it puts them back.
+  const asItWas = () => () => {
+    setProject(() => project)
+    p.setLayers(() => p.layers)
+    p.setMarkers(() => p.markers)
+    for (const c of clips) p.setClipEdit(c.id, () => c.edit)
+    p.onSeek(p.time)
+  }
+  // dt is seconds of project time on screen. Esc puts everything back, unless onCancel does something else (null: nothing).
+  const startDrag = (e: React.PointerEvent, onMove: (dt: number, ev?: PointerEvent) => void, onEnd?: () => void, onCancel?: (() => void) | null) => {
     const rect = ref.current!.getBoundingClientRect()
     const x0 = e.clientX
-    return track(e, (x, _y, ev) => onMove(((x - x0) / rect.width) * vlen, ev), onEnd)
+    const back = asItWas()
+    let moved = false
+    const cancel = onCancel === null ? undefined : () => (onCancel ? onCancel() : moved && back())
+    return track(e, (x, _y, ev) => ((moved = true), onMove(((x - x0) / rect.width) * vlen, ev)), onEnd, cancel)
   }
 
   // ---- The lifted copy ------------------------------------------------------------------------
@@ -1645,6 +1656,7 @@ export function ProjectTimeline(p: Props) {
         }
         p.onTrimTile(t, which, cancelled ? 'cancel' : 'end', 0)
       },
+      null, // its own Esc, above
     )
   }
   // How much of a tile is greyed out while its edge is dragged in (0 to 1 from its left edge).
@@ -1719,6 +1731,7 @@ export function ProjectTimeline(p: Props) {
     const t0 = z.t
     const pans0 = z.pans
     const rect = ref.current!.getBoundingClientRect()
+    const back = asItWas()
     let moved = false
     track(
       e,
@@ -1751,6 +1764,7 @@ export function ProjectTimeline(p: Props) {
           if (pos) seekInBlock(down, pos.pa, pos.pb)
         }
       },
+      () => moved && back(),
     )
   }
   // The edges of a selected zoom make it longer or shorter: the zoom-in and zoom-out times stay
@@ -1923,6 +1937,10 @@ export function ProjectTimeline(p: Props) {
         setSnap(null)
         setSpeedGhost(null)
         if (pending && (pending.start !== orig.start || pending.end !== orig.end)) patchSpeed(c.id, s.id, pending)
+      },
+      () => {
+        pending = null
+        p.onSeek(p.time)
       },
     )
   }
@@ -2502,7 +2520,9 @@ export function ProjectTimeline(p: Props) {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement
       const tag = el.tagName
-      const typing = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || el.isContentEditable
+      // A slider you've just dragged keeps its own arrows, Home and End; every other key still works.
+      const slider = el instanceof HTMLInputElement && el.type === 'range' && !/^(Arrow|Home|End|Page)/.test(e.key)
+      const typing = (tag === 'INPUT' && !slider) || tag === 'SELECT' || tag === 'TEXTAREA' || el.isContentEditable
       if (typing) return
       const cur = live.current
       if (e.ctrlKey && !e.metaKey && !e.altKey && (e.code === 'Equal' || e.code === 'Minus' || e.key === '=' || e.key === '-')) {
@@ -2544,12 +2564,15 @@ export function ProjectTimeline(p: Props) {
         return
       }
       // A tool's own settings are open: Esc puts those away, and what's selected stays.
-      if (e.key === 'Escape' && document.querySelector('.glass-panel:not(.of-pick)')) return
+      // Placing a comment: Esc stops that first. Each Esc is marked as used, so nothing else closes on the same press.
+      if (e.key === 'Escape' && (e.defaultPrevented || document.querySelector('.glass-panel:not(.of-pick), .pins.placing'))) return
       if (e.key === 'Escape' && cardRef.current) {
+        e.preventDefault()
         setCard(null)
         return
       }
       if (e.key === 'Escape' && cur.selected) {
+        e.preventDefault()
         cur.setSelected(null)
         return
       }

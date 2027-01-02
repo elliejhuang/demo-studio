@@ -363,7 +363,10 @@ function Studio() {
                       onBlur={() => setTitleEditing(false)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') void rename(selected, titleDraft).then(() => setTitleEditing(false))
-                        if (e.key === 'Escape') setTitleEditing(false)
+                        if (e.key === 'Escape') {
+                          e.preventDefault() // only the name: an open panel stays
+                          setTitleEditing(false)
+                        }
                       }}
                       aria-label="Project name"
                     />

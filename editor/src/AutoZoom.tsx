@@ -27,7 +27,7 @@ export function AutoZoom(p: {
       </div>
       {p.clicks > 0 &&
         (confirm ? (
-          <div className="confirm-inline" onKeyDown={(e) => e.key === 'Escape' && setConfirm(false)}>
+          <div className="confirm-inline" onKeyDown={(e) => e.key === 'Escape' && (e.preventDefault(), setConfirm(false))}>
             <p className="muted">Replace every zoom{p.clipLabel ? ` in ${p.clipLabel.toLowerCase()}` : ''} with one at each click?</p>
             <div className="g-pair">
             <button

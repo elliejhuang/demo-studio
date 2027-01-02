@@ -1,8 +1,9 @@
 // The comments, down the right: the open ones, then the ones marked done, with Copy for Claude at the foot.
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { CommentText } from './CommentText'
 import type { ReviewComment } from './types'
 import { fmt } from './edit'
+import { typingIn } from './keys'
 
 export function CommentsDock(p: {
   comments: ReviewComment[]
@@ -16,7 +17,16 @@ export function CommentsDock(p: {
   actions: (c: ReviewComment, edit: () => void) => ReactNode
   onCopy: () => void
   onClearDone: () => void
+  onBack: () => void
 }) {
+  // Esc closes it, like Transcript, once nothing else has a use for that Esc.
+  const back = useRef(p.onBack)
+  back.current = p.onBack
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && !typingIn(e.target) && !document.querySelector('.glass-panel') && back.current()
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [])
   const open = p.comments.filter((c) => !c.resolved)
   const done = p.comments.filter((c) => c.resolved)
   const list = (cs: ReviewComment[]) => (

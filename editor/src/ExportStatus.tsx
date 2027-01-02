@@ -26,7 +26,13 @@ export function ExportStatus({ exp, name, onCopy }: { exp: ExportState; name: st
           <span style={{ width: `${share * 100}%` }} />
         </span>
         <div className="g-row">
-          <span>{exp.phase === 'audio' ? 'Adding audio…' : exp.phase === 'gif' ? 'Making the GIF…' : `${exp.name === name || !exp.name ? 'Exporting' : `Exporting ${exp.name}`} ${Math.min(99, Math.round(share * 100))}%`}</span>
+          {exp.phase ? (
+            <span>{exp.phase === 'audio' ? 'Adding audio…' : 'Making the GIF…'}</span>
+          ) : (
+            <span className="export-what" title={exp.name}>
+              <span>{exp.name === name || !exp.name ? 'Exporting' : `Exporting ${exp.name}`}</span> {Math.min(99, Math.round(share * 100))}%
+            </span>
+          )}
           <button className="g-link" aria-label="Cancel export" onClick={() => fetch('/api/export', { method: 'DELETE' })}>
             Cancel
           </button>
@@ -35,6 +41,8 @@ export function ExportStatus({ exp, name, onCopy }: { exp: ExportState; name: st
       </div>
     )
   }
+  // The server knows one export, the last one. Once it's over, it only says something about its own project.
+  if (exp.name && exp.name !== name) return null
   if (exp.state === 'done' && exp.file)
     return (
       <div className="export-status export-done" title={exp.credits?.length ? exp.credits.join('\n') : undefined}>

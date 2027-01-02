@@ -618,9 +618,14 @@ export function Preview({
     lastChangeAt.current = now
   }, [doc, zoom, look])
   const step = (from: RefObject<Snap[]>, to: RefObject<Snap[]>) => {
-    const snap = from.current.pop()
-    if (!snap) return
-    to.current.push({ doc, zoom, look })
+    // A drag put back with Esc leaves a step that changes nothing: passed over, so one ⌘Z always does something.
+    // (`cur`, not this render's own: a message's Undo button was made before the change it undoes.)
+    const cur = lastSnap.current
+    const now = JSON.stringify([cur.doc, cur.zoom, cur.look])
+    let snap = from.current.pop()
+    while (snap && JSON.stringify([snap.doc, snap.zoom, snap.look]) === now) snap = from.current.pop()
+    if (!snap) return setCanUndo(undoStack.current.length > 0)
+    to.current.push(cur)
     restoring.current = true
     lastChangeAt.current = 0
     replaceDoc(snap.doc)
@@ -1653,7 +1658,8 @@ export function Preview({
   // Comments panel and in a pin's note on the video.
   const commentActions = (c: ReviewComment, edit: () => void) =>
     deleting === c.id ? (
-      <div className="comment-actions">
+      // Esc takes back the question, not the whole panel.
+      <div key="ask" className="comment-actions" onKeyDown={(e) => e.key === 'Escape' && (e.preventDefault(), setDeleting(null))}>
         <button className="reset-btn danger" autoFocus onClick={() => deleteComment(c.id)}>
           Delete?
         </button>
@@ -1708,6 +1714,7 @@ export function Preview({
   const cancelCommenting = () => {
     setCommenting(false)
     setDraft(null)
+    return commenting || !!draft
   }
   // C (and the Comment button) toggles placing a comment. A note half written isn't thrown
   // away by it: C takes you back to its text box instead.
@@ -2039,7 +2046,6 @@ export function Preview({
           if (!e.repeat) k.deleteRange()
           return
         }
-        if (e.key === 'Escape' && rangeRef.current) k.clearMarks()
       }
       if (letter === 't' || letter === 'c' || letter === 'm') {
         // preventDefault also keeps a focused select from jumping to an option starting with it.
@@ -2050,7 +2056,14 @@ export function Preview({
         else addMarkerRef.current()
         return
       }
-      if (e.key === 'Escape' && !typing) cancelCommentingRef.current()
+      // One thing at a time: a tool's settings (their own listener shuts them), a comment being placed, then the range.
+      if (e.key === 'Escape' && !typing && !e.defaultPrevented && !document.querySelector('.glass-panel:not(.of-pick)')) {
+        if (cancelCommentingRef.current()) e.preventDefault()
+        else if (rangeRef.current && !document.querySelector('.glass-panel')) {
+          e.preventDefault()
+          fckeys.current.clearMarks()
+        }
+      }
       // ⌥⌘B detaches the selected clip's sound (or the one under the playhead), like iMovie.
       if ((e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey && e.code === 'KeyB' && !typing) {
         e.preventDefault()
@@ -3524,6 +3537,16 @@ export function Preview({
       window.clearInterval(id)
     }
   }, [exp.state, exportMode, expChecked])
+  // Another project's export only shows here while it runs, so its end is said once.
+  const elsewhere = useRef<string | null>(null)
+  useEffect(() => {
+    const was = elsewhere.current
+    elsewhere.current = exp.state === 'running' && exp.name && exp.name !== name ? exp.name : null
+    if (!was || exp.name !== was || exp.name === name) return
+    if (exp.state === 'done') showToast(`${was} is exported`)
+    else if (exp.state === 'error') showToast(`${was} didn't export. Open it to see why.`)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exp.state, exp.name])
 
   const layoutFrame = frameLayout(look, first.width, first.height)
 
@@ -3544,6 +3567,11 @@ export function Preview({
       const fps = exportFps === 'match' ? sourceFps : exportFps
       const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${outWidth}&fps=${fps}${gif ? '&format=gif' : `${motionBlur ? '&blur=1' : ''}${exportFor === 'x' ? '' : `${captions.srtParam}&thumb=${nowT().toFixed(3)}`}`}`, { method: 'POST' })
       if (res.ok) setExp({ state: 'running', name, done: 0, total: 0 })
+      else if (res.status === 409) {
+        // One is running already (started in another window, say): follow that one, don't put a message over it.
+        setExp({ state: 'running', done: 0, total: 0 })
+        showToast('One video exports at a time. Export this one when that’s done')
+      }
       else setExp({ state: 'error', name, error: ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not start the export.' })
     } catch {
       setExp({ state: 'error', name, error: 'Could not reach the editor server to start the export.' })
@@ -4524,6 +4552,7 @@ export function Preview({
             }}
             frame={() => canvasPicture(canvasRef.current)}
             result={null}
+            busy={exp.state === 'running'}
             onGo={() => {
               setPanel(null)
               void startExport()
@@ -4788,6 +4817,7 @@ export function Preview({
               actions={commentActions}
               onCopy={() => void copyComments()}
               onClearDone={clearDone}
+              onBack={() => setDock(null)}
             />
           )}
         </aside>

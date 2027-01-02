@@ -384,6 +384,7 @@ html.glass.glass-light {
   margin: 0;
 }
 .export-status {
+  min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
 }

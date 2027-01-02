@@ -85,6 +85,7 @@ export interface ExportPanelProps {
   frame: () => string | null // the stage's current picture, to show at once
   checks: Finding[] // what looks like a mistake, if anything
   onCheck: (t: number) => void
+  busy: boolean // one is being made: the next can start when it's done
   onGo: () => void
 }
 
@@ -214,8 +215,8 @@ export function ExportPanel(p: ExportPanelProps) {
           </div>
         )}
       </div>
-      <button className="btn primary export-go" data-export-youtube onClick={p.onGo} title={`Makes: ${files.join('; ')}`}>
-        {goLabel(p.gif, p.width, p.to)}
+      <button className="btn primary export-go" data-export-youtube disabled={p.busy} onClick={p.onGo} title={p.busy ? 'One video exports at a time' : `Makes: ${files.join('; ')}`}>
+        {p.busy ? 'Exporting…' : goLabel(p.gif, p.width, p.to)}
       </button>
       <p className="export-where">Saves to the outputs folder on this Mac. Nothing is uploaded.</p>
     </div>

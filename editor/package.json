@@ -40,6 +40,7 @@
     "test:versions": "node test/feel/versions.mjs",
     "test:snap": "node test/feel/snap.mjs",
     "test:keys": "node test/feel/keys.mjs",
+    "test:bugs": "node test/feel/bugs.mjs",
     "test:edge": "node test/feel/edge.mjs",
     "test:shapes": "node test/feel/shapes.mjs",
     "test:front": "node test/feel/front.mjs",
