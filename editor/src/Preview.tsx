@@ -619,11 +619,13 @@ export function Preview({
   }, [doc, zoom, look])
   const step = (from: RefObject<Snap[]>, to: RefObject<Snap[]>) => {
     // A drag put back with Esc leaves a step that changes nothing: passed over, so one ⌘Z always does something.
-    const now = JSON.stringify([doc, zoom, look])
+    // (`cur`, not this render's own: a message's Undo button was made before the change it undoes.)
+    const cur = lastSnap.current
+    const now = JSON.stringify([cur.doc, cur.zoom, cur.look])
     let snap = from.current.pop()
     while (snap && JSON.stringify([snap.doc, snap.zoom, snap.look]) === now) snap = from.current.pop()
     if (!snap) return setCanUndo(undoStack.current.length > 0)
-    to.current.push({ doc, zoom, look })
+    to.current.push(cur)
     restoring.current = true
     lastChangeAt.current = 0
     replaceDoc(snap.doc)

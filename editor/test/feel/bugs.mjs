@@ -133,6 +133,13 @@ const CHECKS = {
     const before = (await k.save()).markers.length; await k.page.keyboard.press('Meta+z'); await sleep(200); const after = (await k.save()).markers.length
     return [!no.length && before === 2 && after === 1, { moved: no, markers: [before, after] }]
   },
+  'A message’s own Undo can be redone, and fast ⌘Z presses each take back one change': async (k) => {
+    const d = project(), c = (id, resolved) => ({ id, t: 2, x: 0.5, y: 0.5, text: id, createdAt: '2026-01-01T00:00:00Z', resolved }); d.comments = [c('k1', false), c('k2', true)]; await k.open(); fs.writeFileSync(file(k.P), JSON.stringify(d)); await k.page.reload(); await k.page.locator('.ptl-clip').nth(1).waitFor(); await sleep(700); const n = async () => (await k.save()).comments.length
+    await k.page.getByRole('button', { name: 'Comments', exact: true }).click(); await k.page.getByRole('button', { name: /^Clear done/ }).click(); await sleep(150); const cleared = await n(); await k.page.locator('.toast').getByRole('button', { name: 'Undo' }).click(); await sleep(150); const back = await n(); await k.page.keyboard.press('Meta+Shift+z'); await sleep(150); const again = await n()
+    const marks = async () => (await k.save()).markers.length; for (let i = 0; i < 4; i++) { await k.page.keyboard.press('Shift+ArrowRight'); await k.page.keyboard.press('m'); await sleep(800) } const four = await marks(); for (let i = 0; i < 3; i++) await k.page.keyboard.press('Meta+z'); await sleep(200); const one = await marks()
+    for (let i = 0; i < 3; i++) await k.page.keyboard.press('Meta+Shift+z'); await sleep(200); const redone = await marks()
+    return [[cleared, back, again].join() === '1,2,1' && [four, one, redone].join() === '4,1,4', { comments: [cleared, back, again], markers: [four, one, redone] }]
+  },
   'After a slider is used, Space still plays and ⌘B still splits; its arrows stay its own': async (k) => {
     await k.open(); for (let i = 0; i < 2; i++) await k.page.keyboard.press('Shift+ArrowRight'); await k.tool('window').click(); const s = k.page.locator('.glass-panel input[type=range]').first(); await s.click(); const v = await s.inputValue(), clock = () => k.page.locator('.ptl-clock').first().innerText(), at = await clock(); await k.page.keyboard.press('ArrowRight'); await sleep(120); const moved = (await s.inputValue()) !== v && (await clock()) === at
     await k.page.keyboard.press('Meta+b'); await sleep(200); const clips = (await k.save()).clips.length; await k.page.keyboard.press('Space'); const plays = await until(() => k.count('[aria-label="Pause"]'), 2500)
