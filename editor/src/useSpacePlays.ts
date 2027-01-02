@@ -23,7 +23,8 @@ export function useSpacePlays(toggle: () => void) {
       if (e.code !== 'Space') return
       const el = e.target as HTMLElement
       const tag = el.tagName
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || el.isContentEditable) return
+      const slider = el instanceof HTMLInputElement && el.type === 'range' // Space does nothing on one, so it plays
+      if ((tag === 'INPUT' && !slider) || tag === 'SELECT' || tag === 'TEXTAREA' || el.isContentEditable) return
       if (tag === 'BUTTON' && el !== clicked && tabbed) return
       if (tag === 'BUTTON') clicked = el
       e.preventDefault()

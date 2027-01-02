@@ -30,12 +30,13 @@ export function StatusMenu({ status, onStatus }: { status: ReviewStatus; onStatu
     const away = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) setOpen(false)
     }
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    // Before anything else hears it: Esc shuts only the menu.
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && (e.preventDefault(), setOpen(false))
     window.addEventListener('pointerdown', away)
-    window.addEventListener('keydown', esc)
+    window.addEventListener('keydown', esc, true)
     return () => {
       window.removeEventListener('pointerdown', away)
-      window.removeEventListener('keydown', esc)
+      window.removeEventListener('keydown', esc, true)
     }
   }, [open])
   return (
@@ -44,7 +45,7 @@ export function StatusMenu({ status, onStatus }: { status: ReviewStatus; onStatu
         {STATUS_LABEL[status]}
       </button>
       {open && (
-        <div className="status-pop" role="menu" aria-label="Review status" title="A new comment sets Changes requested by itself, and the review agent sets In review when it's done.">
+        <div className="status-pop" role="menu" aria-label="Review status" title="Copy for Claude, in Comments, sets Changes requested, and the review agent sets In review when it's done.">
           {status !== 'approved' ? (
             <button role="menuitem" onClick={() => pick('approved')}>
               Mark approved

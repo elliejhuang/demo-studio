@@ -20,16 +20,22 @@ export function Slider(props: {
   const dp = decimalsFor(step)
   const shown = props.mixed ? '–' : props.value.toFixed(dp)
   const [draft, setDraft] = useState<string | null>(null)
+  const dropped = useRef(false) // Esc: leaving the box doesn't keep what was typed
   useEffect(() => setDraft(null), [props.value, props.mixed])
 
   const clamp = (v: number) => Math.min(max, Math.max(min, v))
   const tidy = (v: number) => Number(clamp(v).toFixed(Math.max(dp, 2)))
   const nudge = (dir: 1 | -1) => props.onChange(tidy(Math.round((props.value + dir * step) / step) * step))
   const commit = () => {
-    if (draft === null) return
+    if (draft === null || dropped.current) return setDraft(null)
     const v = Number(draft.replace(/[^0-9.\-]/g, ''))
     if (draft.trim() !== '' && Number.isFinite(v)) props.onChange(tidy(v))
     setDraft(null)
+  }
+  const drop = (box: HTMLInputElement) => {
+    dropped.current = true
+    box.blur()
+    dropped.current = false
   }
 
   return (
@@ -58,8 +64,9 @@ export function Slider(props: {
             onKeyDown={(e) => {
               if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
               else if (e.key === 'Escape') {
-                setDraft(null)
-                ;(e.target as HTMLInputElement).blur()
+                // With a number half typed, Esc is for that; the panel's own comes next time.
+                if (draft !== null) e.preventDefault()
+                drop(e.target as HTMLInputElement)
               } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
                 e.preventDefault()
                 e.stopPropagation()
@@ -67,8 +74,7 @@ export function Slider(props: {
                 nudge(e.key === 'ArrowUp' ? 1 : -1)
               } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
                 // ⌘Z in a number box is the editor's Undo (see Preview), not the box's own.
-                setDraft(null)
-                ;(e.target as HTMLInputElement).blur()
+                drop(e.target as HTMLInputElement)
               }
             }}
           />

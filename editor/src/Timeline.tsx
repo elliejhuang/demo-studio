@@ -229,9 +229,11 @@ export function ZoomPopover(props: {
 // into the next zoom, say).
 function TimeField(props: { label: string; value: number; onCommit: (v: number) => void }) {
   const [text, setText] = useState<string | null>(null)
+  const dropped = useRef(false) // Esc: leaving the box doesn't keep what was typed
   const shown = text ?? props.value.toFixed(1)
   const commit = (raw: string) => {
     setText(null)
+    if (dropped.current) return
     const v = Number.parseFloat(raw.replace(',', '.'))
     if (Number.isFinite(v) && v >= 0 && Math.abs(v - props.value) > 1e-4) props.onCommit(Math.round(Math.min(v, 30) * 100) / 100)
   }
@@ -250,8 +252,9 @@ function TimeField(props: { label: string; value: number; onCommit: (v: number) 
             if (e.key === 'Enter') e.currentTarget.blur()
             else if (e.key === 'Escape') {
               e.stopPropagation()
-              setText(null)
+              dropped.current = true
               e.currentTarget.blur()
+              dropped.current = false
             } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
               e.preventDefault()
               const step = (e.shiftKey ? 1 : 0.1) * (e.key === 'ArrowUp' ? 1 : -1)

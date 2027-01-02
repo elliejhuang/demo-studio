@@ -35,6 +35,8 @@ export function ExportStatus({ exp, name, onCopy }: { exp: ExportState; name: st
       </div>
     )
   }
+  // The server knows one export, the last one. Once it's over, it only says something about its own project.
+  if (exp.name && exp.name !== name) return null
   if (exp.state === 'done' && exp.file)
     return (
       <div className="export-status export-done" title={exp.credits?.length ? exp.credits.join('\n') : undefined}>

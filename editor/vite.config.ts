@@ -787,6 +787,7 @@ function recordingsPlugin(): Plugin {
               moveVersions()
             }
             folderFollows(from, to)
+            if (job && job.name === from) job.name = to // the editor shows an export with its own project only
             res.statusCode = 204
             res.end()
           })

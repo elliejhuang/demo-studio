@@ -1708,6 +1708,7 @@ export function Preview({
   const cancelCommenting = () => {
     setCommenting(false)
     setDraft(null)
+    return commenting || !!draft
   }
   // C (and the Comment button) toggles placing a comment. A note half written isn't thrown
   // away by it: C takes you back to its text box instead.
@@ -2039,7 +2040,6 @@ export function Preview({
           if (!e.repeat) k.deleteRange()
           return
         }
-        if (e.key === 'Escape' && rangeRef.current) k.clearMarks()
       }
       if (letter === 't' || letter === 'c' || letter === 'm') {
         // preventDefault also keeps a focused select from jumping to an option starting with it.
@@ -2050,7 +2050,14 @@ export function Preview({
         else addMarkerRef.current()
         return
       }
-      if (e.key === 'Escape' && !typing) cancelCommentingRef.current()
+      // One thing at a time: a tool's settings (their own listener shuts them), a comment being placed, then the range.
+      if (e.key === 'Escape' && !typing && !e.defaultPrevented && !document.querySelector('.glass-panel:not(.of-pick)')) {
+        if (cancelCommentingRef.current()) e.preventDefault()
+        else if (rangeRef.current) {
+          e.preventDefault()
+          fckeys.current.clearMarks()
+        }
+      }
       // ⌥⌘B detaches the selected clip's sound (or the one under the playhead), like iMovie.
       if ((e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey && e.code === 'KeyB' && !typing) {
         e.preventDefault()
@@ -3544,6 +3551,11 @@ export function Preview({
       const fps = exportFps === 'match' ? sourceFps : exportFps
       const res = await fetch(`/api/export?name=${encodeURIComponent(name)}&width=${outWidth}&fps=${fps}${gif ? '&format=gif' : `${motionBlur ? '&blur=1' : ''}${exportFor === 'x' ? '' : `${captions.srtParam}&thumb=${nowT().toFixed(3)}`}`}`, { method: 'POST' })
       if (res.ok) setExp({ state: 'running', name, done: 0, total: 0 })
+      else if (res.status === 409) {
+        // One is running already (started in another window, say): follow that one, don't put a message over it.
+        setExp({ state: 'running', done: 0, total: 0 })
+        showToast('One video exports at a time. Export this one when that’s done')
+      }
       else setExp({ state: 'error', name, error: ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not start the export.' })
     } catch {
       setExp({ state: 'error', name, error: 'Could not reach the editor server to start the export.' })
@@ -4524,6 +4536,7 @@ export function Preview({
             }}
             frame={() => canvasPicture(canvasRef.current)}
             result={null}
+            busy={exp.state === 'running'}
             onGo={() => {
               setPanel(null)
               void startExport()
@@ -4788,6 +4801,7 @@ export function Preview({
               actions={commentActions}
               onCopy={() => void copyComments()}
               onClearDone={clearDone}
+              onBack={() => setDock(null)}
             />
           )}
         </aside>

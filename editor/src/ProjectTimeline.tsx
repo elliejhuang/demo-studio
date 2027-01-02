@@ -319,12 +319,12 @@ export function ProjectTimeline(p: Props) {
     const down = (e: PointerEvent) => {
       if (!(e.target as Element).closest?.('.cut-card, .ptl-cut')) setCutCard(null)
     }
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && setCutCard(null)
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && (e.preventDefault(), setCutCard(null))
     document.addEventListener('pointerdown', down)
-    window.addEventListener('keydown', key)
+    window.addEventListener('keydown', key, true)
     return () => {
       document.removeEventListener('pointerdown', down)
-      window.removeEventListener('keydown', key)
+      window.removeEventListener('keydown', key, true)
     }
   }, [cutCard?.pinned])
   const hoverT = hoverNow.current // for drawing; what a press or key does reads hoverNow itself
@@ -2502,7 +2502,9 @@ export function ProjectTimeline(p: Props) {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement
       const tag = el.tagName
-      const typing = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || el.isContentEditable
+      // A slider you've just dragged keeps its own arrows, Home and End; every other key still works.
+      const slider = el instanceof HTMLInputElement && el.type === 'range' && !/^(Arrow|Home|End|Page)/.test(e.key)
+      const typing = (tag === 'INPUT' && !slider) || tag === 'SELECT' || tag === 'TEXTAREA' || el.isContentEditable
       if (typing) return
       const cur = live.current
       if (e.ctrlKey && !e.metaKey && !e.altKey && (e.code === 'Equal' || e.code === 'Minus' || e.key === '=' || e.key === '-')) {
@@ -2544,12 +2546,15 @@ export function ProjectTimeline(p: Props) {
         return
       }
       // A tool's own settings are open: Esc puts those away, and what's selected stays.
-      if (e.key === 'Escape' && document.querySelector('.glass-panel:not(.of-pick)')) return
+      // Placing a comment: Esc stops that first. Each Esc is marked as used, so nothing else closes on the same press.
+      if (e.key === 'Escape' && (e.defaultPrevented || document.querySelector('.glass-panel:not(.of-pick), .pins.placing'))) return
       if (e.key === 'Escape' && cardRef.current) {
+        e.preventDefault()
         setCard(null)
         return
       }
       if (e.key === 'Escape' && cur.selected) {
+        e.preventDefault()
         cur.setSelected(null)
         return
       }

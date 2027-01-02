@@ -116,13 +116,13 @@ export function ProjectList({ folderHost, projects, selected, onSelect, onRename
       }
     }
     window.addEventListener('pointerdown', down, true)
-    window.addEventListener('keydown', key)
+    window.addEventListener('keydown', key, true) // before an open panel's own
     window.addEventListener('blur', close)
     window.addEventListener('resize', close)
     document.addEventListener('scroll', scroll, true)
     return () => {
       window.removeEventListener('pointerdown', down, true)
-      window.removeEventListener('keydown', key)
+      window.removeEventListener('keydown', key, true)
       window.removeEventListener('blur', close)
       window.removeEventListener('resize', close)
       document.removeEventListener('scroll', scroll, true)
@@ -175,12 +175,15 @@ export function ProjectList({ folderHost, projects, selected, onSelect, onRename
             onBlur={stopRename}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void onRename(n, draft).then((ok) => ok && setRenaming(null))
-              if (e.key === 'Escape') stopRename()
+              if (e.key === 'Escape') {
+                e.preventDefault() // only the name: an open panel stays
+                stopRename()
+              }
             }}
             aria-label={`Rename ${n}`}
           />
         ) : confirming === n ? (
-          <div className="confirm-row" onKeyDown={(e) => e.key === 'Escape' && setConfirming(null)}>
+          <div className="confirm-row" onKeyDown={(e) => e.key === 'Escape' && (e.preventDefault(), setConfirming(null))}>
             <button onClick={() => setConfirming(null)}>Cancel</button>
             <button
               className="danger"
@@ -271,7 +274,10 @@ export function ProjectList({ folderHost, projects, selected, onSelect, onRename
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') e.currentTarget.blur()
-                    if (e.key === 'Escape') setRenaming(null)
+                    if (e.key === 'Escape') {
+                      e.preventDefault()
+                      setRenaming(null)
+                    }
                   }}
                   aria-label={`Rename folder ${f.name}`}
                 />

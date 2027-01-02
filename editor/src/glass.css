@@ -387,3 +387,13 @@ html.glass.glass-light {
   margin: 0;
   overflow-wrap: anywhere;
 }
+/* While there's something to say about an export, the tools under it close up, so none is pushed out of view. */
+.glass .side-col.right:has(.export-status) {
+  gap: 12px;
+}
+.side-col.right:has(.export-status) .g-tool {
+  height: 26px;
+}
+.glass .export-status p.g-row {
+  min-height: 0;
+}
